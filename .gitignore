@@ -1,0 +1,79 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+build/
+dist/
+.installed.cfg
+*.egg
+
+# Virtual envs
+.venv/
+venv/
+env/
+ENV/
+
+# Test / lint caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Secrets
+.env
+.env.local
+*.key
+*.pem
+
+# Data — large, downloaded artifacts; never commit
+data/raw/**
+data/processed/**
+data/corpus/**
+data/indices/**
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/corpus/.gitkeep
+!data/indices/.gitkeep
+
+# Results — predictions/traces/logs are large; keep metrics & reports
+results/predictions/**
+results/traces/**
+results/logs/**
+!results/predictions/.gitkeep
+!results/traces/.gitkeep
+!results/logs/.gitkeep
+results/*.db
+results/*.db-journal
+
+# Model checkpoints
+*.ckpt
+*.safetensors
+*.bin
+*.pt
+*.pth
+
+# Conda envs
+envs/*/lib/
+envs/*/bin/
+envs/*/include/
+
+# Misc
+*.log
+*.tmp
+.cache/
