@@ -77,3 +77,5 @@ envs/*/include/
 *.log
 *.tmp
 .cache/
+
+/RAG_Survey_and_Evaluation_Design.md
