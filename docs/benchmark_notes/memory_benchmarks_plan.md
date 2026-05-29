@@ -33,20 +33,59 @@ prepare data -> build index / build memory -> load -> answer -> score -> report
 
 LOCOMO 和 LongMemEval 的 dataloader 不应只输出普通 QA 样本，而应保留 memory benchmark 需要的信息。
 
-目标是把原始数据统一成内部 `Sample`/`MemorySample` 表示，使方法不直接依赖原始 JSON 格式。
+目标是把原始数据统一成内部 `Sample`（`ragbench.core.types.Sample`），使方法不直接依赖原始 JSON 格式。不新增第二套 Sample 类（如 MemorySample / ConversationSample），而是在现有 `Sample` 上增加可选字段，以兼容 main 分支已有 RAG 方法。
 
-每条 QA 应至少包含：
+### 数据类设计（方案 C）
+
+复用 main 分支 `core.types.Sample`，增加以下可选字段：
+
+```python
+sample_id: str | None = None
+qa_items: list[dict[str, Any]] = field(default_factory=list)
+conversation_turns: list[dict[str, Any]] = field(default_factory=list)
+```
+
+对于 memory benchmark，一个 `Sample` 代表一个 conversation/memory unit：
+
+- `sample_id`：conversation 标识，用于 memory/index namespace 隔离
+- `qa_items`：该 conversation 下的一批 QA（qid, question, answers, category, supporting_doc_ids, metadata）
+- `conversation_turns`：原始 turn/message 列表，给 memory 方法 ingest 使用
+- `context_docs`：conversation turns 转成的 Document 列表，给 RAG 方法 chunk/index 使用
+
+对于普通 QA benchmark，这些字段为空，不影响已有 RAG 方法。
+
+### 不做独立预处理
+
+第一阶段 LOCOMO/LongMemEval loader 直接读取 raw JSON，不生成 processed JSONL。参考 Memory-in-the-LLM-Era 中 Memos/Mem0/Zep/MemoryBank 的做法，它们都是直接 `json.load` 或 `pd.read_json` 读取 raw LOCOMO。
+
+如果后续出现以下情况再考虑加 prepare_data 步骤：
+- raw 数据很大，loader 解析很慢
+- 需要冻结某个 processed 版本用于论文复现
+- 需要做昂贵预处理（chunking、embedding、OCR）
+
+### qa_items 结构约定
+
+每个 qa_items 中的 dict 至少包含：
 
 ```text
 qid
-dataset
 question
 answers
-conversation_history
-session_id / sample_id
-question_type / category
-evidence ids
-timestamps
+category / question_type
+supporting_doc_ids
+metadata
+```
+
+### conversation_turns 结构约定
+
+每个 conversation_turns 中的 dict 至少包含：
+
+```text
+turn_id
+content
+speaker
+session_id
+timestamp
 metadata
 ```
 
@@ -138,47 +177,87 @@ qa[]
 conversation
 ```
 
-本框架不需要在一个 loader 中同时兼容多种输入格式。推荐原则是：数据预处理脚本负责把 raw 数据整理成项目约定格式，dataset loader 只负责加载该 dataset 的一种明确输入格式，并输出统一内部 schema。
+本框架不需要在一个 loader 中同时兼容多种输入格式。每个 dataset 有自己的 loader，但所有 loader 输出同一内部 `Sample`。
+
+第一阶段 LOCOMO/LongMemEval loader 直接读取 raw JSON，不生成 processed JSONL。参考 Memory-in-the-LLM-Era 中 Memos/Mem0/Zep/MemoryBank 的做法，它们都是直接读取 raw LOCOMO JSON。如果后续出现以下情况再考虑加 prepare_data 步骤：raw 数据很大 loader 解析很慢、需要冻结 processed 版本用于论文复现、需要做昂贵预处理。
 
 | 输入格式 | 处理方式 |
 | --- | --- |
-| LOCOMO | `prepare_locomo.py` 生成 `data/processed/locomo.jsonl`，`locomo.py` 负责加载 |
-| LongMemEval | `prepare_longmemeval.py` 生成 `data/processed/longmemeval.jsonl`，`longmemeval.py` 负责加载 |
+| LOCOMO | `locomo.py` loader 直接读取 raw JSON，返回 `list[Sample]` |
+| LongMemEval | `longmemeval.py` loader 直接读取 raw JSON，返回 `list[Sample]` |
 
-如果后续决定复用 `Memory-in-the-LLM-Era` 的 LOCOMO-aligned LongMemEval 转换结果，也应放在 `prepare_longmemeval.py` 中处理，而不是让 runtime loader 同时分支兼容多种 raw schema。
+## 数据类设计（已确定：方案 C）
 
-## 是否使用同一个数据类
+不新增第二套 Sample 类（如 MemorySample / ConversationSample），而是在现有 `Sample` 上增加可选字段。这样：
+- 符合 README 的"统一 Sample 类"约定
+- 兼容 main 分支已有 RAG 方法（它们只看 `context_docs`）
+- 不引入平行数据类，减少 merge 冲突
 
-建议普通 RAG benchmark 和 Memory benchmark 共用一个基础 `Sample`，但允许 Memory benchmark 使用扩展字段。
+### 扩展后的 Sample
 
-推荐结构：
+在 main 分支现有 `Sample` 基础上增加可选字段：
 
-```text
-Sample
-ConversationTurn
+```python
+@dataclass
+class Sample:
+    # --- 原有字段（保持兼容）---
+    qid: str
+    question: str
+    answers: list[str]
+    supporting_doc_ids: list[str] = field(default_factory=list)
+    context_docs: list[Document] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    # --- 新增 memory benchmark 可选字段 ---
+    sample_id: str | None = None
+    qa_items: list[dict[str, Any]] = field(default_factory=list)
+    conversation_turns: list[dict[str, Any]] = field(default_factory=list)
 ```
 
-`Sample` 保留通用字段：
+### 语义说明
 
-```text
-qid
-question
-answers
-supporting_doc_ids
-metadata
+对于 memory benchmark：
+- 一个 `Sample` = 一个 conversation / user history
+- `sample_id`：conversation 标识，用于 memory/index namespace 隔离
+- `qa_items`：该 conversation 下的一批 QA
+- `conversation_turns`：原始 turn/message 列表，给 memory 方法 ingest 使用
+- `context_docs`：conversation turns 转成的 Document 列表，给 RAG 方法 chunk/index 使用
+
+对于普通 QA benchmark：
+- 一个 `Sample` = 一个 QA
+- `qa_items` 和 `conversation_turns` 为空，不影响已有 RAG 方法
+
+### qa_items 结构约定
+
+```python
+{
+    "qid": str,
+    "question": str,
+    "answers": list[str],
+    "category": int | str,
+    "supporting_doc_ids": list[str],
+    "metadata": dict,
+}
 ```
 
-Memory benchmark 额外使用：
+### conversation_turns 结构约定
 
-```text
-conversation_history
-session_id
-user_id
-timestamp
-task_type
+```python
+{
+    "turn_id": str,
+    "content": str,
+    "speaker": str,
+    "session_id": str,
+    "timestamp": str,
+    "metadata": dict,
+}
 ```
 
-这样 RAG benchmark 不需要填 memory 字段，Memory benchmark 也不需要另起一套完全不兼容的数据结构。
+### 检索范围隔离
+
+LOCOMO 的检索范围应按 `sample_id` 隔离。RAG baseline 在 memory bench 上运行时，`prepare_sample` 对当前 conversation 的 `context_docs` 建 mini-index，回答该 conversation 下多个 QA 时只在该 mini-index 内检索。
+
+是否需要全局索引 + sample_id metadata filter，后续需要和合作者 review 后确定。第一阶段优先接入 LOCOMO 数据和复现一个 Memory 方法，先确认 memory benchmark pipeline 与结果格式。
 
 ## 评估指标与运行时记录
 
@@ -279,137 +358,126 @@ LongMemEval task-specific metrics
 
 ## 需要新增的文件
 
-### 数据 schema
-
-```text
-src/ragbench/data/schema.py
-```
-
-原因：当前 README 已经规划统一 `Sample`，但代码中还没有落地。LOCOMO/LongMemEval 需要 conversation history、category、evidence、timestamp 等字段，必须先定义内部标准结构。
-
 ### 数据 loader
 
 ```text
 src/ragbench/data/loaders/locomo.py
-src/ragbench/data/loaders/longmemeval.py
+src/ragbench/data/loaders/longmemeval.py（后续）
 ```
 
-原因：两个 benchmark 原始格式不同，不能让每个 method 自己解析数据。loader 负责把原始 JSON 转成统一 `Sample` 列表或 JSONL。
+原因：两个 benchmark 原始格式不同，不能让每个 method 自己解析数据。loader 负责把原始 JSON 转成统一 `Sample` 列表。每个 dataset 使用自己的 loader，但所有 loader 输出同一 `Sample` 类型。
 
-每个 dataset 使用自己的 loader，但所有 loader 输出同一内部 schema。框架不要求“所有 dataset 只用一个 dataloader”。
+不需要独立 `schema.py`，数据类直接放在 `src/ragbench/core/types.py`。
 
-### 数据准备脚本
+### Pipeline
 
 ```text
-scripts/prepare_data/prepare_locomo.py
-scripts/prepare_data/prepare_longmemeval.py
+src/ragbench/pipelines/run_memory_benchmark.py
 ```
 
-原因：将 raw 数据转换到 `data/processed/`，方便重复实验、抽样和版本管理。
+原因：memory benchmark 的任务粒度是 conversation-level（prepare 一次，answer 多个 QA），与现有 `run_method.py` 的 sample-level QA runner 不同。这个 runner 不是 memory method 专用，而是 memory benchmark task-shape 的 runner，可以同时跑 RAG baseline 和 memory methods。
+
+### 方法 adapter
+
+```text
+src/ragbench/methods/memory/mem0.py
+```
+
+原因：第一个接入的 memory 方法。实现 `RAGMethod` 接口（`prepare_sample` + `answer`），内部调用 mem0 SDK。
+
+### 第三方源码
+
+```text
+third_party/mem0（git submodule）
+```
+
+原因：mem0 官方仓库 https://github.com/mem0ai/mem0 ，按框架 README 约定以 submodule 形式引入。wrapper 从 `third_party/mem0` import。
 
 ### 数据配置
 
 ```text
 configs/datasets/locomo.yaml
-configs/datasets/longmemeval.yaml
 ```
 
-原因：记录数据路径、split、抽样数量、类别字段、是否使用完整 history 等，避免把数据参数写死在代码里。
+原因：记录数据路径、split、抽样数量等。
 
 ### 方法配置
 
 ```text
-configs/methods/long_context.yaml
-configs/methods/bm25_rag.yaml
-configs/methods/dense_rag.yaml
 configs/methods/mem0.yaml
-configs/methods/zep.yaml
-configs/methods/memorybank.yaml
 ```
 
-原因：Memory benchmark 需要同时跑 RAG baseline 和 Memory 方法。方法配置用于固定 top_k、chunking、memory write scope、storage backend 等。
-
-方法配置应尽量做到跨 benchmark 复用。例如 `configs/methods/dense_rag.yaml` 可以同时用于 LOCOMO 和 LongMemEval；benchmark-specific 的差异放在 dataset config 或 experiment config 中。只有方法确实需要针对某个 benchmark 特殊设置时，才在 experiment config 中用 overrides 覆盖。
-
-### 方法 adapter
-
-```text
-src/ragbench/methods/classic/long_context.py
-src/ragbench/methods/classic/bm25_rag.py
-src/ragbench/methods/classic/dense_rag.py
-src/ragbench/methods/memory/mem0.py
-src/ragbench/methods/memory/zep.py
-src/ragbench/methods/memory/memorybank.py
-```
-
-原因：所有方法需要适配统一 runner。RAG baseline 用于对照，Memory 方法用于系统比较。
-
-### 指标
-
-```text
-src/ragbench/metrics/memory_qa.py
-src/ragbench/metrics/memory_retrieval.py
-src/ragbench/metrics/cost.py
-```
-
-原因：Memory benchmark 不只需要 QA 正确率，还需要按类别统计、证据命中、检索质量和系统成本。
-
-### 实验配置
-
-```text
-configs/experiments/locomo_smoke.yaml
-configs/experiments/longmemeval_smoke.yaml
-configs/experiments/memory_matrix.yaml
-```
-
-原因：先跑 smoke test，再跑两个 benchmark × 多方法的正式矩阵。
-
-### benchmark 文档
-
-```text
-docs/benchmark_notes/locomo.md
-docs/benchmark_notes/longmemeval.md
-```
-
-原因：记录数据来源、原始字段、转换逻辑、类别含义、评估方式和已知坑。
-
-### 方法文档
-
-```text
-docs/method_notes/mem0.md
-docs/method_notes/zep.md
-docs/method_notes/memorybank.md
-docs/method_notes/rag_memory_baselines.md
-```
-
-原因：记录每个方法的依赖、环境、配置、改动、运行成本和复现实验命令。
+原因：记录 mem0 的 LLM/embedder/vector store 配置。
 
 ## 配置模板现状
 
-当前本仓库的 `configs/` 目录只有 `.gitkeep`，还没有可执行 YAML 模板。
-
-可参考 `Memory-in-the-LLM-Era/code/Config/` 中的配置，例如：
+main 分支已有：
 
 ```text
-mem0.yaml
-zep.yaml
-memorybank.yaml
-sota.yaml
+configs/datasets/hotpotqa.yaml
+configs/methods/naive_rag.yaml
+configs/models/qwen25-7b-vllm.yaml
+configs/models/all-minilm-l6-v2.yaml
+configs/experiments/naive_rag_hotpotqa.yaml
 ```
 
-但本框架需要拆成 dataset/method/model/retriever/experiment 多层配置，而不是每个 method 一个大 YAML。
+memory benchmark 需要新增：
+
+```text
+configs/datasets/locomo.yaml
+configs/methods/mem0.yaml
+```
 
 ## 第一阶段推荐实现顺序
 
-1. 实现 `schema.py`。
-2. 实现 LOCOMO loader 和 `prepare_locomo.py`。
-3. 实现 LongMemEval loader 和 `prepare_longmemeval.py`。
-4. 实现 Long Context、BM25 RAG、Dense RAG 三个 baseline。
-5. 实现基础 QA 指标和 category-wise 汇总。
-6. 跑 `locomo_smoke.yaml` 与 `longmemeval_smoke.yaml`。
-7. 接入 Mem0。
-8. 接入 Zep 或 MemoryBank。
-9. 扩展到 `memory_matrix.yaml`。
+1. 扩展 `core.types.Sample`，增加 `sample_id`、`qa_items`、`conversation_turns` 可选字段。
+2. 实现 LOCOMO loader（直接读 raw JSON，返回 `list[Sample]`）。
+3. 实现 `run_memory_benchmark.py`（conversation-level runner）。
+4. 将 mem0 添加为 `third_party/mem0` submodule。
+5. 实现 `methods/memory/mem0.py` wrapper（`prepare_sample` = ingest，`answer` = search + generate）。
+6. 用 LOCOMO demo 端到端跑通 mem0。
+7. 用现有 NaiveRAG 通过 `run_memory_benchmark` 跑 LOCOMO 作为 RAG baseline。
+8. 补充评测指标（F1、ROUGE-L、category-wise）。
+9. 后续接入 LongMemEval loader 和更多 memory 方法。
+
+## mem0 集成细节
+
+### 源码引入
+
+- 官方仓库：https://github.com/mem0ai/mem0
+- 本地已有 clone：`/home/lhz/code/all_mem/mem0`
+- 框架内以 git submodule 形式引入：`third_party/mem0`
+- 依赖：`mem0ai` 包（pip install）
+
+### 接口映射
+
+参考 Memory-in-the-LLM-Era 中 Mem0 的 LOCOMO 运行方式（`code/Method/mem0/main.py`）：
+
+```text
+prepare_sample(sample):
+    conversation = sample 的 conversation_turns
+    speaker_a_user_id = f"{speaker_a}_{sample_id}"
+    speaker_b_user_id = f"{speaker_b}_{sample_id}"
+    for session in conversation:
+        memory.add(messages=session_messages, user_id=speaker_a_user_id)
+        memory.add(messages=session_messages_reversed, user_id=speaker_b_user_id)
+
+answer(query):
+    speaker_a_memories = memory.search(query=question, user_id=speaker_a_user_id)
+    speaker_b_memories = memory.search(query=question, user_id=speaker_b_user_id)
+    prompt = format_answer_prompt(question, speaker_a_memories, speaker_b_memories)
+    response = llm.complete(prompt)
+    return Answer(response), Trace(retrieved=memories, latency=...)
+```
+
+### 配置
+
+mem0 需要配置：
+- LLM provider / model / api_key / base_url
+- Embedding model
+- Vector store（默认 FAISS 或 Chroma）
+- retrieve_k
+- batch_size（ingest 时的 batch）
 
 ## 公平性约定
 
