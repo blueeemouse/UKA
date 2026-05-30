@@ -84,6 +84,60 @@ UV_HTTP_TIMEOUT=600 uv pip install --python .venv-local-llm/bin/python -e ".[dev
 source .venv-local-llm/bin/activate
 ```
 
+## Memory benchmark 与 Mem0 环境
+
+用于 LOCOMO / LongMemEval 这类 memory benchmark，以及第一阶段计划接入的 Mem0 方法。
+
+框架代码仍通过本项目安装，Mem0 源码按项目 README 的第三方方法约定放到 `third_party/mem0` 作为 git submodule。这样可以锁定具体 commit；如果后续需要修改 Mem0 源码，也可以切到 fork 或维护自己的 submodule commit。
+
+第一阶段参考 `/home/lhz/code/Memory-in-the-LLM-Era/code/Method/mem0/main.py`：它使用 `mem0.Memory.from_config`、FAISS vector store 和可选 Neo4j graph store，没有使用 `mem0ai[nlp]` / spaCy / BM25 hybrid 能力。因此先安装基础 Mem0 源码环境，不启用 `[nlp]` extra。
+
+```bash
+git submodule update --init --recursive third_party/mem0
+uv venv .venv-mem0 --python 3.11
+uv pip install --python .venv-mem0/bin/python -e "third_party/mem0" -e .
+```
+
+上面的环境只用于运行方法和生成 predictions/traces/runtime metrics，不安装完整评估依赖。这样可以避免不同 memory 方法环境和评估环境混在一起。
+
+如果后续要复现 Mem0 官方 README 中提到的 enhanced hybrid search、BM25 keyword matching 或 entity extraction，再单独安装 NLP extra 和 spaCy 模型：
+
+```bash
+uv pip install --python .venv-mem0/bin/python -e "third_party/mem0[nlp]"
+.venv-mem0/bin/python -m spacy download en_core_web_sm
+```
+
+## 公共评估环境
+
+用于读取 predictions/traces 并计算 memory benchmark 指标，例如 lexical F1、ROUGE、METEOR、semantic similarity、LLM judge、category/overall/sample 汇总。
+
+```bash
+uv venv .venv-eval --python 3.11
+uv pip install --python .venv-eval/bin/python -e ".[memory-eval]"
+```
+
+Memory benchmark 的 lexical metrics 使用 NLTK tokenizer。NLTK 的 `punkt`、`punkt_tab`、`wordnet` 是运行评估时需要的 tokenizer / lexical resources，不是项目源码，也不提交 Git。统一放到 `/raid5` 的实验结果资源目录：
+
+```bash
+mkdir -p /raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data
+NLTK_DATA=/raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data \
+  .venv-eval/bin/python -m nltk.downloader \
+  -d /raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data \
+  punkt punkt_tab wordnet
+```
+
+运行 memory benchmark 或评估脚本前设置：
+
+```bash
+export NLTK_DATA=/raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data
+```
+
+需要时激活环境：
+
+```bash
+source .venv-mem0/bin/activate
+```
+
 ## 方法专用环境
 
 部分方法预计需要单独环境，因为它们的依赖较重，或者与基础环境存在版本冲突。目前这些环境在仓库中还没有完整定义，建议等对应方法真正实现或接入时再创建。
