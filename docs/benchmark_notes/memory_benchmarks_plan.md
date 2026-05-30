@@ -442,42 +442,34 @@ configs/methods/mem0.yaml
 
 ## mem0 集成细节
 
-### 源码引入
+Mem0 是第一个接入的 memory 方法。方法复现细节、prompt 策略、speaker 双视角、`infer` 行为、FAISS runtime、token usage 缺口和最小验收标准记录在：
 
-- 官方仓库：https://github.com/mem0ai/mem0
-- 本地已有 clone：`/home/lhz/code/all_mem/mem0`
-- 框架内以 git submodule 形式引入：`third_party/mem0`
-- 依赖：`mem0ai` 包（pip install）
+```text
+docs/method_notes/mem0.md
+```
 
-### 接口映射
-
-参考 Memory-in-the-LLM-Era 中 Mem0 的 LOCOMO 运行方式（`code/Method/mem0/main.py`）：
+在 benchmark plan 中只保留接口映射层面的约定：
 
 ```text
 prepare_sample(sample):
-    conversation = sample 的 conversation_turns
-    speaker_a_user_id = f"{speaker_a}_{sample_id}"
-    speaker_b_user_id = f"{speaker_b}_{sample_id}"
-    for session in conversation:
-        memory.add(messages=session_messages, user_id=speaker_a_user_id)
-        memory.add(messages=session_messages_reversed, user_id=speaker_b_user_id)
+    sample_id = sample.sample_id or sample.qid
+    speaker_a = sample.metadata["speaker_a"]
+    speaker_b = sample.metadata["speaker_b"]
+    speaker_a_user_id = f"{sample_id}::speaker_a"
+    speaker_b_user_id = f"{sample_id}::speaker_b"
+    build speaker_a_messages / speaker_b_messages from sample.conversation_turns
+    batch memory.add(messages=batch, user_id=speaker_a_user_id, metadata=..., infer=config.infer)
+    batch memory.add(messages=batch, user_id=speaker_b_user_id, metadata=..., infer=config.infer)
 
 answer(query):
-    speaker_a_memories = memory.search(query=question, user_id=speaker_a_user_id)
-    speaker_b_memories = memory.search(query=question, user_id=speaker_b_user_id)
-    prompt = format_answer_prompt(question, speaker_a_memories, speaker_b_memories)
-    response = llm.complete(prompt)
-    return Answer(response), Trace(retrieved=memories, latency=...)
+    sample_id / speaker_a / speaker_b from query.metadata
+    search A memories with filters={"user_id": speaker_a_user_id}
+    search B memories with filters={"user_id": speaker_b_user_id}
+    convert search results to Document list
+    build LOCOMO memory answer prompt
+    response = memory.llm.generate_response(messages=[{"role": "user", "content": prompt}])
+    return Answer(text=response_text), Trace(...)
 ```
-
-### 配置
-
-mem0 需要配置：
-- LLM provider / model / api_key / base_url
-- Embedding model
-- Vector store（默认 FAISS 或 Chroma）
-- retrieve_k
-- batch_size（ingest 时的 batch）
 
 ## 公平性约定
 
