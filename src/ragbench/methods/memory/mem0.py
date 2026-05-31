@@ -52,7 +52,7 @@ class Mem0Config:
     memory_llm_base_url: str = "http://localhost:8000/v1"
     memory_embedding_model: str = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
     memory_embedding_dim: int = 384
-    max_tokens: int = 256
+    max_tokens: int = 128
     temperature: float = 0.0
     prompt_template: str = DEFAULT_ANSWER_PROMPT
     reset_on_init: bool = False
