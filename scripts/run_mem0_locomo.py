@@ -11,6 +11,8 @@ import argparse
 import datetime as dt
 import json
 import random
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -88,6 +90,40 @@ def _write_resolved_config(
     config_path.write_text(json.dumps(resolved, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def _git_info(path: Path) -> dict[str, Any]:
+    def run_git(*args: str) -> str | None:
+        try:
+            result = subprocess.run(
+                ["git", *args],
+                cwd=path,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except Exception:
+            return None
+        return result.stdout.strip()
+
+    status = run_git("status", "--short")
+    return {
+        "path": str(path),
+        "branch": run_git("branch", "--show-current"),
+        "commit": run_git("rev-parse", "HEAD"),
+        "dirty": bool(status),
+        "status_short": status or "",
+    }
+
+
+def _run_invocation() -> dict[str, Any]:
+    argv = [sys.executable, *sys.argv]
+    return {
+        "command": " ".join(shlex.quote(part) for part in argv),
+        "argv": argv,
+        "cwd": str(Path.cwd()),
+        "python_executable": sys.executable,
+    }
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, help="Experiment YAML path.")
@@ -95,7 +131,6 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--n-samples", type=int, default=None, help="Override sample count.")
     parser.add_argument("--output-dir", default=None, help="Override output directory.")
     parser.add_argument("--run-id", default=None, help="Override run id.")
-    parser.add_argument("--memory-dir", default=None, help="Override Mem0 runtime directory.")
     parser.add_argument("--llm-model", default=None, help="Override final answer LLM model.")
     parser.add_argument("--llm-base-url", default=None, help="Override final answer LLM base URL.")
     parser.add_argument("--llm-api-key", default=None, help="Override final answer LLM API key.")
@@ -125,8 +160,6 @@ def main() -> int:
     if isinstance(retriever_config, dict) and retriever_config.get("top_k") is not None:
         method_config["top_k"] = retriever_config["top_k"]
 
-    if args.memory_dir:
-        method_config["memory_dir"] = args.memory_dir
     if args.data_path:
         dataset_config["path"] = args.data_path
     if args.n_samples is not None:
@@ -143,6 +176,7 @@ def main() -> int:
         run_id = f"mem0__locomo__{dt.datetime.now().strftime('%Y%m%d-%H%M')}"
 
     output_dir = Path(args.output_dir or experiment.get("output_dir") or ROOT / "results")
+    method_config["memory_dir"] = str(output_dir / "runtime" / "mem0" / str(run_id))
     save_traces = True
     progress = True
     seed = int(experiment.get("seed", 42) or 42)
@@ -180,6 +214,11 @@ def main() -> int:
             "save_traces": save_traces,
             "progress": progress,
             "seed": seed,
+            "invocation": _run_invocation(),
+            "git": {
+                "root": _git_info(ROOT),
+                "mem0_submodule": _git_info(ROOT / "third_party" / "mem0"),
+            },
         },
         method_config=method_config,
         dataset_config=dataset_config,

@@ -2,7 +2,6 @@ name: mem0
 description: Mem0 memory adapter for conversation-level memory benchmarks.
 class: ragbench.methods.memory.mem0:Mem0MemoryMethod
 config:
-  memory_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/runtime/mem0/demo
   top_k: 10
   batch_size: 2
   infer: true

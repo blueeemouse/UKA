@@ -223,13 +223,13 @@ vector_store.config.path = <memory_dir>/faiss
 history_db_path = <memory_dir>/history.db
 ```
 
-`memory_dir` 必须指向实验结果目录，例如：
+`memory_dir` 由 runner 按 `output_dir` 和 `run_id` 自动派生，例如：
 
 ```text
 /raid5/zhiyangli/LLM-KnowledgeArena-Results/runtime/mem0/<run_id>
 ```
 
-不要放入仓库。
+不要手动写入 experiment YAML，也不要放入仓库。
 
 ### Embedding provider
 
@@ -433,7 +433,6 @@ answer(query):
 ## 配置字段草案
 
 ```text
-memory_dir
 top_k
 batch_size
 infer
