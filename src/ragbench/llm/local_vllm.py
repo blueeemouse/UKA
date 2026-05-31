@@ -1,0 +1,64 @@
+"""OpenAI-compatible client for a local vLLM server."""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from tenacity import retry, stop_after_attempt, wait_exponential
+
+from .base import LLMClient, LLMResponse
+
+
+class LocalVLLMClient(LLMClient):
+    name = "local_vllm"
+
+    def __init__(
+        self,
+        model: str,
+        base_url: str = "http://localhost:8000/v1",
+        api_key: str | None = None,
+        timeout: float = 120.0,
+    ):
+        from openai import OpenAI
+
+        self.model = model
+        self.base_url = base_url
+        self._client = OpenAI(
+            api_key=api_key or os.environ.get("OPENAI_API_KEY", "EMPTY"),
+            base_url=base_url,
+            timeout=timeout,
+        )
+
+    @retry(stop=stop_after_attempt(3), wait=wait_exponential(min=1, max=8))
+    def complete(
+        self,
+        prompt: str,
+        *,
+        system: str | None = None,
+        max_tokens: int = 256,
+        temperature: float = 0.0,
+        stop: list[str] | None = None,
+    ) -> LLMResponse:
+        messages: list[dict[str, Any]] = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+
+        resp = self._client.chat.completions.create(
+            model=self.model,
+            messages=messages,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            stop=stop,
+        )
+        choice = resp.choices[0]
+        text = (choice.message.content or "").strip()
+        usage = resp.usage
+        return LLMResponse(
+            text=text,
+            prompt_tokens=getattr(usage, "prompt_tokens", 0) if usage else 0,
+            completion_tokens=getattr(usage, "completion_tokens", 0) if usage else 0,
+            raw=resp,
+            metadata={"finish_reason": choice.finish_reason},
+        )

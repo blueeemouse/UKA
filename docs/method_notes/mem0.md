@@ -43,16 +43,20 @@ Mem0MemoryMethod(RAGMethod)
 
 ## Prompt 策略
 
-main 分支当前方法没有强制“同一个 benchmark 上所有方法必须使用完全相同 prompt”。实际情况是：
+main 分支当前方法把方法配置和 LLM 配置拆开：方法类接收外部注入的 `LLMClient`，方法 config 只保存方法自身参数。Prompt 方面，当前实现没有在框架层强制所有方法共用同一个 prompt，但从公平比较角度看，同一 benchmark 上不同方法的最终 answer prompt 最好逐步统一。
+
+现状是：
 
 ```text
 NaiveRAG / RerankRAG 使用同一普通 QA answer prompt
 SubQueryRAG 使用自己的 decomposition prompt，并复用普通 QA answer prompt
 ```
 
-这说明框架要求的是输出与 trace 对齐，不是要求每个方法的内部 prompt 完全相同。不同方法可以保留方法本身需要的 prompt，只要在 `Trace.prompt` 中记录实际使用的 prompt，便于复现和审计。
+这说明当前框架要求的是输出与 trace 对齐，尚未抽象出 benchmark-level shared answer prompt。后续应为 LOCOMO / LongMemEval 选择一个足够好的统一 answer prompt，使不同方法的最终回答阶段尽量可比。
 
-Mem0 的情况也应如此：answer prompt 不直接复用普通 QA prompt，而采用 LOCOMO/Mem0 参考实现中的 memory-specific prompt。该 prompt 强调：
+Mem0 第一版内置的 `DEFAULT_ANSWER_PROMPT` 是临时默认，参考 LOCOMO/Mem0 评估 prompt。它应允许通过 `Mem0Config.prompt_template` 覆盖；一旦框架有 benchmark-level shared prompt，应优先由 runner/config 注入统一 prompt。Mem0 内部 memory extraction/update 这类方法专属 LLM 调用仍使用 Mem0 自己的 prompt。
+
+LOCOMO/Mem0 参考 prompt 强调：
 
 ```text
 两位 speaker
@@ -70,7 +74,7 @@ timestamp
 third_party/mem0/mem0/configs/prompts.py
 ```
 
-注意：`third_party/mem0/mem0/configs/prompts.py` 中的 prompt 主要用于 memory extraction/update。LOCOMO answer prompt 应由本框架 adapter 提供，并允许通过 `Mem0Config.prompt_template` 覆盖。
+注意：`third_party/mem0/mem0/configs/prompts.py` 中的 prompt 主要用于 memory extraction/update。最终 answer prompt 由本框架 adapter/config 提供，并记录到 `Trace.prompt`。
 
 ## 两套 speaker 视角
 
@@ -165,16 +169,25 @@ memory.add(
 
 ## LLM 使用方式
 
-Mem0 的 `Memory.from_config` 接收一个 `llm` 配置。当前 submodule 中同一个 `memory.llm` 会用于：
+Mem0 的 `Memory.from_config` 接收一个 `llm` 配置。当前 submodule 中 `memory.llm` 会用于：
 
 ```text
 memory.add(..., infer=True) 时的 memory extraction/update
-adapter answer(query) 中的最终答案生成，如果调用 memory.llm.generate_response
 ```
 
-Memory-in-the-LLM-Era 的 Mem0 也是这种做法：`create_memory_runtime` 只构造一个 `Memory.from_config(...)`，后续 `memory.add(..., infer=True)` 和 `memory.llm.generate_response(...)` 都走同一个 runtime 的 LLM 配置。
+Memory-in-the-LLM-Era 的 Mem0 是另一种做法：`create_memory_runtime` 只构造一个 `Memory.from_config(...)`，后续 `memory.add(..., infer=True)` 和 `memory.llm.generate_response(...)` 都走同一个 runtime 的 LLM 配置。
 
-如果后续要区分 memory extraction LLM 和 answer LLM，需要额外设计，不作为第一版目标。
+本框架第一版选择与 main 分支方法风格对齐：最终 answer LLM 通过 `answer_llm: LLMClient` 外部注入；`Mem0Config` 中的 `memory_llm_*` 只配置 Mem0 内部 memory extraction/update runtime。这样最终答案的 token/latency 可以复用框架 `LocalVLLMClient` 的统计方式。
+
+实验配置优先写在 YAML 中，dataclass 默认值只作为没有配置文件或字段缺省时的兜底。第一版配置模板：
+
+```text
+configs/methods/mem0.yaml
+configs/models/qwen25-7b-vllm.yaml
+configs/models/all-minilm-l6-v2.yaml
+```
+
+当前分支尚未实现通用 YAML registry loader；main 分支现有脚本也是通过 argparse 手动实例化 `LocalVLLMClient` / `DenseRetriever` / method。后续接入统一 runner 时，应按 README 约定从这些 YAML 构造方法和模型对象。
 
 ## Vector Store 与索引
 
@@ -203,6 +216,32 @@ history_db_path = <memory_dir>/history.db
 ```
 
 不要放入仓库。
+
+### Embedding provider
+
+Mem0 submodule 已经支持本地 embedding，不需要为了本地模型大改源码。`mem0.embeddings.huggingface.HuggingFaceEmbedding` 在未设置 `huggingface_base_url` 时会直接调用：
+
+```python
+SentenceTransformer(self.config.model)
+```
+
+因此第一版默认使用本地 SentenceTransformer 模型，并与 main 分支 smoke 配置保持一致：
+
+```text
+memory_embedding_provider = "huggingface"
+memory_embedding_model = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
+memory_embedding_dim = 384
+memory_embedding_base_url = null
+```
+
+优先选择本地 embedding 的原因是：
+
+```text
+与 main 分支 DenseRetriever 的本地模型口径更接近
+少一个 embedding 服务进程依赖
+不需要修改 Mem0 源码
+暂不保留 embedding API/base_url 配置，避免第一版过度设计
+```
 
 ## Search API 与返回结构
 
@@ -373,7 +412,7 @@ answer(query):
     search B memories with filters={"user_id": speaker_b_user_id}
     convert search results to Document list
     build LOCOMO memory answer prompt
-    response = memory.llm.generate_response(messages=[{"role": "user", "content": prompt}])
+    response = answer_llm.complete(prompt)
     return Answer(text=response_text), Trace(...)
 ```
 
@@ -385,13 +424,15 @@ top_k
 batch_size
 infer
 enable_graph
-llm_provider / llm_model / llm_api_key / llm_base_url
-embedder_provider / embedding_model / embedding_api_key / embedding_base_url / embedding_dim
+memory_llm_provider / memory_llm_model / memory_llm_api_key / memory_llm_base_url
+memory_embedding_model / memory_embedding_dim
 vector_store_provider = "faiss"
 temperature
 max_tokens
 prompt_template
 ```
+
+最终 answer LLM 不放在 `Mem0Config` 中，而是像 main 分支方法一样通过外部 `LLMClient` 注入。
 
 如果后续接入统一 YAML registry，再将这些字段落到：
 

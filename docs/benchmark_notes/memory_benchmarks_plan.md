@@ -466,8 +466,8 @@ answer(query):
     search A memories with filters={"user_id": speaker_a_user_id}
     search B memories with filters={"user_id": speaker_b_user_id}
     convert search results to Document list
-    build LOCOMO memory answer prompt
-    response = memory.llm.generate_response(messages=[{"role": "user", "content": prompt}])
+    build LOCOMO answer prompt（后续应统一为 benchmark-level shared prompt）
+    response = answer_llm.complete(prompt)
     return Answer(text=response_text), Trace(...)
 ```
 
