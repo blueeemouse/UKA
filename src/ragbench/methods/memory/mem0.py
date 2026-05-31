@@ -52,7 +52,7 @@ class Mem0Config:
     memory_llm_base_url: str = "http://localhost:8000/v1"
     memory_embedding_model: str = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
     memory_embedding_dim: int = 384
-    max_tokens: int = 128
+    answer_max_tokens: int = 128
     temperature: float = 0.0
     prompt_template: str = DEFAULT_ANSWER_PROMPT
     reset_on_init: bool = False
@@ -108,7 +108,6 @@ class Mem0MemoryMethod(RAGMethod):
             "api_key": config.memory_llm_api_key,
             "model": config.memory_llm_model,
             "temperature": config.temperature,
-            "max_tokens": config.max_tokens,
         }
         if config.memory_llm_provider == "vllm":
             llm_config["vllm_base_url"] = config.memory_llm_base_url.rstrip("/")
@@ -227,6 +226,14 @@ class Mem0MemoryMethod(RAGMethod):
             return [item for item in search_result if isinstance(item, dict)]
         return []
 
+    def _memory_text(self, item: dict[str, Any]) -> str:
+        memory = item.get("memory")
+        if isinstance(memory, dict):
+            memory = memory.get("text") or memory.get("memory") or memory.get("data")
+        if memory is None:
+            memory = item.get("text") or item.get("data")
+        return str(memory or "")
+
     def _memory_to_doc(self, item: dict[str, Any], user_id: str, index: int) -> Document:
         metadata = dict(item.get("metadata") or {})
         metadata.update(
@@ -240,7 +247,7 @@ class Mem0MemoryMethod(RAGMethod):
         )
         return Document(
             doc_id=str(item.get("id") or f"{user_id}:memory:{index}"),
-            text=str(item.get("memory") or item.get("text") or ""),
+            text=self._memory_text(item),
             score=float(item["score"]) if item.get("score") is not None else None,
             title=metadata.get("speaker"),
             metadata=metadata,
@@ -252,7 +259,7 @@ class Mem0MemoryMethod(RAGMethod):
             metadata = item.get("metadata") or {}
             timestamp = metadata.get("timestamp") or item.get("created_at") or ""
             speaker = metadata.get("speaker") or ""
-            memory = str(item.get("memory") or item.get("text") or "").strip()
+            memory = self._memory_text(item).strip()
             if not memory:
                 continue
             if speaker and timestamp:
@@ -316,7 +323,7 @@ class Mem0MemoryMethod(RAGMethod):
         llm_t0 = time.perf_counter()
         response = self.answer_llm.complete(
             prompt,
-            max_tokens=self.config.max_tokens,
+            max_tokens=self.config.answer_max_tokens,
             temperature=self.config.temperature,
         )
         llm_ms = (time.perf_counter() - llm_t0) * 1000.0

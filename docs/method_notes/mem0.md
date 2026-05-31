@@ -10,7 +10,7 @@ Mem0 以 git submodule 形式放在：
 third_party/mem0
 ```
 
-第一版不修改 submodule 源码，而是在本框架中新增 adapter：
+第一版主要通过本框架 adapter 接入：
 
 ```text
 src/ragbench/methods/memory/mem0.py
@@ -19,6 +19,20 @@ src/ragbench/methods/memory/mem0.py
 adapter 负责把本框架的 `Sample` / `Query` / `Answer` / `Trace` 映射到 mem0 SDK 的 `Memory.add`、`Memory.search` 和 `memory.llm.generate_response`。
 
 只有当 token usage、成本或运行时细粒度统计无法通过 wrapper/callback 获得时，才维护 submodule patch。
+
+当前维护了一个最小 submodule patch，用于兼容本地 LLM 在 Mem0 v3 additive extraction 中偶尔返回 `{"memory": ["..."]}` 的情况。patch 记录在：
+
+```text
+patches/third_party/mem0-normalize-extracted-memories.patch
+```
+
+实际改动位于：
+
+```text
+third_party/mem0/mem0/memory/main.py
+```
+
+该 patch 不修改 Mem0 的默认 extraction prompt，也不覆盖 Mem0 内部 extraction/update 的 `max_tokens`；只在 JSON 解析后把字符串 memory item 归一化为 `{"text": "..."}`，避免新版 Mem0 在 `str.get("text")` 处崩溃。
 
 ## 与框架方法风格对齐
 
@@ -183,7 +197,7 @@ Memory-in-the-LLM-Era 的 Mem0 是另一种做法：`create_memory_runtime` 只�
 
 ```text
 configs/methods/mem0.yaml
-configs/models/qwen25-7b-vllm.yaml
+configs/models/qwen25-7b-instruct-vllm.yaml
 configs/models/all-minilm-l6-v2.yaml
 ```
 
@@ -428,11 +442,12 @@ memory_llm_provider / memory_llm_model / memory_llm_api_key / memory_llm_base_ur
 memory_embedding_model / memory_embedding_dim
 vector_store_provider = "faiss"
 temperature
-max_tokens
+answer_max_tokens
 prompt_template
 ```
 
 最终 answer LLM 不放在 `Mem0Config` 中，而是像 main 分支方法一样通过外部 `LLMClient` 注入。
+Mem0 内部 memory extraction/update 不显式覆盖 `max_tokens`，使用 Mem0 runtime 默认值；`answer_max_tokens` 控制最终回答阶段，当前保持 128 以对齐 main 分支 RAG 方法的最终回答口径。
 
 如果后续接入统一 YAML registry，再将这些字段落到：
 
@@ -448,6 +463,6 @@ configs/methods/mem0.yaml
 3. LOCOMO demo 的 prepare_sample 能写入两个 speaker namespace
 4. answer 能分别 search 两个 namespace，retrieved_docs 可序列化到 traces
 5. prediction 非空，Trace.prompt / raw_completion / latency_ms 存在
-6. 不修改 third_party/mem0 源码
+6. third_party/mem0 源码改动必须有 patch 文件和文档记录
 7. 正式实验前补齐 token usage 或明确记录缺失原因
 ```

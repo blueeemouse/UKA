@@ -57,6 +57,13 @@ source .venv-agent/bin/activate
 
 用于本地模型服务或推理相关依赖，例如 vLLM 和 Transformers。这个环境需要单独隔离，因为这些包经常会约束 CUDA、PyTorch 和 Python 版本。
 
+当前可用的本地 LLM 版本记录：
+
+```text
+vllm 0.13.0
+flashinfer-cubin 0.5.3
+```
+
 默认先使用 Python 3.11：
 
 ```bash
@@ -71,6 +78,10 @@ rm -rf .venv-local-llm
 uv venv .venv-local-llm --python 3.10
 uv pip install --python .venv-local-llm/bin/python -e ".[dev,local-llm]"
 ```
+
+如果 vLLM / flashinfer-cubin 需要按当前机器状态重新对齐版本，可先在 `.venv-local-llm` 里升级或降级到可启动组合，再重装本项目依赖。
+
+本次可启动组合已记录为：`vllm==0.13.0`、`flashinfer-cubin==0.5.3`。
 
 如果下载包时网络超时，可以临时加长 uv 的 HTTP timeout 后重试：
 

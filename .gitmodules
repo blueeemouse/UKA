@@ -1,3 +1,4 @@
 [submodule "third_party/mem0"]
 	path = third_party/mem0
-	url = https://github.com/mem0ai/mem0.git
+	url = https://github.com/blueeemouse/mem0.git
+	branch = llm-knowledgearena-mem0-patch
