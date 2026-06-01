@@ -12,5 +12,5 @@ retriever:
   top_k: 10
 metrics: []
 seed: 42
-run_id: mem0__locomo__qwen25-7b-instruct
+include_categories: [1, 2, 3, 4]
 output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results

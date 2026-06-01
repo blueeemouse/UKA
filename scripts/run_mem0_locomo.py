@@ -124,6 +124,46 @@ def _run_invocation() -> dict[str, Any]:
     }
 
 
+def _short_model_name(model: str | None) -> str:
+    if not model:
+        return "unknown-model"
+    return Path(str(model)).name.lower()
+
+
+def _make_run_id(
+    *,
+    method_name: str,
+    dataset_name: str,
+    model_name: str,
+    seed: int,
+    top_k: int | None,
+) -> str:
+    timestamp = dt.datetime.now().strftime("%Y%m%d-%H%M")
+    top_k_part = f"top{top_k}" if top_k is not None else "topna"
+    return (
+        f"{method_name}__{dataset_name}__{model_name}__seed{seed}__"
+        f"{top_k_part}__{timestamp}"
+    )
+
+
+def _set_torch_seed(seed: int) -> dict[str, Any]:
+    try:
+        import torch
+    except ImportError:
+        return {"available": False, "reason": "torch_not_installed"}
+
+    torch.manual_seed(seed)
+    cuda_available = bool(torch.cuda.is_available())
+    if cuda_available:
+        torch.cuda.manual_seed_all(seed)
+    return {
+        "available": True,
+        "cuda_available": cuda_available,
+        "torch_version": getattr(torch, "__version__", None),
+        "cuda_version": getattr(torch.version, "cuda", None),
+    }
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, help="Experiment YAML path.")
@@ -171,19 +211,32 @@ def main() -> int:
     if args.llm_api_key:
         llm_config["api_key"] = args.llm_api_key
 
+    output_dir = Path(args.output_dir or experiment.get("output_dir") or ROOT / "results")
+    seed = int(experiment.get("seed", 42) or 42)
+    top_k = int(method_config["top_k"]) if method_config.get("top_k") is not None else None
+    include_categories_raw = experiment.get("include_categories")
+    include_categories = None
+    if include_categories_raw is not None:
+        include_categories = {str(category) for category in include_categories_raw}
+
     run_id = args.run_id or experiment.get("run_id")
     if not run_id:
-        run_id = f"mem0__locomo__{dt.datetime.now().strftime('%Y%m%d-%H%M')}"
+        run_id = _make_run_id(
+            method_name=str(method_config.get("method_name") or "mem0"),
+            dataset_name=str(experiment.get("dataset_name") or "locomo"),
+            model_name=_short_model_name(llm_config.get("model")),
+            seed=seed,
+            top_k=top_k,
+        )
 
-    output_dir = Path(args.output_dir or experiment.get("output_dir") or ROOT / "results")
     method_config["memory_dir"] = str(output_dir / "runtime" / "mem0" / str(run_id))
     save_traces = True
     progress = True
-    seed = int(experiment.get("seed", 42) or 42)
     # This controls Python/NumPy-side randomness only; vLLM generation is controlled by
     # request parameters such as temperature unless a backend-specific seed is passed.
     random.seed(seed)
     np.random.seed(seed)
+    torch_seed_info = _set_torch_seed(seed)
 
     print(f"Loading LOCOMO samples from {dataset_config['path']}")
     samples = load_locomo(dataset_config["path"], n_samples=dataset_config.get("n_samples"))
@@ -201,6 +254,7 @@ def main() -> int:
         samples,
         output_dir=output_dir,
         run_id=str(run_id),
+        include_categories=include_categories,
         save_traces=save_traces,
         progress=progress,
     )
@@ -214,6 +268,8 @@ def main() -> int:
             "save_traces": save_traces,
             "progress": progress,
             "seed": seed,
+            "torch_seed": torch_seed_info,
+            "include_categories": sorted(include_categories) if include_categories else None,
             "invocation": _run_invocation(),
             "git": {
                 "root": _git_info(ROOT),

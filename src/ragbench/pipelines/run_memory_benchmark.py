@@ -71,6 +71,7 @@ def run_memory_benchmark(
     output_dir: str | Path,
     run_id: str,
     *,
+    include_categories: set[str] | None = None,
     save_traces: bool = True,
     progress: bool = True,
 ) -> dict[str, Any]:
@@ -116,7 +117,13 @@ def run_memory_benchmark(
             except Exception as exc:
                 prepare_error = repr(exc)
 
-            for qa_index, qa in enumerate(sample.qa_items):
+            qa_items = sample.qa_items
+            if include_categories is not None:
+                qa_items = [
+                    qa for qa in qa_items if str(qa.get("category")) in include_categories
+                ]
+
+            for qa_index, qa in enumerate(qa_items):
                 query = _qa_query(sample, qa, qa_index)
                 gold_answers = _gold_answers(qa)
                 trace = None
