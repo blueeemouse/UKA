@@ -79,8 +79,13 @@ def main() -> int:
     n_samples = None if args.n < 0 else args.n
 
     print(f"[1/5] Loading Natural Questions samples from {args.jsonl} (n={args.n})")
-    samples = load_natural_questions(args.jsonl, n_samples=n_samples)
+    samples = load_natural_questions(args.jsonl, n_samples=n_samples, use_full_html=True)
     print(f"      loaded {len(samples)} samples")
+
+    # Show average paragraph count per sample
+    if samples:
+        avg_paras = sum(len(s.context_docs) for s in samples) / len(samples)
+        print(f"      average {avg_paras:.1f} paragraphs per sample (from HTML)")
 
     print(f"[2/5] Loading embedding model: {args.embed_model}")
     retriever = DenseRetriever(args.embed_model, device=args.device)
@@ -104,7 +109,7 @@ def main() -> int:
     )
 
     run_id = args.run_id or (
-        f"rerank_rag__nq__qwen25-7b__n{len(samples)}__"
+        f"rerank_rag__nq-html__qwen25-7b__n{len(samples)}__"
         f"top{args.retrieve_top_k}to{args.rerank_top_k}__"
         f"{dt.datetime.now().strftime('%Y%m%d-%H%M')}"
     )

@@ -1,5 +1,5 @@
 # export VLLM_USE_V1=0
-python -m vllm.entrypoints.openai.api_server \
-    --model /raid5/zhiyangli/model/Qwen2.5-7B \
-    --port 8000 \
+CUDA_VISIBLE_DEVICES=3 python -m vllm.entrypoints.openai.api_server \
+    --model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+    --port 8001 \
     --host 0.0.0.0

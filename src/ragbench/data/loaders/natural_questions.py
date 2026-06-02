@@ -136,10 +136,43 @@ def _split_paragraphs(text: str) -> list[str]:
     return [p for p in paragraphs if p]
 
 
+def _extract_all_paragraphs_from_html(html: str) -> list[str]:
+    """Extract all paragraphs from HTML document.
+
+    This parses the HTML and extracts text from <p> tags and other
+    paragraph-level elements to create a searchable context.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+
+    # Remove script and style elements
+    for script in soup(["script", "style", "nav", "footer", "header", "aside"]):
+        script.decompose()
+
+    paragraphs = []
+
+    # Extract from common paragraph-level tags
+    for tag in soup.find_all(['p', 'div', 'article', 'section', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']):
+        text = tag.get_text(separator=" ", strip=True)
+        if text and len(text) > 20:  # Filter out very short elements
+            paragraphs.append(text)
+
+    # Remove duplicates while preserving order
+    seen = set()
+    unique_paragraphs = []
+    for p in paragraphs:
+        if p not in seen:
+            seen.add(p)
+            unique_paragraphs.append(p)
+
+    return unique_paragraphs
+
+
 def load_natural_questions(
     jsonl_path: str | Path,
     n_samples: int | None = None,
     skip_empty: bool = True,
+    include_context: bool = True,  # NEW: if True, include context_docs from sample's HTML
+    use_full_html: bool = True,  # NEW: if True, extract all paragraphs from HTML
 ) -> list[Sample]:
     """Load Natural Questions samples from a JSONL file.
 
@@ -147,6 +180,8 @@ def load_natural_questions(
         jsonl_path: Path to the NQ JSONL file.
         n_samples: optional cap (useful for smoke tests).
         skip_empty: skip samples with empty answers.
+        include_context: if False, don't include context_docs (for external KB).
+        use_full_html: if True, extract all paragraphs from HTML; if False, only long answer.
     """
     samples: list[Sample] = []
     processed = 0
@@ -170,13 +205,18 @@ def load_natural_questions(
 
             processed += 1
 
-            # Use long answer as context
-            long_answer_text = _extract_long_answer_text(data)
-
             # Create context documents from paragraphs
             context_docs = []
-            if long_answer_text:
-                paragraphs = _split_paragraphs(long_answer_text)
+            if include_context:
+                if use_full_html:
+                    # Extract all paragraphs from the full HTML document
+                    html = data.get("document_html", "")
+                    paragraphs = _extract_all_paragraphs_from_html(html)
+                else:
+                    # Use only long answer as context (old behavior)
+                    long_answer_text = _extract_long_answer_text(data)
+                    paragraphs = _split_paragraphs(long_answer_text) if long_answer_text else []
+
                 for j, para in enumerate(paragraphs):
                     context_docs.append(
                         Document(
@@ -208,8 +248,15 @@ def iter_natural_questions(
     batch_size: int = 64,
     n_samples: int | None = None,
     skip_empty: bool = True,
+    include_context: bool = True,
+    use_full_html: bool = True,
 ) -> Iterable[list[Sample]]:
-    """Stream samples in batches (for memory-bounded runs)."""
+    """Stream samples in batches (for memory-bounded runs).
+
+    Args:
+        include_context: if False, don't include context_docs (for external KB).
+        use_full_html: if True, extract all paragraphs from HTML.
+    """
     batch: list[Sample] = []
     processed = 0
     total = 0
@@ -230,11 +277,19 @@ def iter_natural_questions(
                 continue
 
             processed += 1
-            long_answer_text = _extract_long_answer_text(data)
 
+            # Create context documents from paragraphs
             context_docs = []
-            if long_answer_text:
-                paragraphs = _split_paragraphs(long_answer_text)
+            if include_context:
+                if use_full_html:
+                    # Extract all paragraphs from the full HTML document
+                    html = data.get("document_html", "")
+                    paragraphs = _extract_all_paragraphs_from_html(html)
+                else:
+                    # Use only long answer as context (old behavior)
+                    long_answer_text = _extract_long_answer_text(data)
+                    paragraphs = _split_paragraphs(long_answer_text) if long_answer_text else []
+
                 for j, para in enumerate(paragraphs):
                     context_docs.append(
                         Document(
