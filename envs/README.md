@@ -120,11 +120,49 @@ uv pip install --python .venv-mem0/bin/python -e "third_party/mem0[nlp]"
 
 ## 公共评估环境
 
-用于读取 predictions/traces 并计算 memory benchmark 指标，例如 lexical F1、ROUGE、METEOR、semantic similarity、LLM judge、category/overall/sample 汇总。
+用于读取 predictions/traces 并计算 memory benchmark 指标，例如 lexical F1、ROUGE、METEOR、semantic similarity、BERTScore、category/overall/sample 汇总。LLM judge 和这些 NLP metrics 分开运行，避免把确定性/模型编码器指标与需要 LLM API 调用的评审指标混在同一个步骤里。
+
+`Memory-in-the-LLM-Era/code/eval.py` 和独立 `MemOS/evaluation/scripts/{locomo,longmemeval}` 的 semantic 评测都使用 `Qwen/Qwen3-Embedding-0.6B` 做 sentence embedding cosine similarity，并使用 BERTScore 的 `bert_f1`。本项目默认使用本地路径 `/raid5/zhiyangli/model/Qwen3-Embedding-0.6B`；运行正式评估前需要先把该 SentenceTransformer 兼容模型下载到这个目录。
 
 ```bash
 uv venv .venv-eval --python 3.11
 uv pip install --python .venv-eval/bin/python -e ".[memory-eval]"
+```
+
+## 模型下载环境
+
+下载 Hugging Face 模型不直接依赖评估环境；可以单独创建轻量环境，只安装下载工具。模型文件统一放 `/raid5/zhiyangli/model`，HF cache 也放到该目录下，避免写入用户 home cache。
+
+```bash
+uv venv .venv-model-download --python 3.11
+uv pip install --python .venv-model-download/bin/python "huggingface_hub[cli]" transformers sentence-transformers
+mkdir -p /raid5/zhiyangli/model/huggingface-cache
+export HF_HOME=/raid5/zhiyangli/model/huggingface-cache
+export HF_HUB_CACHE=/raid5/zhiyangli/model/huggingface-cache/hub
+export TRANSFORMERS_CACHE=/raid5/zhiyangli/model/huggingface-cache/transformers
+```
+
+下载 Qwen3 embedding 评测模型：
+
+```bash
+HF_HOME=/raid5/zhiyangli/model/huggingface-cache \
+HF_HUB_CACHE=/raid5/zhiyangli/model/huggingface-cache/hub \
+TRANSFORMERS_CACHE=/raid5/zhiyangli/model/huggingface-cache/transformers \
+  .venv-model-download/bin/hf download Qwen/Qwen3-Embedding-0.6B \
+  --local-dir /raid5/zhiyangli/model/Qwen3-Embedding-0.6B
+```
+
+BERTScore 会通过 Transformers 加载英文默认模型。不要在评测代码里改 `bert_score(..., lang="en", rescale_with_baseline=True)` 的默认模型选择；只通过 cache 环境变量控制模型落盘位置：
+
+```bash
+HF_HOME=/raid5/zhiyangli/model/huggingface-cache \
+HF_HUB_CACHE=/raid5/zhiyangli/model/huggingface-cache/hub \
+TRANSFORMERS_CACHE=/raid5/zhiyangli/model/huggingface-cache/transformers \
+  .venv-model-download/bin/python - <<'PY'
+from transformers import AutoModel, AutoTokenizer
+AutoTokenizer.from_pretrained("roberta-large")
+AutoModel.from_pretrained("roberta-large")
+PY
 ```
 
 Memory benchmark 的 lexical metrics 使用 NLTK tokenizer。NLTK 的 `punkt`、`punkt_tab`、`wordnet` 是运行评估时需要的 tokenizer / lexical resources，不是项目源码，也不提交 Git。统一放到 `/raid5` 的实验结果资源目录：
@@ -137,16 +175,12 @@ NLTK_DATA=/raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data \
   punkt punkt_tab wordnet
 ```
 
-运行 memory benchmark 或评估脚本前设置：
-
-```bash
-export NLTK_DATA=/raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data
-```
+Memory benchmark 的运行和评估命令记录在 `docs/benchmark_notes/memory_benchmarks_plan.md`。`envs/README.md` 只记录环境、资源和模型准备方式。
 
 需要时激活环境：
 
 ```bash
-source .venv-mem0/bin/activate
+source .venv-eval/bin/activate
 ```
 
 ## 方法专用环境

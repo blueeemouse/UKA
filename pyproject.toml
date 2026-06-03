@@ -57,7 +57,11 @@ local-llm = [
     "transformers>=4.42",
 ]
 memory-eval = [
+    "bert-score>=0.3.13",
     "nltk>=3.8",
+    "rouge-score>=0.1.2",
+    "scipy>=1.11",
+    "sentence-transformers>=3.0",
 ]
 
 [project.scripts]

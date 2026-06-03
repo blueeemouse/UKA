@@ -342,6 +342,7 @@ evidence ids
 F1
 ROUGE-L
 semantic similarity
+BERTScore F1
 category-wise average
 latency / token / cost trace
 ```
@@ -350,11 +351,61 @@ latency / token / cost trace
 
 ```text
 LLM-as-Judge
-BERTScore
 evidence hit rate
 LOCOMO J-score
 LongMemEval task-specific metrics
 ```
+
+### 当前评估入口
+
+Memory benchmark 的 deterministic NLP 评估入口是：
+
+```text
+scripts/eval_memory_predictions.sh
+scripts/eval_memory_predictions.py
+```
+
+默认评估指标对齐 `Memory-in-the-LLM-Era/code/eval.py` 和独立 `MemOS/evaluation/scripts/{locomo,longmemeval}`：
+
+```text
+lexical: exact_match, F1, METEOR, ROUGE-1/2/L, BLEU-1/2/3/4
+semantic: Qwen3 embedding cosine similarity, BERTScore F1
+LLM judge: 不在该脚本中运行，后续单独入口
+```
+
+Wrapper 脚本会设置默认资源路径：
+
+```text
+CUDA_VISIBLE_DEVICES=1
+NLTK_DATA=/raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data
+HF_HOME=/raid5/zhiyangli/model/huggingface-cache
+HF_HUB_CACHE=/raid5/zhiyangli/model/huggingface-cache/hub
+TRANSFORMERS_CACHE=/raid5/zhiyangli/model/huggingface-cache/transformers
+```
+
+评估当前 Mem0 LOCOMO run：
+
+```bash
+scripts/eval_memory_predictions.sh \
+  --benchmark locomo \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/{run_id}.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results
+```
+
+如果 GPU 1 不空闲，可在命令前覆盖：
+
+```bash
+CUDA_VISIBLE_DEVICES=2 scripts/eval_memory_predictions.sh ...
+```
+
+输出文件：
+
+```text
+reports/{run_id}.memory_eval.json
+reports/{run_id}.memory_eval.md
+```
+
+`memory_eval.json` 需要记录 eval invocation、环境变量、semantic model、BERTScore 设置和 git 状态，便于和生成阶段的 `logs/{run_id}.config.json` 对齐追溯。
 
 ## 需要新增的文件
 
