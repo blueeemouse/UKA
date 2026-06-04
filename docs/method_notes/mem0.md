@@ -316,6 +316,57 @@ retrieved memory count
 
 第一版先实现最可靠、最容易与 main 分支对齐的统计口径。
 
+### Trace 字段说明
+
+Mem0 的 trace 使用框架通用 `Trace` 字段，但由于 memory 方法存在 ingestion/search 两个阶段，`extra` 中会保存更多方法专属信息。
+
+顶层字段含义：
+
+```text
+sample_id: LOCOMO conversation-level sample id，例如 conv-26
+qid: 当前 QA id
+retrieved_docs: Mem0 search 返回的 memories，已映射为 Document
+reasoning_steps: 预留给多步推理方法；当前 Mem0 为空列表
+tool_calls: 预留给工具调用方法；当前 Mem0 为空列表
+prompt: 最终 answer LLM 收到的完整 prompt
+raw_completion: 最终 answer LLM 原始输出
+token_usage: 最终 answer LLM 的 token usage，不包含 prepare/ingestion
+latency_ms: 当前 query 的 search + answer 总耗时，不包含 prepare_sample
+extra: Mem0 专属 search、prepare 和 namespace 信息
+```
+
+`retrieved_docs` 中每条 memory 的字段含义：
+
+```text
+doc_id: Mem0 memory id
+title: speaker 名称
+score: Mem0 vector search score
+text: memory 文本
+metadata.source: 固定为 mem0
+metadata.user_id: 当前 memory 所属 speaker namespace
+metadata.hash / created_at / updated_at: Mem0 runtime 返回的 memory 元信息
+metadata.sample_id / speaker / session_id / timestamp: ingestion 时写入的 LOCOMO 元信息
+```
+
+`extra` 字段含义：
+
+```text
+llm_latency_ms: 最终 answer LLM 调用耗时
+memory_search_latency_ms: 两个 speaker namespace search 的总耗时
+speaker_a_search_latency_ms: speaker_a namespace search 耗时
+speaker_b_search_latency_ms: speaker_b namespace search 耗时
+n_speaker_a_memories: speaker_a search 返回 memory 数
+n_speaker_b_memories: speaker_b search 返回 memory 数
+speaker_a_user_id: 当前 sample 的 speaker_a Mem0 user_id
+speaker_b_user_id: 当前 sample 的 speaker_b Mem0 user_id
+prepare_latency_ms: 当前 sample prepare_sample 的 ingestion 总耗时
+memory_add_call_count: prepare_sample 中调用 Memory.add 的次数
+memory_add_batch_count: prepare_sample 中写入的 batch 数
+prepare_token_usage_available: 是否拿到了 prepare/ingestion 阶段 Mem0 内部 LLM token
+```
+
+注意：`prepare_latency_ms`、`memory_add_call_count`、`memory_add_batch_count` 是 sample-level prepare 统计，会随该 sample 下每个 QA 的 trace 一起重复记录，方便只看单条 trace 时也能知道该 sample 的 ingestion 成本。它们不是当前 query 单独产生的开销。
+
 ### 第一版统计口径
 
 最终回答阶段使用框架自己的 `LocalVLLMClient`，而不是直接调用 `memory.llm.generate_response`。这样可以复用 main 分支的 OpenAI-compatible vLLM token 统计方式，从 response usage 中获得：
@@ -346,7 +397,7 @@ memory_add_batch_count
 prepare_token_usage_available = false
 ```
 
-`prepare` 阶段不均摊到每个 QA，也不在第一版硬填 token。原因是 `memory.add(..., infer=True)` 进入 Mem0 SDK 内部，当前 submodule 的 vLLM provider 没有暴露 `response.usage`。这个缺口后续通过 patch Mem0 vLLM provider 解决。
+`prepare` 阶段不均摊到每个 QA，也不在第一版硬填 token。原因是 `memory.add(..., infer=True)` 进入 Mem0 SDK 内部，当前 submodule 的 vLLM provider 没有暴露 `response.usage`。因此 `prepare_token_usage_available = false` 只是明确标记 prepare token 当前没有计入，不代表 prepare 阶段没有 LLM 调用。
 
 answer 阶段额外记录 memory search 相关时间：
 
@@ -360,7 +411,7 @@ n_speaker_b_memories
 
 ### prepare token 后续方案
 
-Mem0 内部 memory extraction/update 的 token 仍然需要在正式实验前补齐，但不阻塞第一版 adapter 跑通。
+Mem0 内部 memory extraction/update 的 token 如果未来要做端到端成本分析，需要单独补齐；如果只比较最终回答阶段的 LLM 开销，可以继续保持当前 answer-only token 口径，但必须在报告和方法文档中明确说明。
 
 当前 submodule 的 `third_party/mem0/mem0/llms/vllm.py` 中 `generate_response` 会拿到 OpenAI-compatible response，但只返回解析后的文本，丢弃了 `response.usage`：
 
@@ -379,23 +430,23 @@ response.usage.total_tokens
 
 然后在 `prepare_sample()` 前后读取 delta，记录为 sample-level prepare token，而不是均摊到单个 QA。
 
-### 正式实验前要求
+### 成本分析要求
 
-token/cost 指标是后续系统分析关键项，不能长期缺失。第一版可以用以下标记明确缺口：
+token/cost 指标是后续系统分析关键项。当前第一版使用以下标记明确 prepare token 缺口：
 
 ```text
 prepare_token_usage_available = false
 ```
 
-正式实验前至少需要实现：
+如果未来报告端到端系统成本，至少需要实现：
 
 ```text
 answer token usage: available
 prepare latency: available
-prepare token usage: available 或在实验报告中明确排除 prepare token 成本
+prepare token usage: available
 ```
 
-第一版 runner 汇总的 `prompt_tokens_total` / `completion_tokens_total` 只代表 answer 阶段 token。后处理时如果要计算总系统成本，需要在 prepare token 可用后再加上 sample-level prepare token。
+第一版 runner 汇总的 `prompt_tokens_total` / `completion_tokens_total` 只代表 answer 阶段 token。后处理时如果要计算总系统成本，需要在 prepare token 可用后再加上 sample-level prepare token；如果只分析最终回答成本，则继续使用当前汇总即可。
 
 ## Graph 开关
 
