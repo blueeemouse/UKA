@@ -206,3 +206,23 @@ logs/{run_id}.config.json
 ```
 
 后处理评估复用 memory NLP eval 脚本，并通过 `category = question_type` 做 task-wise 聚合。
+
+## Mem0 运行观察
+
+LongMemEval_S 单题虽然只有约 40-60 个 sessions，但展平后仍可能有数百个 turns。当前 Mem0 adapter 会按 session 和 `batch_size` 调用 `memory.add`，因此 `infer=true` 时会触发大量 memory extraction LLM 调用。
+
+已验证的 smoke 结论：
+
+| 配置 | 1 题耗时 | 结果 | 说明 |
+| --- | ---: | --- | --- |
+| `infer=false`, `batch_size=100` | 约 35 秒 | 链路跑通，首题答对 | 用于快速验证 loader、runtime、search、answer 和落盘 |
+| `infer=true`, `batch_size=100` | 约 8 分钟 | 链路跑通，首题未答对 | Mem0 extraction 未检索到 evidence session 的关键记忆 |
+
+因此第一版配置约定：
+
+```text
+mem0_longmemeval_demo.yaml: infer=false，用于快速 pipeline smoke
+mem0_longmemeval.yaml: infer=true，用于正式 Mem0 方法语义
+```
+
+正式跑 LongMemEval 前需要预估成本。按首题 `infer=true` smoke，完整 500 题可能需要数十小时；如果目标是先检查端到端评估流程，可以先用 demo 配置或小样本 `infer=false` 跑通后处理指标。
