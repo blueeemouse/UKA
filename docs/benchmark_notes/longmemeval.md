@@ -226,3 +226,80 @@ mem0_longmemeval.yaml: infer=true，并继承 Mem0 默认 batch_size=2，用于�
 ```
 
 正式跑 LongMemEval 前需要预估成本。参考实现默认 `batch_size=2`，该设置会显著增加 Mem0 extraction 调用次数；如果目标是先检查端到端评估流程，可以先用 demo 配置或小样本 `infer=false` 跑通后处理指标。
+
+## 派生采样集
+
+固定 benchmark clone 中没有现成的 100 题短 history 版本。当前只发现官方三份 cleaned/oracle JSON：
+
+```text
+LongMemEval/data/longmemeval_s_cleaned.json
+LongMemEval/data/longmemeval_m_cleaned.json
+LongMemEval/data/longmemeval_oracle.json
+```
+
+为降低 Mem0 这类 ingestion-heavy 方法的调试成本，本框架提供一个可复现采样脚本：
+
+```text
+scripts/create_longmemeval_sample.py
+```
+
+默认生成：
+
+```text
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/derived_datasets/longmemeval/longmemeval_s_sample100_sessions3-6_seed42.json
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/derived_datasets/longmemeval/longmemeval_s_sample100_sessions3-6_seed42.meta.json
+```
+
+生成命令：
+
+```bash
+/home/lhz/code/LLM-KnowledgeArena/.venv-mem0/bin/python \
+  scripts/create_longmemeval_sample.py
+```
+
+默认采样规则：
+
+```text
+source: longmemeval_s_cleaned.json
+seed: 42
+n_questions: 100
+sessions per question: 3-6
+保留所有 answer_session_ids 对应 evidence sessions
+从非 evidence sessions 中随机补 distractor sessions
+按原始时间顺序写回 haystack arrays
+排除 question_id 以 _abs 结尾的 abstention 题
+排除 single-session-assistant
+排除 temporal-reasoning
+```
+
+当前生成结果：
+
+| question_type | count |
+| --- | ---: |
+| `multi-session` | 47 |
+| `single-session-user` | 24 |
+| `knowledge-update` | 22 |
+| `single-session-preference` | 7 |
+
+session 数分布：
+
+| sessions per question | count |
+| --- | ---: |
+| 3 | 21 |
+| 4 | 26 |
+| 5 | 25 |
+| 6 | 28 |
+
+对应 dataset config：
+
+```text
+configs/datasets/longmemeval_s_sample100_sessions3-6.yaml
+```
+
+对应 Mem0 实验配置：
+
+```text
+configs/experiments/mem0_longmemeval_sample100.yaml
+```
+
+该采样集是本框架派生数据，不修改官方 benchmark clone。正式报告应明确标注它不是官方完整 LongMemEval_S/M，只用于小成本方法调试和初步比较。
