@@ -1,0 +1,200 @@
+# MemoryBank 方法接入笔记
+
+## 参考实现
+
+- 论文: [MemoryBank: Enhancing Large Language Models with Long-Term Memory (arXiv 2305.10250)](https://arxiv.org/abs/2305.10250)
+- 原始源码: [zhongwanjun/MemoryBank-SiliconFriend](https://github.com/zhongwanjun/MemoryBank-SiliconFriend)
+- 复现参考: [Memory-in-the-LLM-Era](https://github.com/Miracle-Abracadabra/Memory-in-the-LLM-Era) `code/Method/memorybank/`
+
+本 adapter 参考 Memory-in-the-LLM-Era 的独立复现实现，核心算法一致，但适配了本项目的 `RAGMethod` 接口和 `Sample` 数据结构。
+
+**不使用原始 MemoryBank-SiliconFriend 仓库作为 submodule / 依赖。** 原始仓库依赖较老（`langchain==0.0.146`、`llama-index==0.5.23`、`openai==0.27.6`），不适合作为 submodule 直接引入。Memory-in-the-LLM-Era 的复现同样是自包含实现（`main.py` 655 行），不导入原始仓库，只依赖 `sentence-transformers` 和 `openai`。本文 adapter 遵循相同策略。
+
+## Adapter 入口
+
+```text
+方法类: ragbench.methods.memory.memorybank:MemoryBankMemoryMethod
+配置类: ragbench.methods.memory.memorybank:MemoryBankConfig
+LOCOMO Runner:   scripts/run_memorybank_locomo.py
+LongMemEval Runner: scripts/run_memorybank_longmemeval.py
+```
+
+## 第三方方法源码
+
+无 submodule 依赖。本 adapter 是纯 Python 适配代码，不引入第三方仓库。
+
+## 方法内部流程
+
+### prepare_sample(sample) — Ingestion
+
+1. **分组 session**: 将 `sample.conversation_turns` 按 `session_id` 分组，保留每个 session 的 `timestamp`。这一步不依赖具体 benchmark 的 session 命名格式（LOCOMO 的 `session_*` 和 LongMemEval 的 haystack session IDs 均通过 loader 标准化为统一的 `session_id` 字段）。
+2. **构建 session pairs**: 对每个 session，从相邻 turn 中取出不同 speaker 的前后对（`query/response` pair）。需要 `sample.metadata` 中的 `speaker_a` 和 `speaker_b` 来判断 speaker 身份，此逻辑与 LOCOMO/LongMemEval 的 loader 输出兼容。
+3. **LLM 摘要**: 对每个 session 的 pairs 调用 memory LLM 生成：
+   - **Event summary**: `SUMMARY_PROMPT_TEMPLATE`（来自原始 MemoryBank `summarize_content_prompt`），temperature = config.temperature + 0.3。
+   - **Personality analysis**: `PERSONALITY_PROMPT_TEMPLATE`（来自原始 MemoryBank `summarize_person_prompt`），temperature = config.temperature + 0.3。
+4. **构建 memory docs**: 将所有 session 的原始 pairs + summaries + personality 展开为文本列表，每条文本包含 session timestamp。格式：
+   ```
+   Session {timestamp}: {speaker}: {text} -> {speaker}: {text}          (原始 pair)
+   Session {timestamp} Summary: {summary_text}                            (LLM 摘要)
+   Session {timestamp} Personality: {personality_text}                    (个性分析)
+   ```
+5. **编码**: 用 `SentenceTransformer` 将所有 memory docs 编码为 `np.float32` 矩阵。如果 CUDA 可用，自动使用 GPU 加速编码；否则使用 CPU。
+
+Memory docs 和 embeddings 保存在实例变量中（`self._memory_docs`、`self._doc_embeddings`），不落盘。
+
+### answer(query) — 检索 + 回答
+
+1. **向量检索**:
+   - 用同一个 `SentenceTransformer` 编码 query
+   - 计算与所有 memory docs 的 cosine similarity（numpy 实现，无 FAISS）
+   - 取 top-k
+2. **构造 prompt**: 将 top-k memory texts 填入 `ANSWER_PROMPT`（`{context_str}` 和 `{query_str}` placeholders）。**Prompt 文本与 Memory-in-the-LLM-Era 的 `QA_PROMPT_TEMPLATE` 一致。**
+3. **回答**: 调用框架注入的 `answer_llm.complete(prompt)`，`temperature = 0.0`。
+4. **返回**: `(Answer, Trace)`，Trace 含检索结果、prompt、raw_completion、token、latency。
+
+## Namespace / 隔离规则
+
+```text
+每个 Sample 调一次 prepare_sample
+所有 memory docs 和 embeddings 只在当前 sample 的内存中（self._memory_docs / self._doc_embeddings）
+下一 sample 的 prepare_sample 会覆盖旧数据
+不同 sample 之间完全隔离
+LOCOMO: 一个 Sample（一次 conversation）→ 一次 prepare → 多个 QA 共享检索空间
+LongMemEval: 一个 Sample（一个 question 的 haystack）→ 一次 prepare → 一个 QA
+```
+
+## LLM 配置
+
+| 角色 | 用途 | 配置来源 | Temperature |
+|------|------|---------|-------------|
+| Memory LLM (内部) | Session summarization + personality analysis | `MemoryBankConfig.memory_llm_*` | `temperature + 0.3`（默认 0.3） |
+| Answer LLM (外部注入) | 最终 QA 回答 | Runner 注入的 `LocalVLLMClient` | 0.0 |
+
+默认两个 LLM 使用同一个 vLLM endpoint 和模型（`Qwen2.5-7B-Instruct`）。
+
+## Embedding 配置
+
+- 模型: `sentence-transformers/all-MiniLM-L6-v2`（本地路径: `/raid5/zhiyangli/model/all-MiniLM-L6-v2`）
+- 维数: 384
+- 检索方式: numpy cosine similarity（无 FAISS / 向量数据库）
+- GPU: 如果 CUDA 可用，自动使用 GPU 加速 `SentenceTransformer.encode()`；否则回退 CPU
+- Embeddings 存储在内存中，不使用 index 文件
+
+## Prompt 模板
+
+### Answer Prompt（来自 Memory-in-the-LLM-Era；原始 MemoryBank 仅有 chatbot 对话 prompt，无 benchmark QA prompt）
+
+```
+Based on the following context from previous conversations, answer the question
+(give concise and direct answer, do not give thinking process).
+
+Relevant Context:
+---------------------
+{context_str}
+---------------------
+Question: {query_str}
+
+Answer: Answer with contents from the context whenever possible. Be concise and direct.
+```
+
+### Session Summary Prompt（来自原始 MemoryBank `summarize_content_prompt`）
+
+```
+Please summarize the following dialogue as concisely as possible, extracting the main themes and key information. If there are multiple key events, you may summarize them separately. Dialogue content:
+
+{user_name}: {query}
+{boot_name}: {response}
+...
+
+Summarization:
+```
+
+### Personality Analysis Prompt（来自原始 MemoryBank `summarize_person_prompt`）
+
+```
+Based on the following dialogue, please summarize {speaker_a}'s personality traits and emotions, and devise response strategies based on your speculation. Dialogue content:
+
+{user_name}: {query}
+{boot_name}: {response}
+...
+```
+
+### Prompt 来源原则
+
+- **Summary / Personality prompt**: 原始 MemoryBank 仓库 `memory_bank/summarize_memory.py` 中有明确定义的 prompt，直接采用。
+- **Answer prompt**: 原始 MemoryBank 是 AI 伴侣 chatbot，其 answer prompt 包含角色扮演和人格注入，不适合 benchmark QA 评测场景。因此采用 Memory-in-the-LLM-Era 为该 benchmark 设计的 QA prompt。
+- **所有 prompt 以常量形式定义在 `memorybank.py` 中**，可通过 `MemoryBankConfig` 字段覆盖。
+
+## 与 Mem0 的关键差异
+
+| 特性 | Mem0 | MemoryBank |
+|------|------|------------|
+| Memory 存储 | FAISS + SQLite | 内存 numpy 矩阵 |
+| Ingestion LLM | Mem0 `infer=True` 提取实体、事实 | Session summarization + personality analysis |
+| 检索方式 | FAISS 向量搜索 | numpy cosine similarity |
+| Speaker 视角 | 双视角 (A→user/B→assistant, B→user/A→assistant) | 单视角（原始 pairs） |
+| 持久化 | 每次 run 写入 runtime dir | 不落盘 |
+| GPU embedding | Mem0 内部管理 | 自动检测 CUDA 加速 |
+| Third-party 依赖 | mem0 submodule in `third_party/` | 无 (纯 adapter，`sentence-transformers` + `openai`) |
+
+## 与原始 MemoryBank 论文的差异
+
+本文 adapter 基于 Memory-in-the-LLM-Era 复现，**已实现 Ebbinghaus 遗忘机制**（可控开关），但未实现以下原始论文特性：
+
+- **Personality-aware prompting**: 原始论文中 personality analysis 独立于 memory retrieval 注入 answer prompt。本文 adapter 遵循 Memory-in-the-LLM-Era 的简化做法：personality 分析和 session summary 一样，作为 memory docs 条目参与统一向量检索，不是独立的 prompt 字段。
+- **Memory strength 持久化**: 遗忘机制中的 memory strength 在原始仓库中通过 JSON 文件持久化，本文 adapter 仅在内存中维护（per-sample 生命周期）。不影响 benchmark 评测结果。
+
+## 遗忘机制 (Ebbinghaus Forgetting)
+
+原始 MemoryBank 实现了 Ebbinghaus 遗忘曲线（`forget_memory.py`），但**默认关闭**（`enable_forget_mechanism: False`）。本文 adapter 实现了相同机制，通过 `MemoryBankConfig.enable_forgetting` 控制（默认 `false`）。
+
+### 算法
+
+1. **初始强度**: `prepare_sample` 时每个 memory doc 的初始强度 S = 1.0。
+2. **时间衰减**: 计算每个 doc 距最新 session 的天数 t，retrievability `R = exp(-t / (5 * S))`。
+3. **遗忘判定**: `answer` 检索前，对每个 doc 以 `1 - R` 的概率丢弃（`random.random() >= R`）。
+4. **回忆增强**: 被检索到的 doc 强度 +1。
+
+### 配置
+
+```yaml
+# configs/methods/memorybank.yaml
+config:
+  enable_forgetting: true   # 默认 false
+```
+
+### 关键参数
+
+- `S=1` 的 doc 在 5 天后 retrievability ≈ 0.368，约 63% 概率被遗忘
+- `S=5` 的 doc 在 5 天后 retrievability ≈ 0.819，约 18% 概率被遗忘
+- `S=10` 的 doc 在 5 天后 retrievability ≈ 0.905，约 9.5% 概率被遗忘
+- 每次被检索到 → S += 1，减少后续遗忘概率
+
+### Trace 字段
+
+```text
+n_forgotten_docs: 当前 query 被遗忘的 doc 数量（仅当 enable_forgetting=true 时有意义）
+```
+
+## Trace 字段说明
+
+`Trace.extra` 中包含：
+
+```text
+prepare_latency_ms: prepare_sample 总耗时（含 LLM summarization + embedding 编码）
+n_sessions: 当前 sample 的 session 数
+n_sessions_with_pairs: 有有效 pairs 的 session 数
+n_memory_docs: 构建的 memory docs 总数（pairs + summaries + personalities）
+summary_call_count: LLM 摘要/个性分析调用数（每有效 session × 2）
+llm_latency_ms: answer LLM 调用耗时
+memory_search_latency_ms: 向量检索耗时（含 query encoding + cosine similarity）
+n_retrieved_memories: 实际检索到的 memory 数
+n_total_memory_docs: memory docs 总数
+```
+
+## 已知限制和 TODO
+
+- **Ebbinghaus 遗忘机制已实现**（`MemoryBankConfig.enable_forgetting`，默认关闭）。原始公式 `exp(-t / 5*S)` 存在 Python 括号优先级 bug，本文修正为 `exp(-t / (5 * S))`，其余行为（初始 S=1、+1 召回增强、`random >= R` 丢弃）与原代码一致。
+- **Personality 与 summary 统一检索**：personality analysis 作为普通 memory doc 参与检索，不是独立的 prompt 字段，与 Memory-in-the-LLM-Era 复现行为一致。
+- **Summarization token 未计入 Trace.token_usage**：`trace.extra.prepare_token_usage_available: false`。Session summarization 的 token 消耗目前未单独跟踪（与 Mem0 一致的已知限制）。
+- **适用于 LOCOMO 和 LongMemEval**：adapter 本身通过 `conversation_turns` 的 `session_id`/`speaker`/`content`/`timestamp` 字段与两个 benchmark 兼容，不依赖具体 benchmark 的命名。两个 benchmark 都有独立的 runner 和 experiment config。
