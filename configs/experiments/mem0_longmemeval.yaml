@@ -3,7 +3,6 @@ description: Mem0 run on LongMemEval using local Qwen2.5-7B-Instruct vLLM and lo
 method:
   ref: configs/methods/mem0.yaml
   overrides:
-    batch_size: 100
     memory_llm_base_url: http://localhost:8001/v1
 dataset:
   ref: configs/datasets/longmemeval.yaml
