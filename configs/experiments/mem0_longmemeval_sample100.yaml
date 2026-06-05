@@ -6,6 +6,7 @@ method:
     memory_llm_base_url: http://localhost:8001/v1
 dataset:
   ref: configs/datasets/longmemeval_sample.yaml
+dataset_name: longmemeval-sample100
 llm:
   ref: configs/models/qwen25-7b-instruct-vllm.yaml
   overrides:
