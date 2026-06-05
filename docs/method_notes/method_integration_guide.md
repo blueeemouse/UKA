@@ -137,14 +137,16 @@ patch 尽量最小，只修兼容性或可复现运行必需问题
 Prompt 策略应明确：
 
 ```text
-最终 answer prompt 是否是 benchmark-level shared prompt
-方法内部 prompt 是否来自第三方默认实现
+最终 answer prompt 应优先使用方法在其参考实现（论文/开源仓库/复现）中使用的 prompt，而非自行设计
+如参考实现有多个版本，在方法文档中说明来源和选择理由
+方法内部 prompt（summarization、extraction 等）应与对应参考实现保持一致
+最终 answer prompt 默认不要求是跨方法统一的 shared prompt；各方法可用其原版 prompt
 是否要求 short direct answer
 是否需要 timestamp、speaker、session 信息
 是否允许 reasoning 或 chain-of-thought 输出
 ```
 
-不要只依赖口头约定。最终用于 answer 的 prompt 必须写入 `Trace.prompt`。
+所有 prompt 模板应作为常量或 config 字段可追溯，不应只在 LLM 调用处硬编码字符串。最终 answer prompt 必须写入 `Trace.prompt`。
 
 ## Trace 与指标口径
 
