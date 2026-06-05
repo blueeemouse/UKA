@@ -237,7 +237,9 @@ LongMemEval/data/longmemeval_m_cleaned.json
 LongMemEval/data/longmemeval_oracle.json
 ```
 
-为降低 Mem0 这类 ingestion-heavy 方法的调试成本，本框架提供一个可复现采样脚本：
+为降低 Mem0 这类 ingestion-heavy 方法的调试成本，本框架提供一个可复现采样脚本。这个派生设置参考 LongMemEval 原论文 pilot 中的低成本评估思路：随机采样 100 题，并对每个问题的 distractor history 做裁剪；同时跳过不适合当时人工/系统评估设置的题型。
+
+需要注意，pilot 中提到的是跳过跨度过长的 temporal-reasoning，而不是完全删除所有 temporal-reasoning。因此本脚本默认保留短跨度 temporal 题，只过滤 `haystack_dates` 跨度超过 45 天的 temporal 题。
 
 ```text
 scripts/create_longmemeval_sample.py
@@ -246,8 +248,8 @@ scripts/create_longmemeval_sample.py
 默认生成：
 
 ```text
-/raid5/zhiyangli/LLM-KnowledgeArena-Results/derived_datasets/longmemeval/longmemeval_s_sample100_sessions3-6_seed42.json
-/raid5/zhiyangli/LLM-KnowledgeArena-Results/derived_datasets/longmemeval/longmemeval_s_sample100_sessions3-6_seed42.meta.json
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/derived_datasets/longmemeval/longmemeval_s_sample100_seed42.json
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/derived_datasets/longmemeval/longmemeval_s_sample100_seed42.meta.json
 ```
 
 生成命令：
@@ -269,31 +271,32 @@ sessions per question: 3-6
 按原始时间顺序写回 haystack arrays
 排除 question_id 以 _abs 结尾的 abstention 题
 排除 single-session-assistant
-排除 temporal-reasoning
+保留 temporal-reasoning 中跨度较短的题，默认只排除 haystack_dates 跨度超过 45 天的 temporal-reasoning
 ```
 
 当前生成结果：
 
 | question_type | count |
 | --- | ---: |
-| `multi-session` | 47 |
-| `single-session-user` | 24 |
+| `multi-session` | 31 |
 | `knowledge-update` | 22 |
-| `single-session-preference` | 7 |
+| `temporal-reasoning` | 20 |
+| `single-session-user` | 19 |
+| `single-session-preference` | 8 |
 
 session 数分布：
 
 | sessions per question | count |
 | --- | ---: |
-| 3 | 21 |
-| 4 | 26 |
-| 5 | 25 |
-| 6 | 28 |
+| 3 | 24 |
+| 4 | 29 |
+| 5 | 23 |
+| 6 | 24 |
 
 对应 dataset config：
 
 ```text
-configs/datasets/longmemeval_s_sample100_sessions3-6.yaml
+configs/datasets/longmemeval_sample.yaml
 ```
 
 对应 Mem0 实验配置：

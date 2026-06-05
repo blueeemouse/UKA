@@ -458,6 +458,35 @@ enable_graph: bool = False
 
 第一版默认 false。graph 版本需要额外 graph store（例如 Neo4j）和 relations trace，等 vector-only Mem0 跑通后再补。
 
+## LongMemEval 运行成本
+
+Mem0 正式语义使用：
+
+```text
+infer=true
+batch_size=2
+```
+
+该设置对齐 Mem0 默认行为和 Memory-in-the-LLM-Era 的 Mem0 配置。`infer=true` 会在 `memory.add` 阶段调用 Mem0 内部 LLM 抽取 memory；`batch_size=2` 表示每次 `memory.add` 处理 2 条 dialogue messages。
+
+LongMemEval_S 每个 question 自带几十个 sessions，展开后可能有数百个 turns。当前 adapter 会先为每个 question ingest 其完整 haystack，再回答该 question，因此完整 LongMemEval_S 对 Mem0 的 ingestion 成本很高。
+
+已测 smoke：
+
+```text
+完整 LongMemEval_S 首题：infer=true, batch_size=100，约 8.2 分钟
+采样短 history 首题：infer=true, batch_size=2，约 3.2 分钟
+```
+
+参考首题耗时粗略估算：
+
+```text
+完整 LongMemEval_S 500 题：至少约 68 小时（8.2 分钟 * 500），且正式 batch_size=2 可能更慢
+采样 100 题：约 5-6 小时（3.2 分钟 * 100）
+```
+
+因此第一阶段先在派生采样集上跑 Mem0 LongMemEval。采样策略参考 LongMemEval 原论文 pilot 中的低成本评估思路：随机采样 100 题，并裁剪每题的 distractor history；同时跳过不适合该阶段人工/系统评估设置的题型。具体采样规则记录在 `docs/benchmark_notes/longmemeval.md`，对应脚本是 `scripts/create_longmemeval_sample.py`。
+
 ## 接口映射
 
 ```text

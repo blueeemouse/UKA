@@ -10,7 +10,9 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +20,7 @@ from typing import Any
 DEFAULT_INPUT = "/raid5/zhiyangli/benchmark/LongMemEval/data/longmemeval_s_cleaned.json"
 DEFAULT_OUTPUT = (
     "/raid5/zhiyangli/LLM-KnowledgeArena-Results/derived_datasets/longmemeval/"
-    "longmemeval_s_sample100_sessions3-6_seed42.json"
+    "longmemeval_s_sample100_seed42.json"
 )
 
 
@@ -34,11 +36,34 @@ def _is_abstention(record: dict[str, Any]) -> bool:
     return str(record.get("question_id") or "").endswith("_abs")
 
 
+def _parse_longmemeval_datetime(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    normalized = re.sub(r" \([A-Za-z]{3}\)", "", text)
+    try:
+        return datetime.strptime(normalized, "%Y/%m/%d %H:%M")
+    except ValueError:
+        return None
+
+
+def _haystack_span_days(record: dict[str, Any]) -> int | None:
+    dates = [
+        parsed
+        for value in record.get("haystack_dates") or []
+        if (parsed := _parse_longmemeval_datetime(value)) is not None
+    ]
+    if not dates:
+        return None
+    return (max(dates) - min(dates)).days
+
+
 def _candidate_records(
     records: list[dict[str, Any]],
     *,
     exclude_question_types: set[str],
     exclude_abstention: bool,
+    max_temporal_span_days: int | None,
 ) -> list[dict[str, Any]]:
     candidates = []
     for record in records:
@@ -47,6 +72,10 @@ def _candidate_records(
             continue
         if question_type in exclude_question_types:
             continue
+        if question_type == "temporal-reasoning" and max_temporal_span_days is not None:
+            span_days = _haystack_span_days(record)
+            if span_days is None or span_days > max_temporal_span_days:
+                continue
         candidates.append(record)
     return candidates
 
@@ -129,8 +158,14 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--exclude-question-type",
         action="append",
-        default=["single-session-assistant", "temporal-reasoning"],
+        default=["single-session-assistant"],
         help="Question type to exclude. May be repeated.",
+    )
+    parser.add_argument(
+        "--max-temporal-span-days",
+        type=int,
+        default=45,
+        help="Exclude temporal-reasoning questions whose haystack date span exceeds this value.",
     )
     parser.add_argument(
         "--keep-abstention",
@@ -152,6 +187,7 @@ def main() -> int:
         records,
         exclude_question_types=exclude_question_types,
         exclude_abstention=not args.keep_abstention,
+        max_temporal_span_days=args.max_temporal_span_days,
     )
     selected = _sample_records(candidates, n_questions=args.n_questions, rng=rng)
     compact_records = [
@@ -175,6 +211,7 @@ def main() -> int:
         "max_sessions": args.max_sessions,
         "exclude_question_types": sorted(exclude_question_types),
         "exclude_abstention": not args.keep_abstention,
+        "max_temporal_span_days": args.max_temporal_span_days,
         "question_type_counts": dict(Counter(record["question_type"] for record in compact_records)),
         "session_count_counts": dict(
             Counter(len(record.get("haystack_sessions") or []) for record in compact_records)

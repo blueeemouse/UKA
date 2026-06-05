@@ -1,6 +1,0 @@
-name: longmemeval_s_sample100_sessions3-6
-description: Deterministic 100-question compact LongMemEval_S subset with 3-6 sessions per question.
-loader: ragbench.data.loaders.longmemeval:load_longmemeval
-config:
-  path: /raid5/zhiyangli/LLM-KnowledgeArena-Results/derived_datasets/longmemeval/longmemeval_s_sample100_sessions3-6_seed42.json
-  n_samples: null
