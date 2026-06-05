@@ -188,6 +188,12 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--llm-api-key", default=None, help="Override final answer LLM API key."
     )
+    parser.add_argument(
+        "--memory-llm-model", default=None, help="Override memory LLM model."
+    )
+    parser.add_argument(
+        "--memory-llm-base-url", default=None, help="Override memory LLM base URL."
+    )
     return parser.parse_args()
 
 
@@ -226,6 +232,10 @@ def main() -> int:
         llm_config["base_url"] = args.llm_base_url
     if args.llm_api_key:
         llm_config["api_key"] = args.llm_api_key
+    if args.memory_llm_model:
+        method_config["memory_llm_model"] = args.memory_llm_model
+    if args.memory_llm_base_url:
+        method_config["memory_llm_base_url"] = args.memory_llm_base_url
 
     output_dir = Path(
         args.output_dir or experiment.get("output_dir") or ROOT / "results"
