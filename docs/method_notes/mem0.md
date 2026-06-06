@@ -487,6 +487,30 @@ LongMemEval_S 每个 question 自带几十个 sessions，展开后可能有数�
 
 因此第一阶段先在派生采样集上跑 Mem0 LongMemEval。采样策略参考 LongMemEval 原论文 pilot 中的低成本评估思路：随机采样 100 题，并裁剪每题的 distractor history；同时跳过不适合该阶段人工/系统评估设置的题型。具体采样规则记录在 `docs/benchmark_notes/longmemeval.md`，对应脚本是 `scripts/create_longmemeval_sample.py`。
 
+### LongMemEval sample100 评估命令
+
+已得到 predictions 后，使用独立评估脚本计算 lexical 和 semantic 指标。评估阶段显式指定 GPU 0，并复用 `.venv-eval` 环境：
+
+```bash
+CUDA_VISIBLE_DEVICES=0 \
+NLTK_DATA="/raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data" \
+HF_HOME="/raid5/zhiyangli/model/huggingface-cache" \
+HF_HUB_CACHE="/raid5/zhiyangli/model/huggingface-cache/hub" \
+TRANSFORMERS_CACHE="/raid5/zhiyangli/model/huggingface-cache/transformers" \
+/home/lhz/code/LLM-KnowledgeArena/.venv-eval/bin/python \
+  /home/lhz/code/LLM-KnowledgeArena/scripts/eval_memory_predictions.py \
+  --benchmark longmemeval \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260605-1633.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results
+```
+
+该命令生成：
+
+```text
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/mem0__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260605-1633.memory_eval.md
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/mem0__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260605-1633.memory_eval.json
+```
+
 ## 接口映射
 
 ```text
