@@ -3,10 +3,7 @@ description: MemoryBank run on LongMemEval 100-sample subset using local Qwen2.5
 method:
   ref: configs/methods/memorybank.yaml
 dataset:
-  ref: configs/datasets/longmemeval.yaml
-  overrides:
-    path: /raid5/zhiyangli/benchmark/LongMemEval/data/longmemeval_s_cleaned_100.json
-    n_samples: null
+  ref: configs/datasets/longmemeval_sample.yaml
 llm:
   ref: configs/models/qwen25-7b-instruct-vllm.yaml
 embedder:
