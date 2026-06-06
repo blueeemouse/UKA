@@ -224,8 +224,19 @@ bash scripts/eval_memory_predictions.sh \
 ### LongMemEval 正式实验
 
 ```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+
+# 运行
 .venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
     --config configs/experiments/memorybank_longmemeval.yaml \
     --llm-base-url http://localhost:8002/v1 \
     --memory-llm-base-url http://localhost:8002/v1
+
+# 评估（RID 替换为实际 run_id）
+RID=<run_id>
+bash scripts/eval_memory_predictions.sh \
+    --benchmark longmemeval \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RID.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B
 ```
