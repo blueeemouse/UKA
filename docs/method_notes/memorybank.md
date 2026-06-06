@@ -226,15 +226,21 @@ bash scripts/eval_memory_predictions.sh \
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena
 
-# 运行
+# 全量运行
 .venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
     --config configs/experiments/memorybank_longmemeval.yaml \
-    --llm-base-url http://localhost:8002/v1 \
-    --memory-llm-base-url http://localhost:8002/v1
+    --llm-base-url http://localhost:8001/v1 \
+    --memory-llm-base-url http://localhost:8001/v1
+
+# 100-sample 子集运行
+.venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
+    --config configs/experiments/memorybank_longmemeval_100.yaml \
+    --llm-base-url http://localhost:8001/v1 \
+    --memory-llm-base-url http://localhost:8001/v1
 
 # 评估（RID 替换为实际 run_id）
 RID=<run_id>
-bash scripts/eval_memory_predictions.sh \
+CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
     --benchmark longmemeval \
     --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RID.jsonl \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
