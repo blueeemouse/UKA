@@ -12,5 +12,5 @@ retriever:
   top_k: 10
 metrics: []
 seed: 42
-dataset_name: longmemeval_sample
+dataset_name: longmemeval-sample100
 output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
