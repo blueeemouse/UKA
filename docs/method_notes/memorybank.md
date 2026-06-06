@@ -198,3 +198,34 @@ n_total_memory_docs: memory docs 总数
 - **Personality 与 summary 统一检索**：personality analysis 作为普通 memory doc 参与检索，不是独立的 prompt 字段，与 Memory-in-the-LLM-Era 复现行为一致。
 - **Summarization token 未计入 Trace.token_usage**：`trace.extra.prepare_token_usage_available: false`。Session summarization 的 token 消耗目前未单独跟踪（与 Mem0 一致的已知限制）。
 - **适用于 LOCOMO 和 LongMemEval**：adapter 本身通过 `conversation_turns` 的 `session_id`/`speaker`/`content`/`timestamp` 字段与两个 benchmark 兼容，不依赖具体 benchmark 的命名。两个 benchmark 都有独立的 runner 和 experiment config。
+
+## 运行命令
+
+### LOCOMO 正式实验
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+
+# 运行（需要 vLLM 在 8000/8002 端口提前启动；端口可通过 CLI 覆盖）
+.venv-mem0/bin/python scripts/run_memorybank_locomo.py \
+    --config configs/experiments/memorybank_locomo.yaml \
+    --llm-base-url http://localhost:8002/v1 \
+    --memory-llm-base-url http://localhost:8002/v1
+
+# 评估
+RID=memorybank__locomo__qwen2.5-7b-instruct__seed42__top10__20260605-1715
+bash scripts/eval_memory_predictions.sh \
+    --benchmark locomo \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RID.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B
+```
+
+### LongMemEval 正式实验
+
+```bash
+.venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
+    --config configs/experiments/memorybank_longmemeval.yaml \
+    --llm-base-url http://localhost:8002/v1 \
+    --memory-llm-base-url http://localhost:8002/v1
+```
