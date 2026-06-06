@@ -34,13 +34,13 @@ _MONTH_NAMES = (
 
 ANSWER_PROMPT = (
     "Based on the following context from previous conversations, answer the question"
-    "(give concise and direct answer, do not give thinking process).\n\n"
+    "(give concise and direct answer in 1-5 words, do not give thinking process).\n\n"
     "Relevant Context:\n"
     "---------------------\n"
     "{context_str}\n"
     "---------------------\n"
     "Question: {query_str}\n\n"
-    "Answer: Answer with contents from the context whenever possible. Be concise and direct."
+    "Answer:"
 )
 
 SUMMARY_PROMPT_TEMPLATE = (
