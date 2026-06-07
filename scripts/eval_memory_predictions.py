@@ -20,6 +20,7 @@ from typing import Any
 from tqdm import tqdm
 
 from ragbench.metrics.memory_nlp import average_dicts, check_nltk_resources, score_prediction
+from ragbench.metrics.answer_simplify import AnswerSimplifier
 
 
 DEFAULT_SEMANTIC_MODEL = "/raid5/zhiyangli/model/Qwen3-Embedding-0.6B"
@@ -109,56 +110,85 @@ def _safe_float_dict(values: dict[str, Any]) -> dict[str, float]:
     return {key: float(value) for key, value in values.items()}
 
 
-def _aggregate(records: list[dict[str, Any]]) -> dict[str, Any]:
-    lexical_items = [_safe_float_dict(record["metrics"].get("lexical", {})) for record in records]
-    semantic_items = [_safe_float_dict(record["metrics"].get("semantic", {})) for record in records]
+def _aggregate(records: list[dict[str, Any]], *, simplified: bool = False) -> dict[str, Any]:
+    metric_key = "metrics_simplified" if simplified else "metrics"
+    lexical_items = []
+    semantic_items = []
+    for record in records:
+        metrics = record.get(metric_key)
+        if not metrics:
+            continue
+        lex = metrics.get("lexical", {})
+        sem = metrics.get("semantic", {})
+        if lex:
+            lexical_items.append(_safe_float_dict(lex))
+        if sem:
+            semantic_items.append(_safe_float_dict(sem))
     return {
         "n": len(records),
-        "lexical": average_dicts([item for item in lexical_items if item]),
-        "semantic": average_dicts([item for item in semantic_items if item]),
+        "lexical": average_dicts(lexical_items),
+        "semantic": average_dicts(semantic_items),
     }
 
 
-def _build_statistics(records: list[dict[str, Any]]) -> dict[str, Any]:
+def _build_statistics(records: list[dict[str, Any]], *, has_simplified: bool = False) -> dict[str, Any]:
     by_category: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_sample: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for record in records:
         by_category[str(record["category"])].append(record)
         by_sample[str(record["sample_id"])].append(record)
 
-    sample_statistics = {}
-    for sample_id, sample_records in sorted(by_sample.items()):
+    def _sample_stats(sample_records: list[dict[str, Any]]) -> dict[str, Any]:
         sample_by_category: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for record in sample_records:
-            sample_by_category[str(record["category"])].append(record)
-        sample_statistics[sample_id] = {
+        for r in sample_records:
+            sample_by_category[str(r["category"])].append(r)
+        result: dict[str, Any] = {
             "total_questions": len(sample_records),
             "overall": _aggregate(sample_records),
             "categories": {
-                category: _aggregate(category_records)
-                for category, category_records in sorted(sample_by_category.items())
+                cat: _aggregate(cat_records)
+                for cat, cat_records in sorted(sample_by_category.items())
             },
         }
+        if has_simplified:
+            result["overall_simplified"] = _aggregate(sample_records, simplified=True)
+            result["categories_simplified"] = {
+                cat: _aggregate(cat_records, simplified=True)
+                for cat, cat_records in sorted(sample_by_category.items())
+            }
+        return result
 
-    return {
+    sample_statistics = {
+        sid: _sample_stats(s_records)
+        for sid, s_records in sorted(by_sample.items())
+    }
+
+    overall: dict[str, Any] = {
         "summary": {
             "total_samples": len(by_sample),
             "total_questions": len(records),
             "category_totals": {
-                category: len(category_records)
-                for category, category_records in sorted(by_category.items())
+                cat: len(cat_records)
+                for cat, cat_records in sorted(by_category.items())
             },
         },
         "overall": _aggregate(records),
         "categories": {
-            category: _aggregate(category_records)
-            for category, category_records in sorted(by_category.items())
+            cat: _aggregate(cat_records)
+            for cat, cat_records in sorted(by_category.items())
         },
         "samples": sample_statistics,
     }
+    if has_simplified:
+        overall["overall_simplified"] = _aggregate(records, simplified=True)
+        overall["categories_simplified"] = {
+            cat: _aggregate(cat_records, simplified=True)
+            for cat, cat_records in sorted(by_category.items())
+        }
+    return overall
 
 
-def _write_markdown(path: Path, run_id: str, statistics: dict[str, Any]) -> None:
+def _write_markdown(path: Path, run_id: str, statistics: dict[str, Any], *, has_simplified: bool = False) -> None:
     lines = [
         f"# Memory Evaluation: {run_id}",
         "",
@@ -168,18 +198,27 @@ def _write_markdown(path: Path, run_id: str, statistics: dict[str, Any]) -> None
         "",
         "## Overall",
     ]
-    for group_name in ("lexical", "semantic"):
-        metrics = statistics["overall"].get(group_name, {})
-        if metrics:
-            lines.append(f"- {group_name}: " + ", ".join(f"{k}={v:.4f}" for k, v in metrics.items()))
+
+    def _fmt_group(label: str, groups: list[str], suffix: str = ""):
+        for group_name in groups:
+            metrics = statistics.get(f"{group_name}{suffix}", {})
+            if metrics:
+                lines.append(f"- {label}{group_name}: " + ", ".join(f"{k}={v:.4f}" for k, v in metrics.items()))
+
+    _fmt_group("", ["lexical", "semantic"], suffix="")
+    if has_simplified:
+        _fmt_group("simplified_", ["lexical", "semantic"], suffix="_simplified")
 
     lines.extend(["", "## By Category"])
     for category, category_stats in statistics["categories"].items():
         lines.append(f"- Category {category}: n={category_stats['n']}")
-        for group_name in ("lexical", "semantic"):
-            metrics = category_stats.get(group_name, {})
-            if metrics:
-                lines.append("  " + group_name + ": " + ", ".join(f"{k}={v:.4f}" for k, v in metrics.items()))
+        _fmt_group("  ", ["lexical", "semantic"])
+        if has_simplified:
+            cat_s = statistics.get("categories_simplified", {}).get(category, {})
+            for group_name in ("lexical", "semantic"):
+                metrics = cat_s.get(group_name, {})
+                if metrics:
+                    lines.append("  simplified_" + group_name + ": " + ", ".join(f"{k}={v:.4f}" for k, v in metrics.items()))
 
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -211,6 +250,22 @@ def _parse_args() -> argparse.Namespace:
         default=DEFAULT_SEMANTIC_MODEL,
         help="SentenceTransformer model/path for semantic similarity.",
     )
+    parser.add_argument(
+        "--simplify",
+        action="store_true",
+        default=False,
+        help="Run LLM answer simplification before computing lexical metrics.",
+    )
+    parser.add_argument(
+        "--simplify-base-url",
+        default="http://localhost:8001/v1",
+        help="Base URL for the simplification LLM endpoint (used with --simplify).",
+    )
+    parser.add_argument(
+        "--simplify-model",
+        default="/raid5/zhiyangli/model/Qwen2.5-7B-Instruct",
+        help="Model name for answer simplification.",
+    )
     return parser.parse_args()
 
 
@@ -231,6 +286,23 @@ def main() -> int:
     run_id = _run_id_from_path(predictions_path)
     predictions = _read_jsonl(predictions_path)
 
+    simplifier: AnswerSimplifier | None = None
+    if args.simplify:
+        simplifier = AnswerSimplifier(
+            base_url=args.simplify_base_url,
+            model=args.simplify_model,
+        )
+
+    # --- try loading existing report for raw metrics reuse ---
+    json_path = reports_dir / f"{run_id}.memory_eval.json"
+    existing_raw: dict[tuple[str, str], dict[str, Any]] = {}
+    has_existing = json_path.exists()
+    if has_existing:
+        existing = json.loads(json_path.read_text())
+        for r in existing.get("records", []):
+            key = (str(r.get("sample_id")), str(r.get("qid")))
+            existing_raw[key] = r
+
     records = []
     for prediction in tqdm(predictions, desc=f"Evaluating {run_id}"):
         category = str(prediction.get("category"))
@@ -239,35 +311,76 @@ def main() -> int:
         gold_answers = [str(answer) for answer in prediction.get("gold_answers", []) if str(answer).strip()]
         if not gold_answers:
             continue
-        metrics = score_prediction(
-            str(prediction.get("prediction") or ""),
-            gold_answers,
-            include_lexical=True,
-            include_semantic=True,
-            semantic_model=args.semantic_model,
-        )
-        records.append(
-            {
-                "sample_id": prediction.get("sample_id"),
-                "qid": prediction.get("qid"),
-                "question": prediction.get("question"),
-                "category": int(category) if category.isdigit() else category,
-                "prediction": prediction.get("prediction"),
-                "gold_answers": gold_answers,
-                "best_gold": metrics.get("best_gold"),
-                "metrics": {
-                    "lexical": metrics.get("lexical", {}),
-                    "semantic": metrics.get("semantic", {}),
-                },
-            }
-        )
 
-    statistics = _build_statistics(records)
+        pred_text = str(prediction.get("prediction") or "")
+        key = (str(prediction.get("sample_id")), str(prediction.get("qid")))
+
+        # --- raw metrics: reuse from existing report, or compute fresh ---
+        existing = existing_raw.get(key)
+        if existing is not None:
+            raw_lexical = existing.get("metrics", {}).get("lexical", {})
+            raw_semantic = existing.get("metrics", {}).get("semantic", {})
+            best_gold = existing.get("best_gold")
+        else:
+            raw = score_prediction(
+                pred_text, gold_answers,
+                include_lexical=True, include_semantic=True,
+                semantic_model=args.semantic_model,
+            )
+            raw_lexical = raw.get("lexical", {})
+            raw_semantic = raw.get("semantic", {})
+            best_gold = raw.get("best_gold")
+
+        # --- simplified metrics ---
+        simple_lexical: dict[str, float] | None = None
+        simple_semantic: dict[str, float] | None = None
+        pred_simple = ""
+        if simplifier is not None:
+            pred_simple = simplifier.simplify(
+                str(prediction.get("question") or ""),
+                pred_text,
+            )
+            simple = score_prediction(
+                pred_simple, gold_answers,
+                include_lexical=True, include_semantic=True,
+                semantic_model=args.semantic_model,
+            )
+            simple_lexical = simple.get("lexical", {})
+            simple_semantic = simple.get("semantic", {})
+
+        record: dict[str, Any] = {
+            "sample_id": prediction.get("sample_id"),
+            "qid": prediction.get("qid"),
+            "question": prediction.get("question"),
+            "category": int(category) if category.isdigit() else category,
+            "prediction": pred_text,
+            "prediction_simplified": pred_simple,
+            "gold_answers": gold_answers,
+            "best_gold": best_gold,
+            "metrics": {
+                "lexical": raw_lexical,
+                "semantic": raw_semantic,
+            },
+        }
+        if simple_lexical is not None:
+            record["metrics_simplified"] = {
+                "lexical": simple_lexical,
+                "semantic": simple_semantic,
+            }
+        records.append(record)
+
+    statistics = _build_statistics(records, has_simplified=simplifier is not None)
     payload = {
         "run_id": run_id,
         "benchmark": args.benchmark,
         "predictions": str(predictions_path),
         "semantic_model": args.semantic_model,
+        "simplification": {
+            "enabled": simplifier is not None,
+            "base_url": args.simplify_base_url if simplifier is not None else None,
+            "model": args.simplify_model if simplifier is not None else None,
+            "reused_raw": has_existing,
+        },
         "include_categories": sorted(include_categories) if include_categories is not None else None,
         "eval": {
             "invocation": _invocation(),
@@ -308,7 +421,7 @@ def main() -> int:
     json_path = reports_dir / f"{run_id}.memory_eval.json"
     md_path = reports_dir / f"{run_id}.memory_eval.md"
     json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    _write_markdown(md_path, run_id, statistics)
+    _write_markdown(md_path, run_id, statistics, has_simplified=simplifier is not None)
 
     print(f"Saved detailed memory eval to {json_path}")
     print(f"Saved memory eval summary to {md_path}")
