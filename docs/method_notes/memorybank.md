@@ -199,50 +199,60 @@ n_total_memory_docs: memory docs 总数
 - **Summarization token 未计入 Trace.token_usage**：`trace.extra.prepare_token_usage_available: false`。Session summarization 的 token 消耗目前未单独跟踪（与 Mem0 一致的已知限制）。
 - **适用于 LOCOMO 和 LongMemEval**：adapter 本身通过 `conversation_turns` 的 `session_id`/`speaker`/`content`/`timestamp` 字段与两个 benchmark 兼容，不依赖具体 benchmark 的命名。两个 benchmark 都有独立的 runner 和 experiment config。
 
-## 运行命令
+## 运行命令与实验结果
 
-### LOCOMO 正式实验
+### LOCOMO
 
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena
 
-# 运行（需要 vLLM 在 8000/8002 端口提前启动；端口可通过 CLI 覆盖）
+# 运行
 .venv-mem0/bin/python scripts/run_memorybank_locomo.py \
     --config configs/experiments/memorybank_locomo.yaml \
-    --llm-base-url http://localhost:8002/v1 \
-    --memory-llm-base-url http://localhost:8002/v1
+    --llm-base-url http://localhost:8001/v1 \
+    --memory-llm-base-url http://localhost:8001/v1
 
 # 评估
-RID=memorybank__locomo__qwen2.5-7b-instruct__seed42__top10__20260605-1715
-bash scripts/eval_memory_predictions.sh \
+RID=memorybank__locomo__qwen2.5-7b-instruct__seed42__top10__20260606-1546
+CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
     --benchmark locomo \
     --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RID.jsonl \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B
 ```
 
-### LongMemEval 正式实验
+| 指标 | MemoryBank | Mem0 (baseline) |
+|---|---|---|
+| EM | 0.140 | 0.116 |
+| F1 | 0.351 | 0.313 |
+| METEOR | 0.265 | 0.234 |
+| BERTScore F1 | 0.460 | 0.426 |
+| Cosine Sim | 0.726 | 0.706 |
+| n | 1,540 | 1,540 |
+
+### LongMemEval (sample100)
 
 ```bash
-cd /home/lhz/code/LLM-KnowledgeArena
-
-# 全量运行
-.venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
-    --config configs/experiments/memorybank_longmemeval.yaml \
-    --llm-base-url http://localhost:8001/v1 \
-    --memory-llm-base-url http://localhost:8001/v1
-
-# 100-sample 子集运行
+# 运行
 .venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
     --config configs/experiments/memorybank_longmemeval_100.yaml \
     --llm-base-url http://localhost:8001/v1 \
     --memory-llm-base-url http://localhost:8001/v1
 
-# 评估（RID 替换为实际 run_id）
-RID=<run_id>
+# 评估
+RID=memorybank__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260606-1634
 CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
     --benchmark longmemeval \
     --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RID.jsonl \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B
 ```
+
+| 指标 | MemoryBank | Mem0 (baseline) |
+|---|---|---|
+| EM | 0.270 | 0.250 |
+| F1 | 0.442 | 0.382 |
+| METEOR | 0.334 | 0.267 |
+| BERTScore F1 | 0.609 | 0.545 |
+| Cosine Sim | 0.796 | 0.755 |
+| n | 100 | 100 |

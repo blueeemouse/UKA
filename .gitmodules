@@ -2,3 +2,6 @@
 	path = third_party/mem0
 	url = https://github.com/blueeemouse/mem0.git
 	branch = llm-knowledgearena-mem0-patch
+[submodule "third_party/graphiti"]
+	path = third_party/graphiti
+	url = https://github.com/getzep/graphiti.git
