@@ -3,7 +3,7 @@ description: MemGPT/Letta on LongMemEval sampled subset with retrieval_prompt.
 method:
   ref: configs/methods/memgpt_letta.yaml
 dataset:
-  ref: configs/datasets/longmemeval_s.yaml
+  ref: configs/datasets/longmemeval.yaml
   overrides:
     n_samples: 500
 llm:

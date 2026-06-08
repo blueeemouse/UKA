@@ -3,7 +3,7 @@ description: Demo run for MemGPT/Letta on LongMemEval sampled using retrieval_pr
 method:
   ref: configs/methods/memgpt_letta.yaml
 dataset:
-  ref: configs/datasets/longmemeval_s.yaml
+  ref: configs/datasets/longmemeval.yaml
   overrides:
     n_samples: 1
 llm:
