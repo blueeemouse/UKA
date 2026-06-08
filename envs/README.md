@@ -118,6 +118,95 @@ uv pip install --python .venv-mem0/bin/python -e "third_party/mem0[nlp]"
 .venv-mem0/bin/python -m spacy download en_core_web_sm
 ```
 
+## MemGPT / Letta 环境
+
+用于运行 `memgpt_letta` 方法。Letta 依赖较重，并且需要启动独立 REST server，因此不要和 `.venv-mem0` 或 `.venv-eval` 混用。
+
+Letta 源码按第三方方法约定放到：
+
+```text
+third_party/letta
+```
+
+基础环境建议在主工作区创建，路径为 `/home/lhz/code/LLM-KnowledgeArena/.venv-letta`。不要在临时 worktree 中创建正式虚拟环境，避免多个 worktree 各自维护一套依赖。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+git submodule update --init --recursive third_party/letta
+uv venv .venv-letta --python 3.11
+uv pip install --python .venv-letta/bin/python -e "third_party/letta" -e ".[memory-letta]"
+```
+
+本次 smoke 使用的 Letta Python 额外依赖包括 `asyncpg`、`pg8000`、`pgvector`、`fastapi`、`uvicorn` 和 `sentence-transformers`。这些依赖由 `memory-letta` extra 记录，避免只在手动环境里补装。
+
+Letta 需要先启动本地 REST server。`letta_base_url` 指向这个 server，不是 LLM API 地址。Letta REST 默认端口是 `8283`，本项目显式指定 host/port 便于记录：
+
+```bash
+.venv-letta/bin/letta server --host 127.0.0.1 --port 8283
+```
+
+如果使用 Letta 默认本地存储，server 会使用 Letta 自己的本地目录和 SQLite。正式实验如需固定数据库，可单独设置 `LETTA_PG_URI` 或相关 `LETTA_PG_*` 环境变量，并在 run config 中记录。
+
+当前 Letta commit 的 server 路径实际需要 PostgreSQL，并且 archival memory 需要 pgvector。smoke 使用 Docker 启动本地 pgvector PostgreSQL：
+
+```bash
+sg docker -c 'docker pull pgvector/pgvector:pg16'
+
+sg docker -c 'docker run -d \
+  --name letta-pgvector \
+  -e POSTGRES_USER=letta \
+  -e POSTGRES_PASSWORD=letta \
+  -e POSTGRES_DB=letta \
+  -p 127.0.0.1:5432:5432 \
+  -v /raid5/zhiyangli/letta-pgvector-data:/var/lib/postgresql/data \
+  pgvector/pgvector:pg16'
+
+sg docker -c 'docker exec letta-pgvector \
+  psql -U letta -d letta -c "CREATE EXTENSION IF NOT EXISTS vector;"'
+
+LETTA_PG_URI='postgresql://letta:letta@localhost:5432/letta' \
+  /home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/alembic upgrade head
+```
+
+启动 Letta server 时固定同一个数据库连接串：
+
+```bash
+LETTA_PG_URI='postgresql://letta:letta@localhost:5432/letta' \
+OPENAI_API_KEY='EMPTY' \
+  .venv-letta/bin/letta server --host 127.0.0.1 --port 8283
+```
+
+Letta agent 内部 LLM/embedding 配置与最终 answer LLM 配置分开。Memory-in-the-LLM-Era 的 MemGPT 配置把 embedding 写成 OpenAI-compatible endpoint：`embedding_base_url=http://localhost:7999/v1`、`embedding_endpoint_type=openai`、`embedding_dim=384`，同时 `embedding_model_name` 可以是模型名或路径。本项目第一版沿用这个方式：embedding 模型本身本地部署，Letta 通过本地 OpenAI-compatible embedding 服务调用它。
+
+```text
+letta_base_url: Letta REST API，例如 http://127.0.0.1:8283
+llm_base_url: 本地 OpenAI-compatible LLM，例如 http://localhost:8000/v1
+embedding_base_url: 本地 OpenAI-compatible embedding API，例如 http://localhost:7999/v1
+```
+
+`memgpt_agent` 需要本地 OpenAI-compatible LLM server 支持 tool calling。对 vLLM/Qwen2.5，需要服务启动时启用 tool parser，例如使用 Hermes parser：
+
+```text
+--enable-auto-tool-choice --tool-call-parser hermes
+```
+
+如果 vLLM 未启用 tool parser，Letta agent loop 会在调用 `/chat/completions` 时失败，典型错误为：`tool_choice="required" requires --tool-call-parser to be set`。
+
+本项目提供一个最小 OpenAI-compatible embedding server，用于把本地 SentenceTransformer 模型包装成 Letta 可调用的 `/v1/embeddings` API：
+
+```bash
+.venv-letta/bin/python scripts/serve_openai_embeddings.py \
+  --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 \
+  --host 127.0.0.1 \
+  --port 7999
+```
+
+健康检查：
+
+```bash
+curl http://127.0.0.1:7999/health
+```
+
 ## 公共评估环境
 
 用于读取 predictions/traces 并计算 memory benchmark 指标，例如 lexical F1、ROUGE、METEOR、semantic similarity、BERTScore、category/overall/sample 汇总。LLM judge 和这些 NLP metrics 分开运行，避免把确定性/模型编码器指标与需要 LLM API 调用的评审指标混在同一个步骤里。
