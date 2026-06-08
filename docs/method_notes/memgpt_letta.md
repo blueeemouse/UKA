@@ -309,6 +309,39 @@ Embedding 请求不记录 token。若需要成本分析，应由 embedding serve
 
 Letta server 内部 embedding、数据库写入和 agent 管理开销暂不折算 token，只记录 latency 和 call count。后续如果需要端到端系统成本，需要单独补 Letta server/provider trace 或 provider usage 读取。
 
+## 运行示例
+
+LongMemEval 采样集（500 samples, retrieval_prompt 模式）：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena-memory-methods
+
+/home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
+  --config configs/experiments/memgpt_letta_longmemeval_s.yaml \
+  --memory-llm-base-url http://localhost:8005/v1 \
+  --answer-mode retrieval_prompt \
+  --llm-base-url http://localhost:8005/v1
+```
+
+LOCOMO demo（1 sample, agent_loop 模式）：
+
+```bash
+/home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
+  --config configs/experiments/memgpt_letta_locomo_demo.yaml \
+  --memory-llm-base-url http://localhost:8005/v1
+```
+
+常用 CLI 覆盖参数：
+
+| 参数 | 作用 |
+|------|------|
+| `--n-samples N` | 只跑前 N 个 sample |
+| `--max-questions N` | 共跑 N 题后停止 |
+| `--answer-mode agent_loop\|retrieval_prompt` | 切换 answer 模式 |
+| `--memory-llm-base-url URL` | Letta agent 内部 LLM endpoint |
+| `--llm-base-url URL` | 外部 answer LLM（仅 retrieval_prompt） |
+| `--run-id NAME` | 自定义 run id |
+
 ## 最小验收标准
 
 ```text
