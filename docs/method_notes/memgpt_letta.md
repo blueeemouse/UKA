@@ -323,6 +323,16 @@ cd /home/lhz/code/LLM-KnowledgeArena-memory-methods
   --llm-base-url http://localhost:8005/v1
 ```
 
+LOCOMO（10 conversations, retrieval_prompt 模式）：
+
+```bash
+/home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
+  --config configs/experiments/memgpt_letta_locomo.yaml \
+  --memory-llm-base-url http://localhost:8005/v1 \
+  --answer-mode retrieval_prompt \
+  --llm-base-url http://localhost:8005/v1
+```
+
 LOCOMO demo（1 sample, agent_loop 模式）：
 
 ```bash
