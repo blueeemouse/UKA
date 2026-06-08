@@ -311,13 +311,13 @@ Letta server 内部 embedding、数据库写入和 agent 管理开销暂不折�
 
 ## 运行示例
 
-LongMemEval 采样集（500 samples, retrieval_prompt 模式）：
+LongMemEval 采样集（100 samples, retrieval_prompt 模式）：
 
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena-memory-methods
 
 /home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
-  --config configs/experiments/memgpt_letta_longmemeval_s.yaml \
+  --config configs/experiments/memgpt_letta_longmemeval_sample100.yaml \
   --memory-llm-base-url http://localhost:8005/v1 \
   --answer-mode retrieval_prompt \
   --llm-base-url http://localhost:8005/v1
