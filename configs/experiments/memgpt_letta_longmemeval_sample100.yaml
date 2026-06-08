@@ -1,11 +1,9 @@
-name: memgpt_letta__longmemeval-s-100__qwen25-7b-instruct
+name: memgpt_letta__longmemeval-100__qwen25-7b-instruct
 description: MemGPT/Letta on LongMemEval sampled 100-sample subset with retrieval_prompt.
 method:
   ref: configs/methods/memgpt_letta.yaml
 dataset:
-  ref: configs/datasets/longmemeval.yaml
-  overrides:
-    n_samples: 100
+  ref: configs/datasets/longmemeval_sample.yaml
 llm:
   ref: configs/models/qwen25-7b-instruct-vllm.yaml
 embedder:
