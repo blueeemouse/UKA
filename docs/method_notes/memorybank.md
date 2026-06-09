@@ -86,7 +86,7 @@ LongMemEval: 一个 Sample（一个 question 的 haystack）→ 一次 prepare �
 
 ```
 Based on the following context from previous conversations, answer the question
-(give concise and direct answer, do not give thinking process).
+(give concise and direct answer in 1-5 words, do not give thinking process).
 
 Relevant Context:
 ---------------------
@@ -94,7 +94,7 @@ Relevant Context:
 ---------------------
 Question: {query_str}
 
-Answer: Answer with contents from the context whenever possible. Be concise and direct.
+Answer:
 ```
 
 ### Session Summary Prompt（来自原始 MemoryBank `summarize_content_prompt`）
@@ -212,47 +212,67 @@ cd /home/lhz/code/LLM-KnowledgeArena
     --llm-base-url http://localhost:8001/v1 \
     --memory-llm-base-url http://localhost:8001/v1
 
-# 评估
+# 评估（非简化）
 RID=memorybank__locomo__qwen2.5-7b-instruct__seed42__top10__20260606-1546
 CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
     --benchmark locomo \
     --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RID.jsonl \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B
+
+# 评估（LLM 简化，附加 simplified 指标到同一报告）
+CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
+    --benchmark locomo \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RID.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+    --simplify \
+    --simplify-base-url http://localhost:8001/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
 
-| 指标 | MemoryBank | Mem0 (baseline) |
-|---|---|---|
-| EM | 0.140 | 0.116 |
-| F1 | 0.351 | 0.313 |
-| METEOR | 0.265 | 0.234 |
-| BERTScore F1 | 0.460 | 0.426 |
-| Cosine Sim | 0.726 | 0.706 |
-| n | 1,540 | 1,540 |
+| 指标 | MemoryBank (raw) | MemoryBank (simplified) | Mem0 (raw) | Mem0 (simplified) |
+|---|---|---|---|---|
+| EM | 0.140 | 0.156 | 0.116 | 0.122 |
+| F1 | 0.351 | 0.353 | 0.313 | 0.311 |
+| METEOR | 0.265 | 0.260 | 0.234 | 0.229 |
+| BERTScore F1 | 0.460 | 0.449 | 0.426 | 0.417 |
+| Cosine Sim | 0.726 | 0.731 | 0.706 | 0.707 |
+| n | 1,540 | 1,540 | 1,540 | 1,540 |
 
 ### LongMemEval (sample100)
 
 ```bash
 # 运行
 .venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
-    --config configs/experiments/memorybank_longmemeval_100.yaml \
+    --config configs/experiments/memorybank_longmemeval_sample100.yaml \
     --llm-base-url http://localhost:8001/v1 \
     --memory-llm-base-url http://localhost:8001/v1
 
-# 评估
+# 评估（非简化）
 RID=memorybank__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260606-1634
 CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
     --benchmark longmemeval \
     --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RID.jsonl \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B
+
+# 评估（LLM 简化，附加 simplified 指标到同一报告）
+CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
+    --benchmark longmemeval \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RID.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+    --simplify \
+    --simplify-base-url http://localhost:8001/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
 
-| 指标 | MemoryBank | Mem0 (baseline) |
-|---|---|---|
-| EM | 0.270 | 0.250 |
-| F1 | 0.442 | 0.382 |
-| METEOR | 0.334 | 0.267 |
-| BERTScore F1 | 0.609 | 0.545 |
-| Cosine Sim | 0.796 | 0.755 |
-| n | 100 | 100 |
+| 指标 | MemoryBank (raw) | MemoryBank (simplified) | Mem0 (raw) | Mem0 (simplified) |
+|---|---|---|---|---|
+| EM | 0.270 | 0.290 | 0.250 | 0.240 |
+| F1 | 0.442 | 0.439 | 0.382 | 0.381 |
+| METEOR | 0.334 | 0.326 | 0.267 | 0.263 |
+| BERTScore F1 | 0.609 | 0.606 | 0.545 | 0.546 |
+| Cosine Sim | 0.796 | 0.797 | 0.755 | 0.758 |
+| n | 100 | 100 | 100 | 100 |
