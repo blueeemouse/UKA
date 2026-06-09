@@ -1,0 +1,214 @@
+# Zep (Graphiti) 方法笔记
+
+## 概述
+
+Zep 使用 Graphiti 构建**时序知识图谱**（temporal knowledge graph）来管理对话记忆。每个对话轮次作为一个 `episode` 被添加到图中，由 LLM 自动提取实体（entity nodes）和关系（entity edges），并按时间管理事实的有效期。
+
+## 参考实现
+
+- **Graphiti 源码**: `third_party/graphiti` (git submodule, `https://github.com/getzep/graphiti.git`)
+- **commit**: `9f2b63d`
+- **原始论文/方法**: [Graphiti](https://github.com/getzep/graphiti) by Zep
+- **第三方案例**: `Memory-in-the-LLM-Era/code/Method/zep/` — 参考其 LOCOMO 集成模式
+
+## 核心概念
+
+| 概念 | 说明 |
+|------|------|
+| Episode | 一个对话轮次（一段 utterance），含 speaker、content、timestamp |
+| Entity Node | LLM 从 episode 中提取的命名实体（人、物、地点等） |
+| Entity Edge | 实体间的关系（带事实描述、valid_at / invalid_at 时间范围） |
+| Community | 相关实体的聚类，可生成 summary |
+| Saga | 跨多个 episode 的持续性话题/事件 |
+| Group ID | 图分区键。每个 sample 使用不同的 group_id 实现隔离 |
+
+## Adapter 入口
+
+`src/ragbench/methods/memory/zep.py:ZepMemoryMethod`
+
+### 配置参数 (`ZepConfig`)
+
+| 参数 | 默认值 | 说明 |
+|------|--------|------|
+| `top_k` | 10 | 检索 top 结果数 |
+| `method_name` | "zep" | 方法标识 |
+| `memory_llm_model` | Qwen2.5-7B-Instruct | Graphiti entity extraction 用的模型 |
+| `memory_llm_base_url` | http://localhost:8000/v1 | 方法内部 LLM 的 base URL |
+| `memory_embedding_model` | all-MiniLM-L6-v2 | 实体/边 embedding 模型 |
+| `memory_embedding_base_url` | http://localhost:7999/v1 | Embedding server URL |
+| `memory_embedding_dim` | 384 | Embedding 维度 |
+| `falkordb_*` | localhost:6379 | FalkorDB 图数据库连接 |
+| `reset_on_init` | true | 初始化时重建 index |
+| `answer_max_tokens` | 128 | 最终 answer LLM 最大 token |
+| `temperature` | 0.0 | 生成温度 |
+| `prompt_template` | DEFAULT_ANSWER_PROMPT | Answer prompt 模板 |
+
+### 流程
+
+```
+prepare_sample(sample):
+  for each session:
+    for each turn:
+      graphiti.add_episode(episode_body=turn, group_id=sample_id, reference_time=t)
+  graphiti.build_communities(group_ids=[sample_id])
+
+answer(query):
+  results = graphiti.search_(query, group_ids=[sample_id])
+  # results 包含: edges, nodes, episodes, communities
+  context = format(retrieved_facts)
+  answer = answer_llm.complete(prompt_template.format(context, question))
+```
+
+## Prompt
+
+### Answer prompt
+
+与 Mem0 风格一致，要求短答案（less than 5-6 words），关注 retrieved context。
+
+注意：Zep 库本身**不提供** answer prompt，只负责 memory ingestion 和 retrieval。本 prompt 为自实现。
+
+### 方法内部 prompt（Graphiti 自带）
+
+Graphiti 的 entity extraction / edge extraction / community building 使用内置 prompt（`graphiti_core/prompts/`），不可配置。这些 prompt 会调用 `memory_llm` 来完成实体识别和关系推理。
+
+## Graph Database
+
+使用 **FalkorDB**（基于 Redis 的图数据库），通过 `FalkorDriver` 连接。
+
+### 两种运行模式
+
+1. **FalkorDB 独立服务**（Docker）:
+   ```bash
+   docker run -p 6379:6379 falkordb/falkordb
+   ```
+2. **Falkordblite 嵌入式**（无需 Docker，Python ≥ 3.12）:
+   ```bash
+   pip install falkordblite
+   ```
+   嵌入式模式在进程内启动图数据库，无需外部服务。
+
+### Group ID 隔离
+
+每个 sample 使用其 `sample_id` 作为 `group_id`，实现 graph partition 级别的隔离。不同 sample 的实体/边不会互相干扰。
+
+## Trace 指标
+
+| 字段 | 记录 |
+|------|------|
+| `retrieved_docs` | 每个 doc 含 `doc_id`、`text`、`score`（边的 distance）、`metadata.source`（edge/node/episode/community） |
+| `prompt` | 完整 answer prompt |
+| `raw_completion` | LLM 原始输出 |
+| `token_usage` | LLM 调用的 prompt_tokens + completion_tokens |
+| `latency_ms` | 总耗时 |
+| `extra.llm_latency_ms` | Answer LLM 调用耗时 |
+| `extra.search_latency_ms` | Graphiti 检索耗时 |
+| `extra.n_edges/n_nodes/n_episodes/n_communities` | 各类型检索结果数 |
+| `extra.prepare_latency_ms` | 数据摄入耗时 |
+| `extra.add_episode_call_count` | add_episode 调用次数 |
+| `extra.build_communities_latency_ms` | 社区构建耗时 |
+
+## 环境
+
+使用单独的 `.venv-zep` 环境，Python ≥ 3.12（falkordblite 嵌入式要求）。
+
+注意：本项目的 `pyproject.toml` 中 `requires-python = ">=3.10,<3.12"`，但 falkordblite 要求 Python ≥ 3.12。因此安装主项目时需要用 `--no-build-isolation` 跳过该版本限制。
+
+创建步骤：
+
+```bash
+# 如没有 Python 3.12，先安装
+uv python install 3.12
+
+cd /path/to/LLM-KnowledgeArena
+
+# 创建虚拟环境
+uv venv .venv-zep --python 3.12
+
+# 安装 graphiti（falkordblite 嵌入式）
+uv pip install --python .venv-zep/bin/python -e third_party/graphiti[falkordblite]
+
+# 安装主项目（跳过 pyproject.toml 的 requires-python 版本限制）
+uv pip install --python .venv-zep/bin/python hatchling editables
+uv pip install --python .venv-zep/bin/python -e . --no-build-isolation
+```
+
+如果使用独立 FalkorDB 服务而非嵌入式（Python 3.11 也可用）：
+
+```bash
+docker run -p 6379:6379 falkordb/falkordb
+uv pip install --python .venv-zep/bin/python -e third_party/graphiti[falkordb]
+```
+
+运行命令：
+
+```bash
+.venv-zep/bin/python scripts/run_zep_locomo.py \
+    --config configs/experiments/zep_locomo.yaml
+
+.venv-zep/bin/python scripts/run_zep_longmemeval.py \
+    --config configs/experiments/zep_longmemeval_sample100.yaml
+```
+
+如果使用独立 FalkorDB 服务而非嵌入式（Python 3.11 也可用）：
+
+```bash
+docker run -p 6379:6379 falkordb/falkordb
+uv pip install --python .venv-zep/bin/python -e third_party/graphiti[falkordb]
+```
+
+## 已知限制和性能分析
+
+### 速度瓶颈
+
+Graphiti 在 Qwen2.5-7B 上**非常慢**，原因如下：
+
+1. **Entity extraction LLM 调用**：每个 session 的 `add_episode_bulk` 内部调用 LLM 做实体抽取和关系抽取。一次 bulk 的 prompt 可达 4000+ token，在 7B 模型上每次调用需要 10-30s。
+2. **JSON 解析错误**：QLlwen2.5-7B 对长结构化 JSON 的生成质量不够稳定，频繁返回无效 JSON，触发 graphiti 内部重试（指数退避）。
+3. **Community building（二叉树合并）**：`build_communities` 对抽取出的所有实体做两两摘要合并（N 个实体 ≈ N-1 次 LLM 调用）。对于一个 53-turn 的 sample 可抽出 50+ 实体，光这一步就要 ~50 次 LLM 调用。
+4. **运行时实现**：框架的 `prepare_sample`/`answer` 是同步方法，需要通过 `loop.run_until_complete()` 桥接 async。早期尝试用后台线程的方式导致死锁（100+ 线程堆积在 `futex_do_wait`）。
+
+### 实测数据（LongMemEval sample100, 1 sample）
+
+| 配置 | 耗时 |
+|------|------|
+| per-turn add_episode + communities | ~10 min (586s) |
+| per-session add_episode_bulk + communities | ~10+ min（超时） |
+| per-session add_episode_bulk + skip communities | ~3 min (182s) |
+| per-sample add_episode_bulk（所有 session 合并） | 超时（prompt 过长） |
+
+### 预期全量耗时
+
+- LongMemEval sample100（100 samples × ~52 turns × 5 sessions）：~17-25 小时
+- LOCOMO（10 samples × ~419 turns × 19 sessions）：方法内 LLM 调用量极大，不实用
+
+### 根因
+
+Graphiti 的 entity extraction 是为**大模型（GPT-4 级别）** 设计的，在 7B 模型上：
+- 生成长结构化 JSON（实体列表、关系列表）不稳定
+- 长 prompt 下生成质量下降，触发重试
+- 每次 LLM 调用耗时长
+
+原论文能跑通全量 LongMemEval 是因为使用了更快的商业 API。
+
+### 可选优化
+
+- **跳过 `build_communities`**：省掉 ~50 次 LLM 调用/sample，速度提升 ~3x，但丢失社区摘要信息
+- **使用更快的 LLM**：如果有 72B 或更强模型可大幅提速
+- **限制实体抽取粒度**：通过 `entity_types` / `excluded_entity_types` 减少抽取实体数
+
+### 残留问题
+
+- 框架 sync bridge 的 `loop.run_until_complete()` 在长时间运行后可能有 pending future 问题，建议用纯 async runner（`scripts/run_zep_locomo.py` / `run_zep_longmemeval.py`）
+- 退出时 redislite 的 `RuntimeWarning: coroutine shutdown was never awaited` 无害
+
+## 运行命令
+
+```bash
+# LOCOMO (full)
+.venv-zep/bin/python scripts/run_zep_locomo.py \
+    --config configs/experiments/zep_locomo.yaml
+
+# LongMemEval demo (sample100)
+.venv-zep/bin/python scripts/run_zep_longmemeval.py \
+    --config configs/experiments/zep_longmemeval_sample100.yaml
+```

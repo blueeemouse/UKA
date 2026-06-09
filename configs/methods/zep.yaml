@@ -1,0 +1,24 @@
+name: zep
+description: Zep (Graphiti) temporal knowledge graph memory adapter.
+class: ragbench.methods.memory.zep:ZepMemoryMethod
+config:
+  top_k: 10
+  method_name: zep
+  memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+  memory_llm_api_key: EMPTY
+  memory_llm_base_url: http://localhost:8002/v1
+  memory_embedding_model: /raid5/zhiyangli/model/all-MiniLM-L6-v2
+  memory_embedding_base_url: http://localhost:7999/v1
+  memory_embedding_api_key: EMPTY
+  memory_embedding_dim: 384
+  falkordb_embedded: true
+  falkordb_host: localhost
+  falkordb_port: 6379
+  falkordb_username: null
+  falkordb_password: null
+  falkordb_database: default_db
+  reset_on_init: true
+  use_bulk: true
+  skip_community: false
+  answer_max_tokens: 128
+  temperature: 0.0

@@ -5,6 +5,7 @@ Includes: MemGPT/Letta, Mem0, Zep, HippoRAG, MemoryBank.
 from .dummy_memory import DummyMemoryMethod
 from .mem0 import Mem0Config, Mem0MemoryMethod
 from .memorybank import MemoryBankConfig, MemoryBankMemoryMethod
+from .zep import ZepConfig, ZepMemoryMethod
 
 __all__ = [
     "DummyMemoryMethod",
@@ -12,4 +13,6 @@ __all__ = [
     "Mem0MemoryMethod",
     "MemoryBankConfig",
     "MemoryBankMemoryMethod",
+    "ZepConfig",
+    "ZepMemoryMethod",
 ]

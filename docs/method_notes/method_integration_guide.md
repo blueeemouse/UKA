@@ -148,6 +148,20 @@ Prompt 策略应明确：
 
 所有 prompt 模板应作为常量或 config 字段可追溯，不应只在 LLM 调用处硬编码字符串。最终 answer prompt 必须写入 `Trace.prompt`。
 
+## 方法类之间的代码复用
+
+新增方法时，不要直接复制其他方法的非公共方法（如 `_format_memories`、`_extract_retrieved_facts`、`cleanup_sample` 等）。每个方法的检索结果格式、内存管理方式都不同，复制会导致隐藏的不兼容。
+
+应只依赖：
+
+```text
+RAGMethod 基类定义的公共接口：prepare_sample / answer / build_index / load_index
+core.types 中的类型：Sample, Query, Answer, Trace, Document
+框架注入的 LLMClient / answer_llm
+```
+
+如多个方法有通用逻辑需要复用，应先抽象到独立的工具函数或基类中，而不是跨方法复制代码。
+
 ## Trace 与指标口径
 
 每个回答至少应保存：

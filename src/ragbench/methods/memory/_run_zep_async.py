@@ -1,0 +1,176 @@
+"""Shared async Zep runner logic used by run_zep_locomo.py and run_zep_longmemeval.py."""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+
+ANSWER_SYSTEM_PROMPT = """You are a helpful expert assistant answering user questions from retrieved conversation memories.
+Answer briefly and precisely using only the provided context. If the context is insufficient, abstain."""
+
+ANSWER_USER_PROMPT = """# CONTEXT
+{context_str}
+
+# QUESTION
+{question}
+
+Answer briefly and directly based only on the context. The answer should be less than 5-6 words."""
+
+
+def fmt_episode(turn: dict) -> str:
+    return f"\n{turn.get('speaker', '')}: {turn.get('content', '')}"
+
+
+def parse_ts(ts: str | None):
+    from datetime import datetime, timezone
+    if not ts:
+        return datetime.now(timezone.utc)
+    try:
+        if "T" in ts:
+            return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        for f in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M:%S%z"]:
+            try:
+                return datetime.strptime(ts, f).replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+    except Exception:
+        pass
+    return datetime.now(timezone.utc)
+
+
+def search_ctx(results) -> str:
+    sec = []
+    for label, attr, n in [("Edges", "edges", 10), ("Nodes", "nodes", 10), ("Episodes", "episodes", 5)]:
+        try:
+            items = getattr(results, attr, []) or []
+            lines = []
+            for e in items[:n]:
+                if label == "Episodes":
+                    lines.append(f"{getattr(e, 'source_description', '')}: {getattr(e, 'content', '')}")
+                else:
+                    lines.append(f"{getattr(e, 'name', '')}: {getattr(e, 'fact' if label == 'Edges' else 'summary', '')}")
+            if lines:
+                sec.append(f"[{label}]\n" + "\n".join(lines))
+        except Exception:
+            pass
+    return "\n\n".join(sec)
+
+
+def extract_docs(results) -> list[dict]:
+    docs = []
+    for label, attr, sa in [("edge", "edges", "edge_reranker_scores"), ("node", "nodes", "node_reranker_scores"), ("episode", "episodes", "episode_reranker_scores"), ("community", "communities", "community_reranker_scores")]:
+        items = getattr(results, attr, None) or []
+        scores = getattr(results, sa, None) or []
+        for i, item in enumerate(items):
+            s = scores[i] if i < len(scores) else None
+            txt = str(getattr(item, "content", "")) if label == "episode" else f"{getattr(item, 'name', '')}: {getattr(item, 'fact' if label == 'edge' else 'summary', '')}"
+            docs.append({"doc_id": str(getattr(item, "uuid", f"{label}:{i}")), "text": txt, "score": s, "source": label})
+    return docs
+
+
+async def process_sample(sample, graphiti, answer_client, pred_file, trace_file, llm_model, skip_community=False, answer_max_tokens=128):
+    sample_id = sample.sample_id or sample.qid
+    t0 = time.perf_counter()
+    sessions = defaultdict(list)
+    for turn in sample.conversation_turns:
+        sessions[turn.get("session_id")].append(turn)
+
+    from graphiti_core.nodes import EpisodeType
+    from graphiti_core.utils.bulk_utils import RawEpisode
+
+    for sid, turns in sessions.items():
+        raw = [RawEpisode(
+            name=f"T{i}", content=fmt_episode(t),
+            source_description=f"session {sid}",
+            source=EpisodeType.message,
+            reference_time=parse_ts(t.get("timestamp")),
+        ) for i, t in enumerate(turns)]
+        await graphiti.add_episode_bulk(bulk_episodes=raw, group_id=sample_id)
+
+    if not skip_community:
+        await graphiti.build_communities(group_ids=[sample_id])
+    prep_s = time.perf_counter() - t0
+
+    for qa in sample.qa_items:
+        q = qa.get("question", "")
+        if not q:
+            continue
+        at0 = time.perf_counter()
+        results = await graphiti.search_(q, group_ids=[sample_id])
+        ctx = search_ctx(results)
+        docs = extract_docs(results)
+        pred, err = "", None
+        if ctx.strip():
+            try:
+                resp = await answer_client.chat.completions.create(
+                    model=llm_model,
+                    messages=[{"role": "system", "content": ANSWER_SYSTEM_PROMPT}, {"role": "user", "content": ANSWER_USER_PROMPT.format(context_str=ctx, question=q)}],
+                    max_tokens=answer_max_tokens, temperature=0.0,
+                )
+                pred = resp.choices[0].message.content.strip()
+            except Exception as e:
+                import traceback; err = traceback.format_exc()
+        lat = (time.perf_counter() - at0) * 1000
+        pred_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "question": q, "gold_answers": [qa.get("answer", "")], "prediction": pred, "category": qa.get("category"), "error": err}, ensure_ascii=False) + "\n")
+        pred_file.flush()
+        trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": {}, "latency_ms": lat, "extra": {"n_docs": len(docs), "prepare_s": prep_s}}, ensure_ascii=False) + "\n")
+        trace_file.flush()
+
+
+def create_graphiti(method_config: dict[str, Any]):
+    from graphiti_core import Graphiti
+    from graphiti_core.llm_client.config import LLMConfig
+    from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
+    from graphiti_core.embedder.openai import OpenAIEmbedder, OpenAIEmbedderConfig
+    from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
+    from graphiti_core.driver.falkordb_driver import FalkorDriver
+
+    llm_base = str(method_config.get("memory_llm_base_url", "http://localhost:8004/v1")).rstrip("/")
+    llm_model = str(method_config.get("memory_llm_model", "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"))
+    emb_model = str(method_config.get("memory_embedding_model", "/raid5/zhiyangli/model/all-MiniLM-L6-v2"))
+    emb_url = str(method_config.get("memory_embedding_base_url", "http://localhost:7999/v1")).rstrip("/")
+    emb_dim = int(method_config.get("memory_embedding_dim", 384))
+
+    lc = LLMConfig(api_key="EMPTY", model=llm_model, base_url=llm_base)
+    llm = OpenAIGenericClient(config=lc)
+    emb = OpenAIEmbedder(config=OpenAIEmbedderConfig(embedding_model=emb_model, api_key="EMPTY", base_url=emb_url, embedding_dim=emb_dim))
+    ce = OpenAIRerankerClient(config=lc)
+    import redislite
+    drv = FalkorDriver(falkor_db=redislite.AsyncFalkorDB())
+    return Graphiti(llm_client=llm, embedder=emb, cross_encoder=ce, graph_driver=drv, store_raw_episode_content=True)
+
+
+async def async_run(samples, method_config: dict[str, Any], output_dir: Path, run_id: str):
+    from openai import AsyncOpenAI
+
+    (output_dir / "predictions").mkdir(parents=True, exist_ok=True)
+    (output_dir / "traces").mkdir(parents=True, exist_ok=True)
+    (output_dir / "metrics").mkdir(parents=True, exist_ok=True)
+
+    g = create_graphiti(method_config)
+    llm_base = str(method_config.get("memory_llm_base_url", "http://localhost:8004/v1")).rstrip("/")
+    llm_model = str(method_config.get("memory_llm_model", "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"))
+    ac = AsyncOpenAI(api_key="EMPTY", base_url=llm_base)
+
+    t0 = time.perf_counter()
+    nq, errs = 0, 0
+    with (output_dir / "predictions" / f"{run_id}.jsonl").open("w") as pf, (output_dir / "traces" / f"{run_id}.jsonl").open("w") as tf:
+        for i, s in enumerate(samples):
+            sid = s.sample_id or s.qid
+            print(f"[{i+1}/{len(samples)}] {sid}...", end=" ", flush=True)
+            try:
+                await process_sample(s, g, ac, pf, tf, llm_model, skip_community=method_config.get("skip_community", False))
+                nq += len(s.qa_items)
+                print("done")
+            except Exception as e:
+                errs += 1
+                import traceback; traceback.print_exc()
+                print(f"ERROR: {e}")
+
+    wall = time.perf_counter() - t0
+    await g.close()
+    return {"n_questions": nq, "errors": errs, "wall_clock_s": wall}
