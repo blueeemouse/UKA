@@ -63,6 +63,14 @@ memory-eval = [
     "scipy>=1.11",
     "sentence-transformers>=3.0",
 ]
+memory-letta = [
+    "asyncpg>=0.31",
+    "fastapi>=0.115",
+    "pg8000>=1.31",
+    "pgvector>=0.4",
+    "sentence-transformers>=3.0",
+    "uvicorn>=0.30",
+]
 
 [project.scripts]
 ragbench = "ragbench.cli:app"

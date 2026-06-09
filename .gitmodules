@@ -5,3 +5,6 @@
 [submodule "third_party/graphiti"]
 	path = third_party/graphiti
 	url = https://github.com/getzep/graphiti.git
+[submodule "third_party/letta"]
+	path = third_party/letta
+	url = https://github.com/letta-ai/letta.git

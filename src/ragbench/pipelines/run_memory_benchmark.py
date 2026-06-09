@@ -72,6 +72,7 @@ def run_memory_benchmark(
     run_id: str,
     *,
     include_categories: set[str] | None = None,
+    max_questions: int | None = None,
     save_traces: bool = True,
     progress: bool = True,
 ) -> dict[str, Any]:
@@ -124,6 +125,8 @@ def run_memory_benchmark(
                 ]
 
             for qa_index, qa in enumerate(qa_items):
+                if max_questions is not None and n_seen >= max_questions:
+                    break
                 query = _qa_query(sample, qa, qa_index)
                 gold_answers = _gold_answers(qa)
                 trace = None
@@ -179,6 +182,16 @@ def run_memory_benchmark(
                         json.dumps(trace_record, ensure_ascii=False, default=_json_default)
                         + "\n"
                     )
+
+            cleanup_sample = getattr(method, "cleanup_sample", None)
+            if cleanup_sample is not None:
+                try:
+                    cleanup_sample(sample)
+                except Exception:
+                    pass
+
+            if max_questions is not None and n_seen >= max_questions:
+                break
 
     wall_s = time.perf_counter() - t0
     metrics = {

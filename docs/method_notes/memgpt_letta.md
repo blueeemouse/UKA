@@ -1,0 +1,365 @@
+# MemGPT / Letta 方法复现笔记
+
+本文记录 `memgpt_letta` 在本框架中的接入方案、实现边界、运行依赖和 trace 口径。通用方法接入规范见 `docs/method_notes/method_integration_guide.md`。
+
+## 接入边界
+
+Letta formerly MemGPT 以 git submodule 形式放在：
+
+```text
+third_party/letta
+```
+
+第一版通过 Letta REST server + Python client / HTTP API 接入。Letta server 地址由 `letta_base_url` 配置，例如：
+
+```text
+http://127.0.0.1:8283
+```
+
+`letta_base_url` 是 Letta REST API 地址，不是 LLM API 地址。默认正式模式调用 Letta agent message API，由 Letta 原生 `AgentLoop` 使用自己的 prompt、core/recall/archival memory tools 和 `send_message` 生成答案。
+
+如果不修改 Letta 源码，submodule 可以直接指向官方 `https://github.com/letta-ai/letta.git` 的固定 commit；superproject 只记录 gitlink，不需要向官方仓库 push。若后续为了暴露 retrieval score、修 bug 或加兼容 patch 而修改 Letta 源码，则必须切到有 push 权限的 fork，并在 `patches/third_party/` 与本文档中记录 patch 原因。
+
+## 方法名
+
+本框架方法名使用：
+
+```text
+memgpt_letta
+```
+
+原因是 benchmark 和论文语境中常称为 MemGPT，但当前开源项目名和 Python 包名是 Letta。
+
+## Archival Memory
+
+MemGPT / Letta 的 memory 体系中，`archival memory` 是 agent 绑定的长期外部记忆层，可通过工具或 API 显式 insert/search。它适合保存大量对话历史，不直接塞进当前 prompt。
+
+Letta API 中对应接口为：
+
+```text
+POST /v1/agents/{agent_id}/archival-memory
+GET  /v1/agents/{agent_id}/archival-memory/search
+POST /v1/passages/search
+```
+
+当前 `memgpt_letta` 有两种 answer 模式（通过 `answer_mode` 配置切换）：
+
+### `answer_mode=agent_loop`（Letta/MemGPT 原生范式）
+
+```text
+prepare_sample(sample): 把 conversation sessions 写入当前 sample agent 的 archival memory
+answer(query): 通过 /v1/agents/{agent_id}/messages 触发 Letta AgentLoop 的 message API
+```
+
+该模式下 LLM 每步被强制选择工具（`tool_choice="required"`），但具体用什么工具由 LLM 自行决定，包括：
+
+- `archival_memory_search` — 检索 agent 的 archival memory（存放 LOCOMO/LongMemEval 数据的仓库）
+- `conversation_search` — 检索当前对话历史（仅限该 agent 的 message history）
+- `send_message` — 返回最终答案
+- `core_memory_*` — 读写 core memory 区域
+- `archival_memory_insert` — 写入新的 archival memory
+
+原论文 (MemGPT) 使用 GPT-3.5-turbo+，模型能力足够自主选择 `archival_memory_search` 来查找外部记忆。当使用较小的本地模型时（如 7B），可能出现模型只调用 `conversation_search`（只搜了当轮对话消息而没搜 archival memory）甚至完全不调用搜索工具的情况。此时建议切换到 `retrieval_prompt` 模式。
+
+`agent_type` 控制底层 agent loop 的具体实现：
+
+- `memgpt_agent` — 原始 MemGPT 风格工具集（带 heartbeat 和 forced tool calls），最贴近原论文
+- `letta_v1_agent` — simplified MemGPT loop（无 heartbeats/forced tool calls），作为降级方案
+
+### `answer_mode=retrieval_prompt`（Memory-in-the-LLM-Era 风格）
+
+```text
+prepare_sample(sample): 同上，写入 archival memory
+answer(query): 框架显式调用 POST /v1/passages/search 检索 archival passages
+                将结果拼入 answer prompt 模板，再由框架 answer_llm 生成最终答案
+```
+
+该模式下**不由** Letta AgentLoop 自主决定工具调用，而是由我们在 Python adapter 中固定调用 archival search API，再用 prompt 模板把检索结果喂给 answer LLM。这是 Memory-in-the-LLM-Era 论文的做法——它的 Letta agent 仅作为 archival memory 容器 + embedding search backend，QA 回答过程由外部 decision/search/answer prompt 组织。
+
+与 `agent_loop` 的对比：
+
+| 维度 | agent_loop | retrieval_prompt |
+|------|-----------|-----------------|
+| 工具选择 | LLM 自主决定 | 框架固定调用 archival search |
+| 是否走 Letta message API | 是 | 否 |
+| 最终 answer LLM | Letta agent 内部 LLM | 框架外部 answer_llm |
+| token 口径 | Letta response usage 累计 | 仅最终 answer LLM |
+| 对 LLM 工具能力要求 | 高（需自主调用正确工具） | 低（只需理解检索结果） |
+| 最贴近 | MemGPT 完整复现 | Memory-in-the-LLM-Era 复现 |
+
+当前使用 7B 本地模型时默认推荐 `retrieval_prompt`，因为工具自主调用质量不足。后续使用 GPT-3.5-turbo+ 或 70B+ 模型时，可切回 `agent_loop`。
+
+两种模式通过 YAML 中 `answer_mode` 字段或 CLI `--answer-mode` 参数快速切换，无需改代码。
+
+## Sample 隔离
+
+第一版采用：
+
+```text
+one Sample / conversation -> one Letta agent
+```
+
+原因：
+
+```text
+LOCOMO 的隔离单位是 conversation-level Sample
+Letta archival search API 是 agent-scoped
+一个 agent 处理多个 sample 需要强依赖 tags/filter，漏掉 filter 会造成跨 sample 泄漏
+Letta 当前按 agent vector search 时多 archive 场景仍有限制
+```
+
+因此，不把多个 sample 写入同一个 agent。每个 sample 的 agent name 应包含 run id 和 sample id，方便排查和清理。
+
+## Agent 清理
+
+`delete_agent_on_finish` 控制 sample 结束后是否删除对应 Letta agent：
+
+```text
+true: 跑完 sample 后删除 agent，避免 Letta server DB 堆积
+false: 保留 agent，方便 debug 和事后检查 archival memory
+```
+
+第一版默认应为：
+
+```text
+delete_agent_on_finish = true
+```
+
+如果某次 smoke/debug 需要手动检查 Letta agent，可在 YAML 中覆盖为 `false`。
+
+## 与 Memory-in-the-LLM-Era 的差异
+
+参考实现位置：
+
+```text
+/home/lhz/code/Memory-in-the-LLM-Era/code/Method/memgpt/letta_workflow.py
+/home/lhz/code/Memory-in-the-LLM-Era/code/Config/memgpt.yaml
+```
+
+参考实现包含：
+
+```text
+创建 Letta agent
+写入 archival memory
+QA 前决策 search_archival / search_recall / direct
+本地 recall memory 文件
+回答后 memory curator 写 recall
+bad answer fallback
+```
+
+这些 decision、local recall write 和 fallback 是 `Memory-in-the-LLM-Era` workflow 脚本额外组织出来的流程，不是 Letta REST archival search API 自动完成的行为。Letta 源码本身确实有 `send_message`、`conversation_search`、`archival_memory_search`、`archival_memory_insert`、core memory 等工具；如果调用 Letta agent message API，agent 可以通过自己的 tool-loop 使用这些能力。
+
+本框架默认优先复现 Letta 原生 agent-loop，而不是 `Memory-in-the-LLM-Era` 的外部 workflow。`Memory-in-the-LLM-Era` 创建 Letta agent 主要是为了获得 sample-local archival memory namespace、embedding indexing 和 archival search backend；它的 QA 回答过程由外部 decision/search/answer/fallback/recall-curator prompt 组织，没有调用 Letta `/v1/agents/{agent_id}/messages` 让 AgentLoop 自己决定 tool calls。
+
+若目标是单独对齐 `Memory-in-the-LLM-Era` 的 MemGPT workflow，应再加入：
+
+```text
+mode = "workflow"
+decision LLM: search_archival / search_recall / direct
+local recall memory file
+bad answer fallback to archival search
+answer 后 memory curator 写 recall
+```
+
+该 workflow 会引入额外 LLM stages。`Memory-in-the-LLM-Era` 的 token tracker 会分别记录 decision、answer、fallback、memory_write 等 stage。若本框架后续实现 workflow mode，`Trace.token_usage` 需要明确是只统计最终 answer LLM，还是像 Adaptive-RAG multi-step 一样累计 decision/answer/memory_write 的外部 LLM token。
+
+## LLM 与 Embedding
+
+需要区分三类地址：
+
+```text
+letta_base_url: Letta REST server，例如 http://127.0.0.1:8283
+memory_llm_base_url: Letta agent 内部 LLM endpoint，用于 Letta agent loop
+answer_llm_base_url: 仅 answer_mode=retrieval_prompt 时用于框架外部最终 answer LLM
+```
+
+默认 `answer_mode=agent_loop` 时，最终答案由 Letta agent 通过 `send_message` 返回，`Trace.token_usage` 使用 Letta response 的 usage，包含 agent step 的 prompt/completion token 和 step_count。
+
+对照 `answer_mode=retrieval_prompt` 时，最终答案不通过 Letta agent message API 生成，而是复用框架 `LocalVLLMClient`：
+
+```text
+retrieved archival memories -> answer prompt -> answer_llm.complete(...)
+```
+
+该对照模式的 `Trace.token_usage` 和 Mem0 一样只统计最终 answer LLM。
+
+Memory-in-the-LLM-Era 创建 Letta agent 时使用 `llm_config` 和 `embedding_config`，其中 embedding 配置为：
+
+```text
+embedding_model_name: your/embedding/model/path
+embedding_base_url: http://localhost:7999/v1
+embedding_endpoint_type: openai
+embedding_dim: 384
+```
+
+也就是说，它不是直接在 Letta 进程内 `SentenceTransformer(local_path)`，而是把本地 embedding 模型部署成 OpenAI-compatible 服务后，由 Letta 通过 endpoint 调用。本框架第一版沿用这个方式：模型是本地模型，调用形式是本地服务 URL。
+
+## Trace 字段说明
+
+顶层字段遵循框架通用 `Trace`：
+
+```text
+sample_id: LOCOMO conversation-level sample id
+qid: 当前 QA id
+retrieved_docs: agent_loop 模式为空；retrieval_prompt 模式为 Letta archival search 返回 passages
+reasoning_steps: agent_loop 模式记录 Letta reasoning_message；retrieval_prompt 模式记录 archival search 简述
+tool_calls: agent_loop 模式记录 Letta tool_call_message；retrieval_prompt 模式通常为空
+prompt: agent_loop 模式为用户问题；retrieval_prompt 模式为最终 answer LLM prompt
+raw_completion: agent_loop 模式为 send_message / assistant_message 抽取出的最终答案；retrieval_prompt 模式为外部 answer LLM 原始输出
+token_usage: agent_loop 模式为 Letta response usage；retrieval_prompt 模式为最终 answer LLM token
+latency_ms: 当前 query 的 agent loop 或 archival search + answer 总耗时，不包含 prepare_sample
+extra: Letta 专属 agent、insert、search 信息
+```
+
+`retrieved_docs` 映射规则：
+
+```text
+Document.doc_id <- Letta passage/search result id
+Document.text <- passage content/text
+Document.title <- "archival_memory"
+Document.score <- /v1/passages/search 返回的 score
+Document.metadata.source <- "letta"
+Document.metadata.agent_id <- 当前 sample agent id
+Document.metadata.timestamp <- Letta memory timestamp / created_at
+Document.metadata.tags <- Letta memory tags
+Document.metadata.search_metadata <- /v1/passages/search 返回的 metadata
+```
+
+注意：`/v1/agents/{agent_id}/archival-memory/search` 的 response schema 只声明 `id`、`timestamp`、`content`、`tags`，不保证返回 score。为保留检索分数，第一版 adapter 应优先使用 `/v1/passages/search`，该 endpoint 的 response schema 明确包含 `passage`、`score`、`metadata`。
+
+`score` 的含义取决于 Letta 后端路径：Turbopuffer/hybrid search 路径中 metadata 可能包含 `combined_score`、`vector_rank`、`fts_rank`；默认 SQL/SQLite fallback 路径虽然按 cosine distance 排序，但当前代码返回 `(passage, 0.0, {})`。因此 smoke 必须检查实际 `score` 是否有区分度。如果默认本地 SQLite 返回全 0，而 score 是正式分析硬指标，则需要 patch Letta 或配置支持返回真实 distance/score 的后端。
+
+agent_loop 主口径不强求 `retrieved_docs.score`。原因是 agent loop 中检索由 Letta agent 自己通过 `archival_memory_search` tool 发起，返回给 adapter 的是 `tool_return_message`，不保证包含原始 passage score。为了一个 score patch Letta 源码会改变方法边界，并增加维护成本；当前端到端结果、token、latency 和 agent tool behavior 更重要。因此 agent_loop 下优先记录轻量 `tool_calls` 和 `extra.tool_returns`，用于分析 agent 是否检索、检索 query 和 tool return 摘要；`retrieved_docs` 保持为空。需要标准 `Document`/score 分析时使用 `retrieval_prompt` 对照模式。
+
+`tool_returns` 只记录轻量截断版，而不保存完整 Letta response。当前统一 runner 对其它方法的 retrieved docs 也会把 `Document.text` 截断到 1000 字符；Letta tool return 可能包含多个 retrieved memory、工具状态或错误文本，完整保存会显著膨胀 trace。默认 `tool_return_max_chars=2000`，同时记录 `message_type`、`date`、`step_id`、`tool_call_id`、`status` 和截断后的 `tool_return`。
+
+第一版不记录 core memory 最终状态。core memory 是 Letta/MemGPT 的内部长期状态之一，但 LOCOMO 当前评估关注每题 answer correctness、token、latency 和 tool behavior；每个 sample agent 跑完后默认删除，保存最终 core memory 会增加 trace 体积且不直接进入指标。若后续需要分析 memory edit 行为，可先从 `tool_calls` 中统计 `core_memory_*` / `memory_*` 工具调用，再决定是否额外导出 agent memory state。
+
+## Letta 检索 API 对比
+
+Letta 源码中与 memory retrieval 相关的接口主要有以下几类：
+
+```text
+GET /v1/agents/{agent_id}/archival-memory?search=...&limit=...
+    list/search 当前 agent 的 archival passages
+    Memory-in-the-LLM-Era 使用这个接口
+    返回 Passage 列表，便于取 text，但没有明确 score 字段
+
+GET /v1/agents/{agent_id}/archival-memory/search?query=...&top_k=...
+    agent-scoped archival semantic search
+    与 agent tool archival_memory_search 共用底层 search_agent_archival_memory_async
+    response schema 是 id/timestamp/content/tags，不保证暴露 score
+
+POST /v1/passages/search
+    passage-level search，可传 agent_id / archive_id / tags / limit
+    response schema 明确包含 passage、score、metadata
+    第一版 adapter 采用这个接口，便于记录检索分数
+
+POST /v1/messages/search
+    recall/message search，面向 agent/conversation message history
+    更接近 Letta 的 recall memory，不是 archival memory
+    源码注释标注为 cloud-only feature，第一版不依赖它
+
+Letta agent tool-loop
+    agent 通过 send_message、conversation_search、archival_memory_search、archival_memory_insert、core_memory_append/replace 等工具自己决定检索和写记忆
+    如果用 agent message API 跑完整 MemGPT，需要解析 tool calls、assistant messages 和多步 token/latency
+```
+
+因此当前实现有两个模式：默认 `agent_loop` 更接近 Letta/MemGPT 原生行为；`retrieval_prompt` 是可控 retrieval adapter，用于排查 archival storage/search score 和与普通 RAG-style answer prompt 对照。
+
+`extra` 建议字段：
+
+```text
+letta_base_url
+agent_id
+agent_name
+delete_agent_on_finish
+agent_type
+answer_mode
+max_steps
+tool_return_max_chars
+prepare_latency_ms
+archival_insert_call_count
+archival_insert_latency_ms
+archival_search_latency_ms
+n_archival_memories
+answer_llm_latency_ms
+tool_returns
+agent_loop_message_count
+prepare_token_usage_available = false
+```
+
+`prepare_latency_ms` 表示本方法处理当前 sample memory 的时间开销，包括创建 agent、写入 archival memory、等待 server 返回等。所有有 ingestion/index/memory 写入阶段的 memory 方法都应记录类似 sample-level prepare latency；没有 prepare 阶段的方法可以不记录或记录为 0。`prepare_latency_ms` 和 insert counters 会随该 sample 的 QA trace 一起记录，便于只看单条 trace 时也能定位 ingestion 成本。
+
+## Token 与 Runtime 口径
+
+默认 agent_loop metrics 中：
+
+```text
+prompt_tokens_total / completion_tokens_total: Letta response usage 汇总
+avg_latency_ms: 每题 Letta agent loop 平均耗时
+wall_clock_s: 整次 run 总耗时，包含 prepare_sample / archival insert / 所有 QA / 文件写入
+```
+
+`retrieval_prompt` 模式中，`prompt_tokens_total / completion_tokens_total` 只代表框架外部 answer LLM token。
+
+`prepare_sample` 的 agent 创建和 archival memory 写入只发生在 sample/conversation 级别，不平摊进单题 `latency_ms`。每题 `latency_ms` 固定记录 answer 部分：`agent_loop` 模式为一次 Letta `/v1/agents/{agent_id}/messages` 完整调用耗时；`retrieval_prompt` 模式为 archival search + 外部 answer LLM 耗时。sample-level ingestion 成本写入 `extra.prepare_latency_ms` 和 `extra.archival_insert_latency_ms`。
+
+Embedding 请求不记录 token。若需要成本分析，应由 embedding server 记录 request count、batch size、input 条数/字符数和 latency。
+
+Letta server 内部 embedding、数据库写入和 agent 管理开销暂不折算 token，只记录 latency 和 call count。后续如果需要端到端系统成本，需要单独补 Letta server/provider trace 或 provider usage 读取。
+
+## 运行示例
+
+LongMemEval 采样集（100 samples, retrieval_prompt 模式）：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena-memory-methods
+
+/home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
+  --config configs/experiments/memgpt_letta_longmemeval_sample100.yaml \
+  --memory-llm-base-url http://localhost:8005/v1 \
+  --answer-mode retrieval_prompt \
+  --llm-base-url http://localhost:8005/v1
+```
+
+LOCOMO（10 conversations, retrieval_prompt 模式）：
+
+```bash
+/home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
+  --config configs/experiments/memgpt_letta_locomo.yaml \
+  --memory-llm-base-url http://localhost:8005/v1 \
+  --answer-mode retrieval_prompt \
+  --llm-base-url http://localhost:8005/v1
+```
+
+LOCOMO demo（1 sample, agent_loop 模式）：
+
+```bash
+/home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
+  --config configs/experiments/memgpt_letta_locomo_demo.yaml \
+  --memory-llm-base-url http://localhost:8005/v1
+```
+
+常用 CLI 覆盖参数：
+
+| 参数 | 作用 |
+|------|------|
+| `--n-samples N` | 只跑前 N 个 sample |
+| `--max-questions N` | 共跑 N 题后停止 |
+| `--answer-mode agent_loop\|retrieval_prompt` | 切换 answer 模式 |
+| `--memory-llm-base-url URL` | Letta agent 内部 LLM endpoint |
+| `--llm-base-url URL` | 外部 answer LLM（仅 retrieval_prompt） |
+| `--run-id NAME` | 自定义 run id |
+
+## 最小验收标准
+
+```text
+1. .venv-letta 可 import letta_client 和 ragbench
+2. Letta server 可在 http://127.0.0.1:8283 启动并响应
+3. prepare_sample 可创建 agent 并写入 archival memory
+4. answer 可通过 Letta agent message API 返回非空答案
+5. predictions 非空，traces 包含 tool_calls / prompt / raw_completion / token_usage / latency_ms / extra
+6. delete_agent_on_finish=true 时 sample agent 能被清理
+7. smoke 结果、warning 和限制写回本文档
+```
