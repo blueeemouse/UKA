@@ -309,37 +309,83 @@ Embedding 请求不记录 token。若需要成本分析，应由 embedding serve
 
 Letta server 内部 embedding、数据库写入和 agent 管理开销暂不折算 token，只记录 latency 和 call count。后续如果需要端到端系统成本，需要单独补 Letta server/provider trace 或 provider usage 读取。
 
-## 运行示例
+## 运行命令与实验结果
 
-LongMemEval 采样集（100 samples, retrieval_prompt 模式）：
-
-```bash
-cd /home/lhz/code/LLM-KnowledgeArena-memory-methods
-
-/home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
-  --config configs/experiments/memgpt_letta_longmemeval_sample100.yaml \
-  --memory-llm-base-url http://localhost:8005/v1 \
-  --answer-mode retrieval_prompt \
-  --llm-base-url http://localhost:8005/v1
-```
-
-LOCOMO（10 conversations, retrieval_prompt 模式）：
+### LOCOMO
 
 ```bash
-/home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
-  --config configs/experiments/memgpt_letta_locomo.yaml \
-  --memory-llm-base-url http://localhost:8005/v1 \
-  --answer-mode retrieval_prompt \
-  --llm-base-url http://localhost:8005/v1
+cd /home/lhz/code/LLM-KnowledgeArena
+
+# 运行
+.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
+    --config configs/experiments/memgpt_letta_locomo.yaml \
+    --memory-llm-base-url http://localhost:8005/v1 \
+    --answer-mode retrieval_prompt \
+    --llm-base-url http://localhost:8005/v1
+
+# 评估
+RID=memgpt_letta__locomo__qwen2.5-7b-instruct__seed42__top10__20260608-1044
+CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
+    --benchmark locomo \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/${RID}.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+    --simplify \
+    --simplify-base-url http://localhost:8005/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
 
-LOCOMO demo（1 sample, agent_loop 模式）：
+### LongMemEval (全量)
 
 ```bash
-/home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
-  --config configs/experiments/memgpt_letta_locomo_demo.yaml \
-  --memory-llm-base-url http://localhost:8005/v1
+cd /home/lhz/code/LLM-KnowledgeArena
+
+# 运行
+.venv-letta/bin/python scripts/run_memgpt_letta_longmemeval.py \
+    --config configs/experiments/memgpt_letta_longmemeval.yaml \
+    --memory-llm-base-url http://localhost:8005/v1 \
+    --answer-mode retrieval_prompt \
+    --llm-base-url http://localhost:8005/v1
+
+# 评估
+RID=memgpt_letta__longmemeval-s__qwen2.5-7b-instruct__seed42__top10__20260609-0433
+CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
+    --benchmark longmemeval \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/${RID}.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+    --simplify \
+    --simplify-base-url http://localhost:8005/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+
+### LongMemEval (sample100)
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+
+# 运行
+.venv-letta/bin/python scripts/run_memgpt_letta_longmemeval.py \
+    --config configs/experiments/memgpt_letta_longmemeval_sample100.yaml \
+    --memory-llm-base-url http://localhost:8005/v1 \
+    --answer-mode retrieval_prompt \
+    --llm-base-url http://localhost:8005/v1
+
+# 评估
+RID=memgpt_letta__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260608-1536
+CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
+    --benchmark longmemeval \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/${RID}.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+    --simplify \
+    --simplify-base-url http://localhost:8005/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+| 指标 | 值 |
+|---|---|
+| TODO | eval 后填写 |
 
 常用 CLI 覆盖参数：
 
