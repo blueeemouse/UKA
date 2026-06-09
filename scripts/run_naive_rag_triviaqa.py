@@ -1,11 +1,11 @@
 """End-to-end CLI: run Naive RAG on TriviaQA.
 
 Example:
-    python -m scripts.run_naive_rag_triviaqa \
+    CUDA_VISIBLE_DEVICES=1 python -m scripts.run_naive_rag_triviaqa \
         --parquet /raid5/zhiyangli/benchmark/trivia_qa/rc/validation-00000-of-00004.parquet \
-        --n 100 \
+        --n 1000 \
         --top-k 5 \
-        --output-dir results/
+        --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results
 
 Defaults assume the local vLLM server is at http://localhost:8000 and the
 embedding model lives at /raid5/zhiyangli/model/all-MiniLM-L6-v2.
@@ -35,8 +35,8 @@ from ragbench.retrievers.dense import DenseRetriever
 DEFAULTS = {
     "parquet": "/raid5/zhiyangli/benchmark/trivia_qa/rc/validation-00000-of-00004.parquet",
     "embed_model": "/raid5/zhiyangli/model/all-MiniLM-L6-v2",
-    "llm_base_url": "http://localhost:8000/v1",
-    "llm_model": "/raid5/zhiyangli/model/Qwen2.5-7B",
+    "llm_base_url": "http://localhost:8001/v1",
+    "llm_model": "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct",
     "output_dir": str(ROOT / "results"),
     "top_k": 5,
     "chunk_mode": "paragraph",
