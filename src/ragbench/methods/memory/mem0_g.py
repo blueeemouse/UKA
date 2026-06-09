@@ -50,7 +50,6 @@ class Mem0GConfig:
     infer: bool = True
     enable_graph: bool = True
     graph_db_path: str = ":memory:"
-    graph_top_k: int = 10
     method_name: str = "mem0_g"
     memory_llm_provider: str = "vllm"
     memory_llm_model: str = "Qwen/Qwen2.5-72B-Instruct-AWQ"

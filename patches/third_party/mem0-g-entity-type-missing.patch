@@ -1,0 +1,33 @@
+diff --git a/mem0/memory/kuzu_memory.py b/mem0/memory/kuzu_memory.py
+index d798bf6c..22993b3d 100644
+--- a/mem0/memory/kuzu_memory.py
++++ b/mem0/memory/kuzu_memory.py
+@@ -264,7 +264,10 @@ class MemoryGraph:
+                 if tool_call["name"] != "extract_entities":
+                     continue
+                 for item in tool_call.get("arguments", {}).get("entities", []):
+-                    entity_type_map[item["entity"]] = item["entity_type"]
++                    entity = item.get("entity")
++                    if not entity:
++                        continue
++                    entity_type_map[entity] = item.get("entity_type", "unknown")
+         except Exception as e:
+             logger.exception(
+                 f"Error in search tool: {e}, llm_provider={self.llm_provider}, search_results={search_results}"
+diff --git a/mem0/memory/memgraph_memory.py b/mem0/memory/memgraph_memory.py
+index d0e87110..629fac96 100644
+--- a/mem0/memory/memgraph_memory.py
++++ b/mem0/memory/memgraph_memory.py
+@@ -241,8 +241,10 @@ class MemoryGraph:
+                 if tool_call["name"] != "extract_entities":
+                     continue
+                 for item in tool_call.get("arguments", {}).get("entities", []):
+-                    if "entity" in item and "entity_type" in item:
+-                        entity_type_map[item["entity"]] = item["entity_type"]
++                    entity = item.get("entity")
++                    if not entity:
++                        continue
++                    entity_type_map[entity] = item.get("entity_type", "unknown")
+         except Exception as e:
+             logger.exception(
+                 f"Error in search tool: {e}, llm_provider={self.llm_provider}, search_results={search_results}"

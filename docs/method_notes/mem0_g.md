@@ -120,36 +120,28 @@ uv pip install kuzu rank-bm25 --python .venv-mem0_g/bin/python
 uv pip install sentence-transformers faiss-cpu --python .venv-mem0_g/bin/python
 ```
 
-`third_party/mem0-g` 指向 `blueeemouse/mem0.git` 的 `llm-knowledgearena-mem0-graph` 分支（commit `459e5d31`）。
+`third_party/mem0-g` 指向 `blueeemouse/mem0.git` 的 `llm-knowledgearena-mem0-graph` 分支（commit `0aadf784`）。
+
+### Patch
+
+`patches/third_party/mem0-g-entity-type-missing.patch`：7B 模型的 tool-call 偶尔遗漏 `entity_type` 或 `entity` 字段，使用 `.get()` 默认值替代直接 key access 以避免 KeyError。涉及 `kuzu_memory.py` 和 `memgraph_memory.py` 的 `_retrieve_nodes_from_data` 方法。
 
 ### 前置服务
 
-mem0_g 需要两个 vLLM 服务：
+mem0_g 的图实体抽取依赖 LLM tool calling（详见 `third_party/mem0-g/mem0/graphs/tools.py` 的 `EXTRACT_ENTITIES_TOOL` / `RELATIONS_TOOL`，以及 `memgraph_memory.py:223-285` 的 `generate_response(..., tools=...)` 调用）。
 
-1. **记忆/图谱 LLM**（port 8005，**必须** 开启 tool-call 支持，因为 Kuzu 图记忆的实体抽取使用 LLM tool calling）：
-
-```bash
-# vLLM with tool-call support for graph entity extraction
-CUDA_VISIBLE_DEVICES=1 \
-python -m vllm.entrypoints.openai.api_server \
-    --model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
-    --port 8005 \
-    --max-model-len 32768 \
-    --gpu-memory-utilization 0.9 \
-    --enable-auto-tool-choice \
-    --tool-call-parser hermes
-```
-
-2. **最终 answer LLM**（port 8004，纯文本生成，不需要 tool-call 支持）：
+因此 vLLM 必须开启 tool-call 支持（即使 memory_llm 和 answer_llm 共用同一端口）：
 
 ```bash
-# vLLM for answer generation only
+# vLLM with tool-call support for graph entity extraction & answer generation
 CUDA_VISIBLE_DEVICES=1 \
 python -m vllm.entrypoints.openai.api_server \
     --model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
     --port 8004 \
     --max-model-len 32768 \
-    --gpu-memory-utilization 0.9
+    --gpu-memory-utilization 0.9 \
+    --enable-auto-tool-choice \
+    --tool-call-parser hermes
 ```
 
 ## 运行命令
