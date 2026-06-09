@@ -1,10 +1,11 @@
 """Category 3: Memory / persistent state RAG.
 
-Includes: MemGPT/Letta, Mem0, Zep, HippoRAG, MemoryBank.
+Includes: MemGPT/Letta, Mem0, Mem0Graph, Zep, HippoRAG, MemoryBank.
 """
 from .dummy_memory import DummyMemoryMethod
 from .letta import MemGPTLettaConfig, MemGPTLettaMemoryMethod
 from .mem0 import Mem0Config, Mem0MemoryMethod
+from .mem0_g import Mem0GConfig, Mem0GMemoryMethod
 from .memorybank import MemoryBankConfig, MemoryBankMemoryMethod
 from .zep import ZepConfig, ZepMemoryMethod
 
@@ -12,6 +13,8 @@ __all__ = [
     "DummyMemoryMethod",
     "Mem0Config",
     "Mem0MemoryMethod",
+    "Mem0GConfig",
+    "Mem0GMemoryMethod",
     "MemoryBankConfig",
     "MemoryBankMemoryMethod",
     "ZepConfig",

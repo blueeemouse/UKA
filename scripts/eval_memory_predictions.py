@@ -199,26 +199,25 @@ def _write_markdown(path: Path, run_id: str, statistics: dict[str, Any], *, has_
         "## Overall",
     ]
 
-    def _fmt_group(label: str, groups: list[str], suffix: str = ""):
+    def _fmt_group(label: str, metrics_dict: dict[str, Any], groups: list[str]):
         for group_name in groups:
-            metrics = statistics.get(f"{group_name}{suffix}", {})
+            metrics = metrics_dict.get(group_name, {})
             if metrics:
                 lines.append(f"- {label}{group_name}: " + ", ".join(f"{k}={v:.4f}" for k, v in metrics.items()))
 
-    _fmt_group("", ["lexical", "semantic"], suffix="")
+    overall = statistics.get("overall", {})
+    _fmt_group("", overall, ["lexical", "semantic"])
     if has_simplified:
-        _fmt_group("simplified_", ["lexical", "semantic"], suffix="_simplified")
+        overall_s = statistics.get("overall_simplified", {})
+        _fmt_group("simplified_", overall_s, ["lexical", "semantic"])
 
     lines.extend(["", "## By Category"])
     for category, category_stats in statistics["categories"].items():
         lines.append(f"- Category {category}: n={category_stats['n']}")
-        _fmt_group("  ", ["lexical", "semantic"])
+        _fmt_group("  ", category_stats, ["lexical", "semantic"])
         if has_simplified:
             cat_s = statistics.get("categories_simplified", {}).get(category, {})
-            for group_name in ("lexical", "semantic"):
-                metrics = cat_s.get(group_name, {})
-                if metrics:
-                    lines.append("  simplified_" + group_name + ": " + ", ".join(f"{k}={v:.4f}" for k, v in metrics.items()))
+            _fmt_group("  simplified_", cat_s, ["lexical", "semantic"])
 
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
