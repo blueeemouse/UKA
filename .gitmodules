@@ -8,3 +8,7 @@
 [submodule "third_party/letta"]
 	path = third_party/letta
 	url = https://github.com/letta-ai/letta.git
+[submodule "third_party/mem0-g"]
+	path = third_party/mem0-g
+	url = https://github.com/blueeemouse/mem0.git
+	branch = llm-knowledgearena-mem0-graph
