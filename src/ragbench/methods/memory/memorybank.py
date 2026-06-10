@@ -77,6 +77,7 @@ class MemoryBankConfig:
     memory_embedding_dim: int = 384
     answer_max_tokens: int = 128
     temperature: float = 0.0
+    memory_llm_temperature: float = 0.7
     enable_forgetting: bool = False
     answer_prompt: str = ANSWER_PROMPT
     summary_prompt_template: str = SUMMARY_PROMPT_TEMPLATE
@@ -139,7 +140,7 @@ class MemoryBankMemoryMethod(RAGMethod):
         response = self._memory_llm_client.chat.completions.create(
             model=self.config.memory_llm_model,
             messages=messages,
-            temperature=self.config.temperature + 0.7,
+            temperature=self.config.memory_llm_temperature,
             max_tokens=400,
             timeout=60,
         )
