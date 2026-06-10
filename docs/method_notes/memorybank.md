@@ -121,19 +121,21 @@ Dialogue content:
 
 Prompt 文本与原始 MemoryBank `summarize_content_prompt` / `summarize_person_prompt` 函数**逐字一致**。
 
-### System Prompt（来自原始 MemoryBank）
+### System Prompt
 
-原始 MemoryBank 在调用 summary/personality LLM 时，使用设定的 system role 对话前导：
+summary 和 personality analysis 分别使用独立的 Memory-in-the-LLM-Era 风格 system prompt：
 
 ```
-system: Below is a transcript of a conversation between a human and an AI 
-        assistant that is intelligent and knowledgeable in psychology.
-user:   Hello! Please help me summarize the content of the conversation.
-system: Sure, I will do my best to assist you.
-user:   <actual summarization/personality prompt>
+# Summary call
+system: "You are an expert at summarizing conversations."
+user:   <SUMMARY_PROMPT_TEMPLATE>
+
+# Personality analysis call
+system: "You are an expert in psychological analysis."
+user:   <PERSONALITY_PROMPT_TEMPLATE>
 ```
 
-本 adapter 在 `_call_memory_llm_with_dialogue` 中**完整复现**了这段对话结构。
+原始 MemoryBank 源码的 system prompt 是角色扮演式的 conversation starter（"Below is a transcript of a conversation between a human and an AI assistant that is intelligent and knowledgeable in psychology."，后接两轮对话），不适合 benchmark 场景。本 adapter 采用 Memory-in-the-LLM-Era 的简洁 instruction 风格。
 
 ### Prompt 来源原则
 
@@ -143,7 +145,7 @@ user:   <actual summarization/personality prompt>
 
 ### 与 Memory-in-the-LLM-Era 的 MemoryBank 复现的差异
 
-本文 adapter 的 summary/personality prompt 文本和 system prompt 结构**对齐原始 MemoryBank 源码**（`MemoryBank-SiliconFriend/memory_bank/summarize_memory.py`），与 Memory-in-the-LLM-Era 的简化版有差异。主要异同：
+本文 adapter 的 summary/personality prompt 文本对齐原始 MemoryBank 源码，system prompt 和检索后端采用 Memory-in-the-LLM-Era 风格。主要异同：
 
 **相同点：** 核心算法一致——session pairs 构建 → LLM summarization + personality analysis → SentenceTransformer embedding → cosine similarity 检索 top-k → answer prompt。余弦相似度公式（dot / norm_a / norm_b）、检索参数（top_k=10）、上下文格式化（`"\n".join()`）完全一致。都用 `all-MiniLM-L6-v2` 384 维 embedding。
 
@@ -151,7 +153,11 @@ user:   <actual summarization/personality prompt>
 
 | 方面 | 本 adapter | Memory-in-the-LLM-Era |
 |---|---|---|
-| LLM 消息结构 | **完整复现**原始 MemoryBank 两轮 system 对话（system: "Below is a transcript..." → user: "Hello! Please help me..." → system: "Sure, I will do my best..." → user: actual prompt） | 简化为单行 system prompt（"You are an expert at..."） |
+| LLM 消息结构 | summary/personality prompt + Memory-in-the-LLM-Era 风格 system prompt（"You are an expert at..."） | 相同风格 system prompt（"You are an expert at..."） |
+| **向量检索后端** | **numpy cosine similarity**（直接复现 Memory-in-the-LLM-Era，word-for-word 相同代码） | 同样 numpy cosine similarity |
+| 原始 MemoryBank 使用 FAISS + `ChineseTextSplitter`（200 字切分）+ chunk merging。本 adapter 和 Memory-in-the-LLM-Era 均未使用 FAISS，因为：1) 原始切分器是为中文标点设计的，不适用于英文 benchmark；2) 简单 numpy cosine similarity 已验证在该 benchmark 上有效，且更易复现和维护 |
+| Memory doc 粒度 | **每个 pair**（相邻交替 speaker 的 turn 对）作为一条 doc | 同：每个 pair 作为一条 doc |
+| 原始 MemoryBank 以**单个 turn** 作为一条 doc（`"Conversation on {date}: [|User|]: {q}; [|AI|]: {r}"`）。本 adapter 跟随 Memory-in-the-LLM-Era 使用 pair 粒度，因为 conversation turns 数据天然是对话结构，pair 粒度比单 turn 提供更完整的上下文 |
 | Answer prompt | 限制 "1-5 words"，末尾 bare `"Answer:"` | 无字数限制，末尾多 "Answer with contents from the context whenever possible. Be concise and direct." |
 | Ebbinghaus 遗忘 | 已实现，默认关闭；公式修正了原始括号 bug | 完全没有遗忘机制 |
 | Personality 检索 | personality analysis 作为 memory doc 参与向量检索 | 生成了 personality 但**不加入** memory docs（未用于检索） |
@@ -179,8 +185,9 @@ user:   <actual summarization/personality prompt>
 
 本文 adapter 基于 Memory-in-the-LLM-Era 复现，**已实现 Ebbinghaus 遗忘机制**（可控开关），但未实现以下原始论文特性：
 
-- **Personality-aware prompting**: 原始论文中 personality analysis 独立于 memory retrieval 注入 answer prompt。本文 adapter 遵循 Memory-in-the-LLM-Era 的简化做法：personality 分析和 session summary 一样，作为 memory docs 条目参与统一向量检索，不是独立的 prompt 字段。
+- **Personality-aware prompting**: 原始论文中 personality analysis 独立于 memory retrieval 注入 answer prompt（`prompt_utils.py:22`：`"Please refer to user's personality and response strategy: {personality}"`）。本文 adapter 遵循 Memory-in-the-LLM-Era 的简化做法：personality 分析和 session summary 一样，作为 memory docs 条目参与统一向量检索，不是独立的 prompt 字段。
 - **Memory strength 持久化**: 遗忘机制中的 memory strength 在原始仓库中通过 JSON 文件持久化，本文 adapter 仅在内存中维护（per-sample 生命周期）。不影响 benchmark 评测结果。
+- **跨 session overall summary / personality**: 原始 MemoryBank 在 per-session summarization 之后，额外调用 LLM 生成 `overall_history`（全局摘要）和 `overall_personality`（全局人格分析），并注入 chatbot answer prompt。本 adapter 未实现此步骤，因为：1) 它属于 AI 伴侣 chatbot 的 persona 系统，为角色扮演场景设计，不适用于 benchmark factual QA；2) Memory-in-the-LLM-Era 也未包含此步骤。
 
 ## 遗忘机制 (Ebbinghaus Forgetting)
 

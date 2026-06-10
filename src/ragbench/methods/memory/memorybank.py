@@ -59,15 +59,9 @@ PERSONALITY_PROMPT_TEMPLATE = (
     "{speaker_a}'s personality traits, emotions, and AI's response strategy are:"
 )
 
-MEMORY_SYSTEM_PROMPT = (
-    "Below is a transcript of a conversation between a human and an AI "
-    "assistant that is intelligent and knowledgeable in psychology."
-)
+MEMORY_SUMMARY_SYSTEM_PROMPT = "You are an expert at summarizing conversations."
 
-MEMORY_SYSTEM_PREAMBLE = [
-    "Hello! Please help me summarize the content of the conversation.",
-    "Sure, I will do my best to assist you.",
-]
+MEMORY_PERSONALITY_SYSTEM_PROMPT = "You are an expert in psychological analysis."
 
 
 @dataclass
@@ -145,29 +139,8 @@ class MemoryBankMemoryMethod(RAGMethod):
         response = self._memory_llm_client.chat.completions.create(
             model=self.config.memory_llm_model,
             messages=messages,
-            temperature=self.config.temperature + 0.3,
-            max_tokens=5000,
-            timeout=60,
-        )
-        try:
-            return str(response.choices[0].message.content).strip()
-        except Exception:
-            return str(response).strip()
-
-    def _call_memory_llm_with_dialogue(
-        self, user_content: str
-    ) -> str:
-        messages: list[dict[str, str]] = [
-            {"role": "system", "content": MEMORY_SYSTEM_PROMPT},
-            {"role": "user", "content": MEMORY_SYSTEM_PREAMBLE[0]},
-            {"role": "system", "content": MEMORY_SYSTEM_PREAMBLE[1]},
-            {"role": "user", "content": user_content},
-        ]
-        response = self._memory_llm_client.chat.completions.create(
-            model=self.config.memory_llm_model,
-            messages=messages,
-            temperature=self.config.temperature + 0.3,
-            max_tokens=5000,
+            temperature=self.config.temperature + 0.7,
+            max_tokens=400,
             timeout=60,
         )
         try:
@@ -209,7 +182,7 @@ class MemoryBankMemoryMethod(RAGMethod):
         user_prompt = self.config.summary_prompt_template.format(
             dialogue=dialogue_text
         )
-        return self._call_memory_llm_with_dialogue(user_prompt)
+        return self._call_memory_llm(user_prompt, system=MEMORY_SUMMARY_SYSTEM_PROMPT)
 
     def _generate_personality_analysis(
         self, pairs: list[dict[str, str]], speaker_a: str
@@ -218,7 +191,7 @@ class MemoryBankMemoryMethod(RAGMethod):
         user_prompt = self.config.personality_prompt_template.format(
             speaker_a=speaker_a, dialogue=dialogue_text
         )
-        return self._call_memory_llm_with_dialogue(user_prompt)
+        return self._call_memory_llm(user_prompt, system=MEMORY_PERSONALITY_SYSTEM_PROMPT)
 
     @staticmethod
     def _parse_date(timestamp: str) -> dt.date | None:

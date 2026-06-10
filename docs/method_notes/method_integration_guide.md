@@ -140,6 +140,7 @@ Prompt 策略应明确：
 最终 answer prompt 应优先使用方法在其参考实现（论文/开源仓库/复现）中使用的 prompt，而非自行设计
 如参考实现有多个版本，在方法文档中说明来源和选择理由
 方法内部 prompt（summarization、extraction 等）应与对应参考实现保持一致
+方法核心中间组件（embedding 模型、检索算法/后端、memory doc 粒度、LLM 调用参数如 temperature/max_tokens、system prompt 等）也应尽量对齐原始方法源码。若因 benchmark 适配需要做出差异，必须在方法 docs 中明确记录并解释原因
 最终 answer prompt 默认不要求是跨方法统一的 shared prompt；各方法可用其原版 prompt
 是否要求 short direct answer
 是否需要 timestamp、speaker、session 信息
