@@ -97,37 +97,53 @@ Question: {query_str}
 Answer:
 ```
 
-### Session Summary Prompt（来自原始 MemoryBank `summarize_content_prompt`）
+### Summary / Personality Prompt（来自原始 MemoryBank `summarize_memory.py`）
 
 ```
-Please summarize the following dialogue as concisely as possible, extracting the main themes and key information. If there are multiple key events, you may summarize them separately. Dialogue content:
+# Summary
+Please summarize the following dialogue as concisely as possible, extracting the 
+main themes and key information. If there are multiple key events, you may 
+summarize them separately. Dialogue content:
 
-{user_name}: {query}
-{boot_name}: {response}
-...
+<dialogue turns>
 
 Summarization:
+
+# Personality
+Based on the following dialogue, please summarize {speaker_a}'s personality 
+traits and emotions, and devise response strategies based on your speculation. 
+Dialogue content:
+
+<dialogue turns>
+
+{speaker_a}'s personality traits, emotions, and AI's response strategy are:
 ```
 
-### Personality Analysis Prompt（来自原始 MemoryBank `summarize_person_prompt`）
+Prompt 文本与原始 MemoryBank `summarize_content_prompt` / `summarize_person_prompt` 函数**逐字一致**。
+
+### System Prompt（来自原始 MemoryBank）
+
+原始 MemoryBank 在调用 summary/personality LLM 时，使用设定的 system role 对话前导：
 
 ```
-Based on the following dialogue, please summarize {speaker_a}'s personality traits and emotions, and devise response strategies based on your speculation. Dialogue content:
-
-{user_name}: {query}
-{boot_name}: {response}
-...
+system: Below is a transcript of a conversation between a human and an AI 
+        assistant that is intelligent and knowledgeable in psychology.
+user:   Hello! Please help me summarize the content of the conversation.
+system: Sure, I will do my best to assist you.
+user:   <actual summarization/personality prompt>
 ```
+
+本 adapter 在 `_call_memory_llm_with_dialogue` 中**完整复现**了这段对话结构。
 
 ### Prompt 来源原则
 
-- **Summary / Personality prompt**: 原始 MemoryBank 仓库 `memory_bank/summarize_memory.py` 中有明确定义的 prompt，直接采用。
+- **Summary / Personality prompt + System prompt**: 原始 MemoryBank 仓库 `summarize_memory.py` 中有明确定义的 prompt 和两轮 system 对话结构，本 adapter 逐字复现。
 - **Answer prompt**: 原始 MemoryBank 是 AI 伴侣 chatbot，其 answer prompt 包含角色扮演和人格注入，不适合 benchmark QA 评测场景。因此采用 Memory-in-the-LLM-Era 为该 benchmark 设计的 QA prompt。
 - **所有 prompt 以常量形式定义在 `memorybank.py` 中**，可通过 `MemoryBankConfig` 字段覆盖。
 
 ### 与 Memory-in-the-LLM-Era 的 MemoryBank 复现的差异
 
-本文 adapter 参考 Memory-in-the-LLM-Era 的独立复现实现。主要异同：
+本文 adapter 的 summary/personality prompt 文本和 system prompt 结构**对齐原始 MemoryBank 源码**（`MemoryBank-SiliconFriend/memory_bank/summarize_memory.py`），与 Memory-in-the-LLM-Era 的简化版有差异。主要异同：
 
 **相同点：** 核心算法一致——session pairs 构建 → LLM summarization + personality analysis → SentenceTransformer embedding → cosine similarity 检索 top-k → answer prompt。余弦相似度公式（dot / norm_a / norm_b）、检索参数（top_k=10）、上下文格式化（`"\n".join()`）完全一致。都用 `all-MiniLM-L6-v2` 384 维 embedding。
 
@@ -135,7 +151,7 @@ Based on the following dialogue, please summarize {speaker_a}'s personality trai
 
 | 方面 | 本 adapter | Memory-in-the-LLM-Era |
 |---|---|---|
-| LLM 消息结构 | summary/personality prompt 作为单条 user message 发送 | 额外加 `role="system"` 设定角色（"You are an expert at summarizing conversations."） |
+| LLM 消息结构 | **完整复现**原始 MemoryBank 两轮 system 对话（system: "Below is a transcript..." → user: "Hello! Please help me..." → system: "Sure, I will do my best..." → user: actual prompt） | 简化为单行 system prompt（"You are an expert at..."） |
 | Answer prompt | 限制 "1-5 words"，末尾 bare `"Answer:"` | 无字数限制，末尾多 "Answer with contents from the context whenever possible. Be concise and direct." |
 | Ebbinghaus 遗忘 | 已实现，默认关闭；公式修正了原始括号 bug | 完全没有遗忘机制 |
 | Personality 检索 | personality analysis 作为 memory doc 参与向量检索 | 生成了 personality 但**不加入** memory docs（未用于检索） |
