@@ -316,3 +316,24 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
 | BERTScore F1 | 0.619 | 0.618 | 0.545 | 0.546 |
 | Cosine Sim | 0.796 | 0.798 | 0.755 | 0.758 |
 | n | 100 | 100 | 100 | 100 |
+
+## LongMemEval 全量运行可行性
+
+2026-06-10 smoke test（`--n-samples 2`，端口 8006）：
+
+```
+2 samples, 平均 49 sessions/sample
+wall_clock: 727s (12 min)
+  - prepare_sample: ~380s  (106 次 LLM 调用: summary + personality per session)
+  - answer: ~0.5s per QA
+  - memory search: <1s
+```
+
+推算全量：
+
+| 规模 | samples | 预估 |
+|---|---|---|
+| sample100 (已有) | 100 (3-6 sessions) | ~15 min |
+| 全量 | 500 (~47 sessions) | ~50 h |
+
+瓶颈为 per-session summarization LLM 调用（~3.7s/次，无法并行）。全量 500 × 94 ≈ 47,000 次调用。如需跑全量，建议分配到多个独立端口并行，或接受 ~2 天 wall clock。
