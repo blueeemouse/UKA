@@ -293,7 +293,7 @@ cd /home/lhz/code/LLM-KnowledgeArena
     --memory-llm-base-url http://localhost:8007/v1
 
 # 评估
-RID=<run_id>
+RID=memorybank__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260610-0343
 CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
     --benchmark longmemeval \
     --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RID.jsonl \
