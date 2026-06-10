@@ -87,6 +87,14 @@ Graphiti 的 entity extraction / edge extraction / community building 使用内�
    ```
    嵌入式模式在进程内启动图数据库，无需外部服务。
 
+### 时间戳解析
+
+`reference_time` 是 Graphiti 时序推理的关键输入。`_parse_timestamp` 按顺序尝试以下格式，均失败则 `raise ValueError`（不静默回退）：
+
+1. **LOCOMO**: `"%I:%M %p on %d %B, %Y"`（如 `"1:56 pm on 8 May, 2023"`）
+2. **LongMemEval**: `"%Y/%m/%d (%a) %H:%M"`（如 `"2023/05/20 (Sat) 02:21"`）
+3. **ISO-8601**: `datetime.fromisoformat` 兜底
+
 ### Group ID 隔离
 
 每个 sample 使用其 `sample_id` 作为 `group_id`，实现 graph partition 级别的隔离。不同 sample 的实体/边不会互相干扰。

@@ -28,18 +28,24 @@ def fmt_episode(turn: dict) -> str:
 def parse_ts(ts: str | None):
     from datetime import datetime, timezone
     if not ts:
-        return datetime.now(timezone.utc)
+        raise ValueError("timestamp is required for Zep ingestion")
+    t = ts.strip()
+    # LOCOMO: "1:56 pm on 8 May, 2023"
     try:
-        if "T" in ts:
-            return datetime.fromisoformat(ts.replace("Z", "+00:00"))
-        for f in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M:%S%z"]:
-            try:
-                return datetime.strptime(ts, f).replace(tzinfo=timezone.utc)
-            except ValueError:
-                continue
-    except Exception:
+        return datetime.strptime(t, "%I:%M %p on %d %B, %Y").replace(tzinfo=timezone.utc)
+    except ValueError:
         pass
-    return datetime.now(timezone.utc)
+    # LongMemEval: "2023/05/20 (Sat) 02:21"
+    try:
+        return datetime.strptime(t, "%Y/%m/%d (%a) %H:%M").replace(tzinfo=timezone.utc)
+    except ValueError:
+        pass
+    # ISO-8601 fallback
+    try:
+        return datetime.fromisoformat(t.replace("Z", "+00:00"))
+    except ValueError:
+        pass
+    raise ValueError(f"unrecognized timestamp format: {ts!r}")
 
 
 def search_ctx(results) -> str:

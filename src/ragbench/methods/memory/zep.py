@@ -155,25 +155,24 @@ class ZepMemoryMethod(RAGMethod):
 
     def _parse_timestamp(self, timestamp_str: str | None) -> datetime:
         if not timestamp_str:
-            return datetime.now(timezone.utc)
+            raise ValueError("timestamp is required for Zep ingestion")
+        ts = timestamp_str.strip()
+        # LOCOMO: "1:56 pm on 8 May, 2023"
         try:
-            if "T" in timestamp_str:
-                return datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
-            from datetime import datetime as dt
-
-            for fmt in [
-                "%Y-%m-%d %H:%M:%S",
-                "%Y-%m-%d %H:%M:%S%z",
-                "%m/%d/%Y %H:%M:%S",
-                "%m/%d/%Y %I:%M %p",
-            ]:
-                try:
-                    return dt.strptime(timestamp_str, fmt).replace(tzinfo=timezone.utc)
-                except ValueError:
-                    continue
-            return datetime.now(timezone.utc)
-        except Exception:
-            return datetime.now(timezone.utc)
+            return datetime.strptime(ts, "%I:%M %p on %d %B, %Y").replace(tzinfo=timezone.utc)
+        except ValueError:
+            pass
+        # LongMemEval: "2023/05/20 (Sat) 02:21"
+        try:
+            return datetime.strptime(ts, "%Y/%m/%d (%a) %H:%M").replace(tzinfo=timezone.utc)
+        except ValueError:
+            pass
+        # ISO-8601 fallback
+        try:
+            return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        except ValueError:
+            pass
+        raise ValueError(f"unrecognized timestamp format: {timestamp_str!r}")
 
     def _session_batches(
         self, sample: Sample
