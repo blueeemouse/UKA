@@ -334,3 +334,7 @@ start script 或本地 GPU 选择没有误提交，除非这就是本次改动�
 ```
 
 如果一个 commit 同时包含方法逻辑、环境、文档和评估结果入口，应在 commit message 中明确主目标，避免后续追踪困难。
+
+## 参考文档
+
+- `docs/method_caveats.md` — 各方法设计差异与细节记录（per-speaker 检索、记忆粒度、LLM 架构差异等），跨方法分析时必读。

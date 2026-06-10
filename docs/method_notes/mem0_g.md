@@ -120,7 +120,7 @@ uv pip install kuzu rank-bm25 --python .venv-mem0_g/bin/python
 uv pip install sentence-transformers faiss-cpu --python .venv-mem0_g/bin/python
 ```
 
-`third_party/mem0-g` 指向 `blueeemouse/mem0.git` 的 `llm-knowledgearena-mem0-graph` 分支（commit `0aadf784`）。
+`third_party/mem0-g` 指向 `blueeemouse/mem0.git` 的 `llm-knowledgearena-mem0-graph` 分支（commit `3a88ebd7`）。
 
 ### Patch
 
