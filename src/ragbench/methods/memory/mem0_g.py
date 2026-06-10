@@ -306,7 +306,7 @@ class Mem0GMemoryMethod(RAGMethod):
         for r in relations:
             src = str(r.get("source") or "").strip()
             rel = str(r.get("relationship") or "").strip()
-            dst = str(r.get("destination") or "").strip()
+            dst = str(r.get("destination") or r.get("target") or "").strip()
             if src and rel and dst:
                 key = (src.lower(), rel.lower(), dst.lower())
                 if key not in seen:
