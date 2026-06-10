@@ -125,6 +125,28 @@ Based on the following dialogue, please summarize {speaker_a}'s personality trai
 - **Answer prompt**: 原始 MemoryBank 是 AI 伴侣 chatbot，其 answer prompt 包含角色扮演和人格注入，不适合 benchmark QA 评测场景。因此采用 Memory-in-the-LLM-Era 为该 benchmark 设计的 QA prompt。
 - **所有 prompt 以常量形式定义在 `memorybank.py` 中**，可通过 `MemoryBankConfig` 字段覆盖。
 
+### 与 Memory-in-the-LLM-Era 的 MemoryBank 复现的差异
+
+本文 adapter 参考 Memory-in-the-LLM-Era 的独立复现实现。主要异同：
+
+**相同点：** 核心算法一致——session pairs 构建 → LLM summarization + personality analysis → SentenceTransformer embedding → cosine similarity 检索 top-k → answer prompt。余弦相似度公式（dot / norm_a / norm_b）、检索参数（top_k=10）、上下文格式化（`"\n".join()`）完全一致。都用 `all-MiniLM-L6-v2` 384 维 embedding。
+
+**差异点：**
+
+| 方面 | 本 adapter | Memory-in-the-LLM-Era |
+|---|---|---|
+| LLM 消息结构 | summary/personality prompt 作为单条 user message 发送 | 额外加 `role="system"` 设定角色（"You are an expert at summarizing conversations."） |
+| Answer prompt | 限制 "1-5 words"，末尾 bare `"Answer:"` | 无字数限制，末尾多 "Answer with contents from the context whenever possible. Be concise and direct." |
+| Ebbinghaus 遗忘 | 已实现，默认关闭；公式修正了原始括号 bug | 完全没有遗忘机制 |
+| Personality 检索 | personality analysis 作为 memory doc 参与向量检索 | 生成了 personality 但**不加入** memory docs（未用于检索） |
+| LLM 分离 | answer_llm 和 memory_llm 可分开（不同端口/模型） | 全部用同一个 LLM |
+| **时间解析** | 解析多种格式（"10:31 am on 13 October, 2023" / "2023/10/13" / "2023-10-13"）为 `datetime.date`，用于 Ebbinghaus 遗忘计算 | 时间戳当作 opaque string 直接拼入文本，不做日期解析 |
+| **多模态** | 不处理 `blip_caption`（LOCOMO/LongMemEval 均为纯文本 benchmark，turn 中无图片描述字段） | `format_turn_text()` 检查 `blip_caption`，有则拼为 `"text (image description: caption)"`，为多模态数据预留 |
+| GPU embedding | 自动检测 CUDA 并设置 `device="cuda"` | 无显式 GPU 处理 |
+| 缓存 | 无（缓存不属于方法 adpater 层面职责） | 有 `_memorybank_cache/` 目录，保存 per-sample LLM 摘要结果避免重复调用 |
+| Answer max_tokens | 可配置，默认 128 | 固定 5000 |
+| Memory LLM temperature | `config.temperature + 0.3`（默认 0.0 → 实际 0.3） | 硬编码 0.3 |
+
 ## 与 Mem0 的关键差异
 
 | 特性 | Mem0 | MemoryBank |
