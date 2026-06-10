@@ -278,7 +278,11 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
 
 | 指标 | MemoryBank (raw) | MemoryBank (simplified) | Mem0 (raw) | Mem0 (simplified) |
 |---|---|---|---|---|
-| TODO | eval 后填写 | | | |
+| EM | 0.133 | 0.145 | 0.116 | 0.122 |
+| F1 | 0.334 | 0.333 | 0.313 | 0.311 |
+| METEOR | 0.252 | 0.244 | 0.234 | 0.229 |
+| BERTScore F1 | 0.450 | 0.436 | 0.426 | 0.417 |
+| Cosine Sim | 0.721 | 0.724 | 0.706 | 0.707 |
 | n | 1,540 | 1,540 | 1,540 | 1,540 |
 
 ### LongMemEval (sample100)
@@ -306,5 +310,9 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
 
 | 指标 | MemoryBank (raw) | MemoryBank (simplified) | Mem0 (raw) | Mem0 (simplified) |
 |---|---|---|---|---|
-| TODO | eval 后填写 | | | |
+| EM | 0.280 | 0.300 | 0.250 | 0.240 |
+| F1 | 0.438 | 0.440 | 0.382 | 0.381 |
+| METEOR | 0.339 | 0.327 | 0.267 | 0.263 |
+| BERTScore F1 | 0.619 | 0.618 | 0.545 | 0.546 |
+| Cosine Sim | 0.796 | 0.798 | 0.755 | 0.758 |
 | n | 100 | 100 | 100 | 100 |
