@@ -48,7 +48,7 @@ Memory docs 和 embeddings 保存在实例变量中（`self._memory_docs`、`sel
    - 用同一个 `SentenceTransformer` 编码 query
    - 计算与所有 memory docs 的 cosine similarity（numpy 实现，无 FAISS）
    - 取 top-k
-2. **构造 prompt**: 将 top-k memory texts 填入 `ANSWER_PROMPT`（`{context_str}` 和 `{query_str}` placeholders）。**Prompt 文本与 Memory-in-the-LLM-Era 的 `QA_PROMPT_TEMPLATE` 一致。**
+2. **构造 prompt**: 将 top-k memory texts 填入 `ANSWER_PROMPT`（`{context_str}` 和 `{query_str}` placeholders）。**Prompt 文本基于 Memory-in-the-LLM-Era 的 `QA_PROMPT_TEMPLATE`，但增加了 "1-5 words" 字数限制，并去掉了末尾的 "Answer with contents from the context whenever possible. Be concise and direct." 指令。**
 3. **回答**: 调用框架注入的 `answer_llm.complete(prompt)`，`temperature = 0.0`。
 4. **返回**: `(Answer, Trace)`，Trace 含检索结果、prompt、raw_completion、token、latency。
 
@@ -67,7 +67,7 @@ LongMemEval: 一个 Sample（一个 question 的 haystack）→ 一次 prepare �
 
 | 角色 | 用途 | 配置来源 | Temperature |
 |------|------|---------|-------------|
-| Memory LLM (内部) | Session summarization + personality analysis | `MemoryBankConfig.memory_llm_*` | `temperature + 0.3`（默认 0.3） |
+| Memory LLM (内部) | Session summarization + personality analysis | `MemoryBankConfig.memory_llm_*` | `memory_llm_temperature`，默认 0.7（与原始 MemoryBank 一致） |
 | Answer LLM (外部注入) | 最终 QA 回答 | Runner 注入的 `LocalVLLMClient` | 0.0 |
 
 默认两个 LLM 使用同一个 vLLM endpoint 和模型（`Qwen2.5-7B-Instruct`）。
@@ -139,7 +139,8 @@ user:   <PERSONALITY_PROMPT_TEMPLATE>
 
 ### Prompt 来源原则
 
-- **Summary / Personality prompt + System prompt**: 原始 MemoryBank 仓库 `summarize_memory.py` 中有明确定义的 prompt 和两轮 system 对话结构，本 adapter 逐字复现。
+- **Summary / Personality prompt**: 逐字来自原始 MemoryBank 仓库 `summarize_memory.py` 的 `summarize_content_prompt` / `summarize_person_prompt`。
+- **System prompt**: 采用 Memory-in-the-LLM-Era 的简洁 instruction 风格（`"You are an expert at summarizing conversations."`），不使用原始 MemoryBank 的两轮角色扮演式 system prompt。
 - **Answer prompt**: 原始 MemoryBank 是 AI 伴侣 chatbot，其 answer prompt 包含角色扮演和人格注入，不适合 benchmark QA 评测场景。因此采用 Memory-in-the-LLM-Era 为该 benchmark 设计的 QA prompt。
 - **所有 prompt 以常量形式定义在 `memorybank.py` 中**，可通过 `MemoryBankConfig` 字段覆盖。
 
@@ -167,7 +168,7 @@ user:   <PERSONALITY_PROMPT_TEMPLATE>
 | GPU embedding | 自动检测 CUDA 并设置 `device="cuda"` | 无显式 GPU 处理 |
 | 缓存 | 无（缓存不属于方法 adpater 层面职责） | 有 `_memorybank_cache/` 目录，保存 per-sample LLM 摘要结果避免重复调用 |
 | Answer max_tokens | 可配置，默认 128 | 固定 5000 |
-| Memory LLM temperature | `config.temperature + 0.3`（默认 0.0 → 实际 0.3） | 硬编码 0.3 |
+| Memory LLM temperature | `memory_llm_temperature`，**默认 0.7**（可配置，与原始 MemoryBank 的 `gpt-3.5-turbo` 一致） | **硬编码 0.3**（不可配置） |
 
 ## 与 Mem0 的关键差异
 
@@ -185,7 +186,7 @@ user:   <PERSONALITY_PROMPT_TEMPLATE>
 
 本文 adapter 基于 Memory-in-the-LLM-Era 复现，**已实现 Ebbinghaus 遗忘机制**（可控开关），但未实现以下原始论文特性：
 
-- **Personality-aware prompting**: 原始论文中 personality analysis 独立于 memory retrieval 注入 answer prompt（`prompt_utils.py:22`：`"Please refer to user's personality and response strategy: {personality}"`）。本文 adapter 遵循 Memory-in-the-LLM-Era 的简化做法：personality 分析和 session summary 一样，作为 memory docs 条目参与统一向量检索，不是独立的 prompt 字段。
+- **Personality-aware prompting**: 原始论文中 personality analysis 独立于 memory retrieval 注入 answer prompt（`prompt_utils.py:22`：`"Please refer to user's personality and response strategy: {personality}"`）。但该设计是为 AI 伴侣 chatbot 的角色扮演场景服务的（personality 总是被注入），在 benchmark 事实问答场景下不合理——personality 并非每个问题都需要。Memory-in-the-LLM-Era 生成了 personality 但**不加入** memory docs（实际相当于弃用）。本文 adapter 折中处理：将 personality analysis 也加入 memory docs 参与统一向量检索，按语义相关性**按需召回**，不强制注入 answer prompt。
 - **Memory strength 持久化**: 遗忘机制中的 memory strength 在原始仓库中通过 JSON 文件持久化，本文 adapter 仅在内存中维护（per-sample 生命周期）。不影响 benchmark 评测结果。
 - **跨 session overall summary / personality**: 原始 MemoryBank 在 per-session summarization 之后，额外调用 LLM 生成 `overall_history`（全局摘要）和 `overall_personality`（全局人格分析），并注入 chatbot answer prompt。本 adapter 未实现此步骤，因为：1) 它属于 AI 伴侣 chatbot 的 persona 系统，为角色扮演场景设计，不适用于 benchmark factual QA；2) Memory-in-the-LLM-Era 也未包含此步骤。
 
@@ -239,8 +240,8 @@ n_total_memory_docs: memory docs 总数
 
 ## 已知限制和 TODO
 
-- **Ebbinghaus 遗忘机制已实现**（`MemoryBankConfig.enable_forgetting`，默认关闭）。原始公式 `exp(-t / 5*S)` 存在 Python 括号优先级 bug，本文修正为 `exp(-t / (5 * S))`，其余行为（初始 S=1、+1 召回增强、`random >= R` 丢弃）与原代码一致。
-- **Personality 与 summary 统一检索**：personality analysis 作为普通 memory doc 参与检索，不是独立的 prompt 字段，与 Memory-in-the-LLM-Era 复现行为一致。
+- **Ebbinghaus 遗忘机制已实现**（`MemoryBankConfig.enable_forgetting`，默认关闭）。原始公式 `exp(-t / 5*S)` 存在 Python 括号优先级 bug，本文修正为 `exp(-t / (5 * S))`，其余行为（初始 S=1、+1 召回增强、`random >= R` 丢弃）与原代码一致。日期解析（`_parse_date`）为 LOCOMO 日期格式（`"10:31 am on 13 October, 2023"`）自写的扩展，非来自原始 MemoryBank 源码（原始仅支持 `%Y-%m-%d`）。
+- **Personality 与 summary 统一检索**：personality analysis 作为普通 memory doc 参与检索，不是独立的 prompt 字段。此做法是本文 adapter 自己的设计，原始 MemoryBank 将 personality 作为独立 prompt 字段注入，Memory-in-the-LLM-Era 生成了 personality 但未用于检索。
 - **Summarization token 未计入 Trace.token_usage**：`trace.extra.prepare_token_usage_available: false`。Session summarization 的 token 消耗目前未单独跟踪（与 Mem0 一致的已知限制）。
 - **适用于 LOCOMO 和 LongMemEval**：adapter 本身通过 `conversation_turns` 的 `session_id`/`speaker`/`content`/`timestamp` 字段与两个 benchmark 兼容，不依赖具体 benchmark 的命名。两个 benchmark 都有独立的 runner 和 experiment config。
 
