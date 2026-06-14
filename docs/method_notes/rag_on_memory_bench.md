@@ -140,18 +140,103 @@ source .venv/bin/activate && python scripts/run_naive_rag_longmemeval.py \
   --config configs/experiments/naive_rag_longmemeval.yaml
 ```
 
+Rerank RAG - LOCOMO 全量：
+
+```bash
+source .venv/bin/activate && python scripts/run_rerank_rag_locomo.py \
+  --config configs/experiments/rerank_rag_locomo.yaml
+```
+
+Rerank RAG - LongMemEval 100-sample 采样：
+
+```bash
+source .venv/bin/activate && python scripts/run_rerank_rag_longmemeval.py \
+  --config configs/experiments/rerank_rag_longmemeval_sample100.yaml
+```
+
+Rerank RAG - LongMemEval 全量：
+
+```bash
+source .venv/bin/activate && python scripts/run_rerank_rag_longmemeval.py \
+  --config configs/experiments/rerank_rag_longmemeval.yaml
+```
+
+## 评估命令
+
+运行完成后，用 `scripts/eval_memory_predictions.sh` 评估 predictions（自动设置 `NLTK_DATA`、`HF_HOME` 等环境变量，使用 `.venv-eval/bin/python`）。`$RUN_ID` 替换为实际 run_id。
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+  --benchmark <locomo|longmemeval> \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RUN_ID.predictions.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+评估报告输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/$RUN_ID.memory_eval.{json,md}`，包含 raw 和 simplified 两组指标。
+
+## 运行记录
+
+每次运行自动在 `<output_dir>/logs/<run_id>.config.json` 中记录以下信息（见各脚本中的 `_write_resolved_config()`、`_run_invocation()`、`_git_info()`）：
+
+- **实验配置**：完整的 experiment YAML 内容
+- **Git 信息**：当前 branch、HEAD commit、worktree 是否 dirty、`git status --short`
+- **Resolved config**：逐层 resolve 后的最终配置（method / dataset / llm / embedder / reranker）
+- **Invocation**：完整的 Python 可执行路径、所有 argv、cwd
+- **运行参数**：seed、torch_seed_info、include_categories 等
+
+此外 `run_memory_benchmark()` 自动写出：
+- `<run_id>.predictions.json`：每个 QA 的输入/回答
+- `<run_id>.traces.json`（当 `save_traces=True`）：每步检索结果、prompt、token 用量、延迟
+- `<run_id>.memory_eval.{json,md}`：评估报告
+
 ## 分支处理
 
-当前不合并 main worktree。第一阶段只按路径迁移必要文件：
+当前不合并 main worktree。第一阶段只按路径迁移必要文件。
+
+已迁移：
 
 - `src/ragbench/retrievers/dense.py`
+- `src/ragbench/retrievers/reranker.py`
 - `src/ragbench/methods/classic/naive_rag.py`
+- `src/ragbench/methods/process/rerank_rag.py`
 
 暂不迁移：
 
-- `rerank_rag`
 - `subquery_rag`
 - `adaptive_rag`
 - main worktree 中面向 HotpotQA/NQ/TriviaQA 的运行脚本
 
 后续扩展其它 RAG 方法时，再按方法逐个迁移并保持上述 memory benchmark 约定。
+
+### 文件迁移方式
+
+首选 `git cherry-pick`，保留原始 commit 信息和作者归属，且当 commit 内容干净时可以一行完成迁移。当 cherry-pick 不合适时（如目标文件的引入 commit 包含大量无关修改），退而使用手动搬运。
+
+手动搬运流程：
+
+1. 记录 main worktree 中源文件的路径和当前 HEAD commit（见下面 provenance 记录）。
+2. 对纯工具文件（如 `dense.py`、`reranker.py`）：从 main worktree 直接复制到当前 branch，不作修改。
+3. 对需要适配的方法文件（如 `naive_rag.py`、`rerank_rag.py`）：照搬结构后手动修改 prompt、参数默认值等。
+4. 运行脚本、YAML 配置文件不来自 main worktree，直接在当前 branch 新建。
+
+当前迁移文件的 main 侧 provenance（基于 main worktree commit `975e27dd`）：
+
+| 目标文件 | 源路径 (main worktree) | 改动说明 |
+|----------|----------------------|---------|
+| `src/ragbench/retrievers/dense.py` | 同路径 | 无 |
+| `src/ragbench/retrievers/reranker.py` | 同路径 | 无 |
+| `src/ragbench/methods/classic/naive_rag.py` | 同路径 | prompt 替换为 memory-aware 版本；`method_name` 改为 `naive_rag`；`DEFAULT_PROMPT_TEMPLATE` 中 `Context:` → `Conversation history context:` |
+| `src/ragbench/methods/process/rerank_rag.py` | 同路径 | 同上 prompt 替换；`retrieve_top_k` 默认 20，`rerank_top_k` 默认 10；`method_name` 改为 `rerank_rag` |
+
+## Rerank RAG 参数约定
+
+Rerank RAG 采用两阶段检索：
+
+1. 第一阶段 dense retrieval：从 `sample.context_docs` 中检索 `retrieve_top_k=20` 个候选。
+2. 第二阶段 cross-encoder reranker（BGE-reranker-v2-m3）：对 20 个候选重排序，保留 `rerank_top_k=10` 个用于最终 prompt。
+
+`rerank_top_k=10` 与 memory 类方法的 `top_k=10` 对齐；`retrieve_top_k=20` 保证 reranker 有足够候选池。
+
+Reranker 模型路径：`/raid5/zhiyangli/model/bge-reranker-v2-m3`，使用 `sentence-transformers.CrossEncoder` 加载。
