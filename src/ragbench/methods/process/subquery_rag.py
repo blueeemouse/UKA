@@ -66,7 +66,7 @@ def _parse_subqueries(text: str, original: str) -> list[str]:
 @dataclass
 class SubQueryRAGConfig:
     method_name: str = "subquery_rag"
-    top_k: int = 5
+    top_k: int = 10
     rerank_top_k: int | None = None
     chunk_mode: str = "paragraph"
     max_tokens: int = 128

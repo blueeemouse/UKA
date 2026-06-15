@@ -3,7 +3,7 @@ description: SubQuery Decomposition RAG baseline for memory benchmarks. Decompos
 class: ragbench.methods.process.subquery_rag:SubQueryRAG
 config:
   method_name: subquery_rag
-  top_k: 5
+  top_k: 10
   rerank_top_k: 10
   chunk_mode: paragraph
   max_tokens: 128

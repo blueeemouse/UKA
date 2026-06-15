@@ -41,6 +41,21 @@ RAG methods index sample.context_docs.
 
 迁移到 memory benchmark 的 RAG 方法应共享同一套 answer prompt，除非某个方法明确是在研究 prompting。
 
+### 迁移背景：main 上三种 RAG 的 prompt 一致性
+
+在 main 分支（commit `975e27dd`），`naive_rag.py`、`rerank_rag.py`、`subquery_rag.py` 的 answer prompt **完全相同**（变量名略有差异，子类为 `ANSWER_SYSTEM` / `ANSWER_TEMPLATE`，但内容一致）：
+
+```
+System: "You are a precise question-answering assistant. Use ONLY the provided
+context to answer..."
+
+Template: "Context:\n{context}\n\nQuestion: {question}\nAnswer:"
+```
+
+因此迁移到 memory benchmark 时，三者统一替换为同一套 memory-aware 版本（见下）。
+
+### 迁移后：answer prompt
+
 默认 system prompt 固定为：
 
 ```python
@@ -64,6 +79,14 @@ Answer:"""
 ```
 
 后续如果迁移 `rerank_rag`、`subquery_rag`、`adaptive_rag`，最终回答阶段也应遵守这个 prompt 口径。
+
+### SubQuery RAG 的分解 prompt
+
+SubQuery RAG 在回答前有一个额外的**问题分解阶段**，使用 `DECOMPOSE_SYSTEM` 和 `DECOMPOSE_TEMPLATE`（`subquery_rag.py:23-31`）。这两个 prompt 从 main 分支**原封不动照搬过来，未做任何改动**，因为它们的职责是纯逻辑分解（"Break a complex question into 2-4 simple sub-questions"），不涉及 context/conversation 语义，不需要适配。
+
+### Rerank RAG 的 prompt
+
+Rerank RAG 的 answer prompt 与 Naive RAG 完全一致（无额外 prompt），仅在检索阶段多了一个 cross-encoder reranker。
 
 ## 参数口径
 
@@ -250,7 +273,7 @@ bash scripts/eval_memory_predictions.sh \
 | `src/ragbench/retrievers/reranker.py` | 同路径 | 无 |
 | `src/ragbench/methods/classic/naive_rag.py` | 同路径 | prompt 替换为 memory-aware 版本；`method_name` 改为 `naive_rag`；`DEFAULT_PROMPT_TEMPLATE` 中 `Context:` → `Conversation history context:` |
 | `src/ragbench/methods/process/rerank_rag.py` | 同路径 | 同上 prompt 替换；`retrieve_top_k` 默认 20，`rerank_top_k` 默认 10；`method_name` 改为 `rerank_rag` |
-| `src/ragbench/methods/process/subquery_rag.py` | 同路径 | 同上 prompt 替换；`top_k` 默认 5（per sub-query），`rerank_top_k` 默认 10（merge 后 top-k）；`method_name` 改为 `subquery_rag` |
+| `src/ragbench/methods/process/subquery_rag.py` | 同路径 | 回答 prompt 替换同上；分解 prompt（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`）照搬不做修改；`top_k` 默认 10（per sub-query），`rerank_top_k` 默认 10（merge 后 top-k）；`method_name` 改为 `subquery_rag`；新增 `method_name` 字段到 `SubQueryRAGConfig` |
 
 ## Rerank RAG 参数约定
 
@@ -267,9 +290,15 @@ Reranker 模型路径：`/raid5/zhiyangli/model/bge-reranker-v2-m3`，使用 `se
 
 SubQuery RAG 将原始问题分解为 2-4 个子问题，每个子问题独立检索，最后合并去重后生成回答：
 
-1. 分解阶段：LLM 将原始 question 分解为子问题列表（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`，temperature=0.0）。
-2. 检索阶段：每个子问题用 dense retriever 检索 `top_k=5` 个文档。
-3. 合并阶段：按 doc_id 去重（保留最高 score），排序后取 `rerank_top_k=10` 个作为最终上下文。
+1. 分解阶段：LLM 将原始 question 分解为子问题列表（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`，temperature=0.0）。若分解失败则回退为 `[original_question]`（`subquery_rag.py:68`）。
+2. 检索阶段：每个子问题用 dense retriever 检索 `top_k=10` 个文档。
+3. 合并阶段（`subquery_rag.py:125-133`）：按 `doc_id` 去重（同一文档被多个子查询命中时保留最高 dense score），按 score 降序排序后取 `rerank_top_k=10` 个作为最终上下文。
 4. 回答阶段：使用内存适配版 prompt 生成最终答案。
 
-`rerank_top_k=10` 与 memory 类方法的 `top_k=10` 对齐；`top_k=5` per sub-query 在 3 个子问题的平均情况下产生约 15 个候选文档，经过去重后提供足够的候选池。
+### `rerank_top_k` ≠ 真正的 rerank
+
+注意 SubQuery RAG 的 `rerank_top_k` 并**不是** cross-encoder 重排序。它只是一个参数名借用（来自 main 原始代码），实际做的是：把所有子查询的结果拼在一起 → `doc_id` 去重（保留最高 score）→ 按 dense retrieval score 排序 → 截取 top-k。整个过程没有引入额外的 reranker 模型，因此 YAML 中不需要（也不能有）`reranker` section。
+
+### `top_k=10` per sub-query 的理由
+
+`top_k=10`（而非 main 原始的 `top_k=5`）是为了应对分解失败场景：当 LLM 无法将问题分解为子问题时会回退为单个原始查询 → 单一查询检索 10 篇文档 → 最终上下文仍有 10 篇，与 naive_rag 的 `top_k=10` 对齐。正常分解场景下（3 个子查询），3×10=30 篇候选 → 去重后取 top 10，候选池充足。
