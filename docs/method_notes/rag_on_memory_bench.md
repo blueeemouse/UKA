@@ -302,3 +302,43 @@ SubQuery RAG 将原始问题分解为 2-4 个子问题，每个子问题独立�
 ### `top_k=10` per sub-query 的理由
 
 `top_k=10`（而非 main 原始的 `top_k=5`）是为了应对分解失败场景：当 LLM 无法将问题分解为子问题时会回退为单个原始查询 → 单一查询检索 10 篇文档 → 最终上下文仍有 10 篇，与 naive_rag 的 `top_k=10` 对齐。正常分解场景下（3 个子查询），3×10=30 篇候选 → 去重后取 top 10，候选池充足。
+
+## SubQuery RAG 评估结果
+
+运行日期：2026-06-15；answer LLM：Qwen2.5-7B-Instruct @ localhost:8006；embedding：all-MiniLM-L6-v2。
+
+| Benchmark | F1 | EM | BERT_F1 | 运行时间 |
+|-----------|-----|------|---------|---------|
+| LME sample100 | 0.508 | 0.370 | 0.642 | ~67s |
+| LME full (500) | 0.397 | 0.248 | 0.517 | ~428s |
+| LOCOMO (1986 QA) | TBD | TBD | TBD | ~977s |
+
+对比 Naive RAG baseline：LME sample100 F1 从 0.476 提升至 0.508（+3.2pp），但 LME full F1 从 0.405 降至 0.397（-0.8pp）。说明子问题分解在采样小样本上有利，但全量上分解失败或冗余查询可能略微损害性能。
+
+评估命令：
+
+```bash
+# LME sample100 (run_id: ...20260615-1218)
+bash scripts/eval_memory_predictions.sh \
+  --benchmark longmemeval \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260615-1218.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME full (run_id: ...20260615-1219)
+bash scripts/eval_memory_predictions.sh \
+  --benchmark longmemeval \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260615-1219.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LOCOMO (run_id: ...20260615-1219)
+bash scripts/eval_memory_predictions.sh \
+  --benchmark locomo \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__locomo__qwen2.5-7b-instruct__seed42__top10__20260615-1219.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
