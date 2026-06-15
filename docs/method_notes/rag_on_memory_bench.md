@@ -161,6 +161,27 @@ source .venv/bin/activate && python scripts/run_rerank_rag_longmemeval.py \
   --config configs/experiments/rerank_rag_longmemeval.yaml
 ```
 
+SubQuery RAG - LOCOMO 全量：
+
+```bash
+source .venv/bin/activate && python scripts/run_subquery_rag_locomo.py \
+  --config configs/experiments/subquery_rag_locomo.yaml
+```
+
+SubQuery RAG - LongMemEval 100-sample 采样：
+
+```bash
+source .venv/bin/activate && python scripts/run_subquery_rag_longmemeval.py \
+  --config configs/experiments/subquery_rag_longmemeval_sample100.yaml
+```
+
+SubQuery RAG - LongMemEval 全量：
+
+```bash
+source .venv/bin/activate && python scripts/run_subquery_rag_longmemeval.py \
+  --config configs/experiments/subquery_rag_longmemeval.yaml
+```
+
 ## 评估命令
 
 运行完成后，用 `scripts/eval_memory_predictions.sh` 评估 predictions（自动设置 `NLTK_DATA`、`HF_HOME` 等环境变量，使用 `.venv-eval/bin/python`）。`$RUN_ID` 替换为实际 run_id。
@@ -201,10 +222,10 @@ bash scripts/eval_memory_predictions.sh \
 - `src/ragbench/retrievers/reranker.py`
 - `src/ragbench/methods/classic/naive_rag.py`
 - `src/ragbench/methods/process/rerank_rag.py`
+- `src/ragbench/methods/process/subquery_rag.py`
 
 暂不迁移：
 
-- `subquery_rag`
 - `adaptive_rag`
 - main worktree 中面向 HotpotQA/NQ/TriviaQA 的运行脚本
 
@@ -229,6 +250,7 @@ bash scripts/eval_memory_predictions.sh \
 | `src/ragbench/retrievers/reranker.py` | 同路径 | 无 |
 | `src/ragbench/methods/classic/naive_rag.py` | 同路径 | prompt 替换为 memory-aware 版本；`method_name` 改为 `naive_rag`；`DEFAULT_PROMPT_TEMPLATE` 中 `Context:` → `Conversation history context:` |
 | `src/ragbench/methods/process/rerank_rag.py` | 同路径 | 同上 prompt 替换；`retrieve_top_k` 默认 20，`rerank_top_k` 默认 10；`method_name` 改为 `rerank_rag` |
+| `src/ragbench/methods/process/subquery_rag.py` | 同路径 | 同上 prompt 替换；`top_k` 默认 5（per sub-query），`rerank_top_k` 默认 10（merge 后 top-k）；`method_name` 改为 `subquery_rag` |
 
 ## Rerank RAG 参数约定
 
@@ -240,3 +262,14 @@ Rerank RAG 采用两阶段检索：
 `rerank_top_k=10` 与 memory 类方法的 `top_k=10` 对齐；`retrieve_top_k=20` 保证 reranker 有足够候选池。
 
 Reranker 模型路径：`/raid5/zhiyangli/model/bge-reranker-v2-m3`，使用 `sentence-transformers.CrossEncoder` 加载。
+
+## SubQuery RAG 参数约定
+
+SubQuery RAG 将原始问题分解为 2-4 个子问题，每个子问题独立检索，最后合并去重后生成回答：
+
+1. 分解阶段：LLM 将原始 question 分解为子问题列表（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`，temperature=0.0）。
+2. 检索阶段：每个子问题用 dense retriever 检索 `top_k=5` 个文档。
+3. 合并阶段：按 doc_id 去重（保留最高 score），排序后取 `rerank_top_k=10` 个作为最终上下文。
+4. 回答阶段：使用内存适配版 prompt 生成最终答案。
+
+`rerank_top_k=10` 与 memory 类方法的 `top_k=10` 对齐；`top_k=5` per sub-query 在 3 个子问题的平均情况下产生约 15 个候选文档，经过去重后提供足够的候选池。
