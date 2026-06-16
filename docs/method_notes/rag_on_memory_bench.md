@@ -54,6 +54,12 @@ Template: "Context:\n{context}\n\nQuestion: {question}\nAnswer:"
 
 因此迁移到 memory benchmark 时，三者统一替换为同一套 memory-aware 版本（见下）。
 
+### 同名 Prompt 迁移一致性准则
+
+当多个 RAG 方法在 main 分支上共享相同的 prompt（不仅是相同的变量名，而是语义一致的 prompt），迁移到 memory benchmark 后它们也应保持相同的对应 prompt，适配方式也一致。例如 naive_rag、rerank_rag、subquery_rag、adaptive_rag 在 main 上的 answer prompt 完全相同，因此迁移后全部替换为同一套 memory-aware `DEFAULT_SYSTEM` / `DEFAULT_PROMPT_TEMPLATE`。
+
+这个准则的意图是：**迁移不改方法间原有的可比性**。如果某方法引入了额外 prompt（如 subquery 的 decompose、adaptive 的 classify），这些额外 prompt 按各自职责分析是否需要适配，不受本准则约束。
+
 ### 迁移后：answer prompt
 
 默认 system prompt 固定为：
@@ -246,10 +252,10 @@ bash scripts/eval_memory_predictions.sh \
 - `src/ragbench/methods/classic/naive_rag.py`
 - `src/ragbench/methods/process/rerank_rag.py`
 - `src/ragbench/methods/process/subquery_rag.py`
+- `src/ragbench/methods/process/adaptive_rag.py`
 
 暂不迁移：
 
-- `adaptive_rag`
 - main worktree 中面向 HotpotQA/NQ/TriviaQA 的运行脚本
 
 后续扩展其它 RAG 方法时，再按方法逐个迁移并保持上述 memory benchmark 约定。
@@ -274,6 +280,7 @@ bash scripts/eval_memory_predictions.sh \
 | `src/ragbench/methods/classic/naive_rag.py` | 同路径 | prompt 替换为 memory-aware 版本；`method_name` 改为 `naive_rag`；`DEFAULT_PROMPT_TEMPLATE` 中 `Context:` → `Conversation history context:` |
 | `src/ragbench/methods/process/rerank_rag.py` | 同路径 | 同上 prompt 替换；`retrieve_top_k` 默认 20，`rerank_top_k` 默认 10；`method_name` 改为 `rerank_rag` |
 | `src/ragbench/methods/process/subquery_rag.py` | 同路径 | 回答 prompt 替换同上；分解 prompt（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`）照搬不做修改；`top_k` 默认 10（per sub-query），`rerank_top_k` 默认 10（merge 后 top-k）；`method_name` 改为 `subquery_rag`；新增 `method_name` 字段到 `SubQueryRAGConfig` |
+| `src/ragbench/methods/process/adaptive_rag.py` | 同路径 | 回答 prompt（`ANSWER_SYSTEM`/`ANSWER_TEMPLATE`）替换为 memory-aware `DEFAULT_SYSTEM`/`DEFAULT_PROMPT_TEMPLATE`；`CLASSIFY_SYSTEM`/`CLASSIFY_TEMPLATE` 从泛用 "external information/documents" 适配为 "conversation history/conversation turns"；其余 prompt（`NO_RETRIEVAL`/`NEXT_QUERY`/`EVIDENCE`）照搬不做修改；`top_k` 默认 10；新增 `_format_context()`；`method_name` 改为 `adaptive_rag` |
 
 ## Rerank RAG 参数约定
 
@@ -342,3 +349,7 @@ bash scripts/eval_memory_predictions.sh \
   --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
   --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+
+## Adaptive RAG
+
+Adaptive RAG 已迁移，详细笔记见 [adaptive_rag.md](adaptive_rag.md#memory-bench-迁移适配)。迁移要点：answer prompt 替换为 memory-aware 版本；classify prompt 做 conversation history 语义适配；其余 prompt 照搬不修改。
