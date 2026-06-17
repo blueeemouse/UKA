@@ -1,0 +1,104 @@
+# SubQuery RAG 方法笔记
+
+## 来源
+
+基于 main 分支 commit `975e27dd` 的实现（`src/ragbench/methods/process/subquery_rag.py`）。
+
+## 核心思路
+
+将问题分解为子问题 → 每个子问题独立检索 → 合并去重 → 生成回答：
+
+1. **分解阶段**：LLM 将原始 question 分解为 2-4 个子问题（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`，temperature=0.0）。若分解失败则回退为 `[original_question]`。
+2. **检索阶段**：每个子问题用 dense retriever 检索 `top_k=10` 个文档。
+3. **合并阶段**：按 `doc_id` 去重（同一文档被多个子查询命中时保留最高 dense score），按 score 降序排序后取 `rerank_top_k=10` 个作为最终上下文。
+4. **回答阶段**：使用 memory-aware prompt 生成最终答案。
+
+## 参数
+
+| 参数 | 默认值 | 说明 |
+|------|--------|------|
+| `top_k` | 10 | 每个子问题的检索数 |
+| `rerank_top_k` | 10 | 合并去重后的最终 top-k |
+| `chunk_mode` | `"paragraph"` | 使用 loader 提供的 turn-level `context_docs` |
+| `max_tokens` | 128 | 最终回答最大 token 数 |
+| `temperature` | 0.0 | 最终回答温度 |
+| `decompose_temperature` | 0.0 | 分解 LLM 温度 |
+
+### `rerank_top_k` ≠ 真正的 rerank
+
+SubQuery RAG 的 `rerank_top_k` 并**不是** cross-encoder 重排序。它只是一个参数名借用（来自 main 原始代码），实际做的是：把所有子查询的结果拼在一起 → `doc_id` 去重（保留最高 score）→ 按 dense retrieval score 排序 → 截取 top-k。整个过程没有引入额外的 reranker 模型，因此 YAML 中不需要 `reranker` section。
+
+### `top_k=10` per sub-query 的理由
+
+`top_k=10`（而非 main 原始的 `top_k=5`）是为了应对分解失败场景：当 LLM 无法将问题分解为子问题时会回退为单个原始查询 → 单一查询检索 10 篇文档 → 最终上下文仍有 10 篇，与 naive_rag 的 `top_k=10` 对齐。正常分解场景下（3 个子查询），3×10=30 篇候选 → 去重后取 top 10，候选池充足。
+
+## Memory Bench 迁移适配
+
+- 回答 prompt 替换为 memory-aware 版本（与 naive_rag / rerank_rag / adaptive_rag 统一使用 `Conversation history context:`）
+- 分解 prompt（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`）照搬不做修改（纯逻辑分解，不涉及 context 语义）
+
+## 运行命令
+
+```bash
+source .venv/bin/activate
+
+# LOCOMO
+python scripts/run_subquery_rag_locomo.py \
+  --config configs/experiments/subquery_rag_locomo.yaml
+
+# LongMemEval sample100
+python scripts/run_subquery_rag_longmemeval.py \
+  --config configs/experiments/subquery_rag_longmemeval_sample100.yaml
+
+# LongMemEval 全量
+python scripts/run_subquery_rag_longmemeval.py \
+  --config configs/experiments/subquery_rag_longmemeval.yaml
+```
+
+## 评估命令
+
+```bash
+# LME sample100 (run_id: ...20260615-1218)
+bash scripts/eval_memory_predictions.sh \
+  --benchmark longmemeval \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260615-1218.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME full (run_id: ...20260615-1219)
+bash scripts/eval_memory_predictions.sh \
+  --benchmark longmemeval \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260615-1219.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LOCOMO (run_id: ...20260615-1219)
+bash scripts/eval_memory_predictions.sh \
+  --benchmark locomo \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__locomo__qwen2.5-7b-instruct__seed42__top10__20260615-1219.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+## 评估结果
+
+运行日期：2026-06-15；answer LLM：Qwen2.5-7B-Instruct @ localhost:8006。
+
+| Benchmark | F1 (simplified) | EM | BERT_F1 |
+|-----------|----|------|---------|
+| LME sample100 | 0.501 | 0.380 | 0.647 |
+| LME full (500) | 0.384 | 0.248 | 0.514 |
+| LOCOMO (1540 QA) | 0.218 | 0.107 | 0.307 |
+
+与 Naive RAG 对比：
+
+| Benchmark | SubQuery RAG | Naive RAG | Δ |
+|-----------|-------------|----------|-----|
+| LME sample100 | 0.501 | 0.476 | +2.5pp |
+| LME full (500) | 0.384 | 0.405 | -2.1pp |
+| LOCOMO (1540 QA) | 0.218 | 0.263 | -4.5pp |
+
+子问题分解在采样小样本上有正向效果，但全量上分解失败或引入冗余噪声损害性能，尤其在 LOCOMO 多轮对话场景（分解出的子问题可能脱离对话上下文，并行检索不如 iterative refinement 精准）。

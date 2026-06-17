@@ -148,18 +148,20 @@ RAG 基础环境至少需要：
 
 ## 运行命令
 
+各方法的运行命令和评估命令见各自方法笔记：
+
+- [Rerank RAG](rerank_rag.md)
+- [SubQuery RAG](subquery_rag.md)
+- [Adaptive RAG](adaptive_rag.md)
+- Naive RAG：见下方 LOCOMO 和 LongMemEval 示例
+
+### Naive RAG
+
 LOCOMO 全量：
 
 ```bash
 source .venv/bin/activate && python scripts/run_naive_rag_locomo.py \
   --config configs/experiments/naive_rag_locomo.yaml
-```
-
-LongMemEval 100-sample 采样：
-
-```bash
-source .venv/bin/activate && python scripts/run_naive_rag_longmemeval.py \
-  --config configs/experiments/naive_rag_longmemeval_sample100.yaml
 ```
 
 LongMemEval 全量：
@@ -169,46 +171,11 @@ source .venv/bin/activate && python scripts/run_naive_rag_longmemeval.py \
   --config configs/experiments/naive_rag_longmemeval.yaml
 ```
 
-Rerank RAG - LOCOMO 全量：
+sample100：
 
 ```bash
-source .venv/bin/activate && python scripts/run_rerank_rag_locomo.py \
-  --config configs/experiments/rerank_rag_locomo.yaml
-```
-
-Rerank RAG - LongMemEval 100-sample 采样：
-
-```bash
-source .venv/bin/activate && python scripts/run_rerank_rag_longmemeval.py \
-  --config configs/experiments/rerank_rag_longmemeval_sample100.yaml
-```
-
-Rerank RAG - LongMemEval 全量：
-
-```bash
-source .venv/bin/activate && python scripts/run_rerank_rag_longmemeval.py \
-  --config configs/experiments/rerank_rag_longmemeval.yaml
-```
-
-SubQuery RAG - LOCOMO 全量：
-
-```bash
-source .venv/bin/activate && python scripts/run_subquery_rag_locomo.py \
-  --config configs/experiments/subquery_rag_locomo.yaml
-```
-
-SubQuery RAG - LongMemEval 100-sample 采样：
-
-```bash
-source .venv/bin/activate && python scripts/run_subquery_rag_longmemeval.py \
-  --config configs/experiments/subquery_rag_longmemeval_sample100.yaml
-```
-
-SubQuery RAG - LongMemEval 全量：
-
-```bash
-source .venv/bin/activate && python scripts/run_subquery_rag_longmemeval.py \
-  --config configs/experiments/subquery_rag_longmemeval.yaml
+source .venv/bin/activate && python scripts/run_naive_rag_longmemeval.py \
+  --config configs/experiments/naive_rag_longmemeval_sample100.yaml
 ```
 
 ## 评估命令
@@ -218,13 +185,15 @@ source .venv/bin/activate && python scripts/run_subquery_rag_longmemeval.py \
 ```bash
 bash scripts/eval_memory_predictions.sh \
   --benchmark <locomo|longmemeval> \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RUN_ID.predictions.jsonl \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RUN_ID.jsonl \
   --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
   --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
   --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
 
 评估报告输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/$RUN_ID.memory_eval.{json,md}`，包含 raw 和 simplified 两组指标。
+
+各方法具体的 run_id 见 [MEMORY_SUMMARY.md](../../../raid5/zhiyangli/LLM-KnowledgeArena-Results/MEMORY_SUMMARY.md) 和各方法笔记。
 
 ## 运行记录
 
@@ -281,75 +250,3 @@ bash scripts/eval_memory_predictions.sh \
 | `src/ragbench/methods/process/rerank_rag.py` | 同路径 | 同上 prompt 替换；`retrieve_top_k` 默认 20，`rerank_top_k` 默认 10；`method_name` 改为 `rerank_rag` |
 | `src/ragbench/methods/process/subquery_rag.py` | 同路径 | 回答 prompt 替换同上；分解 prompt（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`）照搬不做修改；`top_k` 默认 10（per sub-query），`rerank_top_k` 默认 10（merge 后 top-k）；`method_name` 改为 `subquery_rag`；新增 `method_name` 字段到 `SubQueryRAGConfig` |
 | `src/ragbench/methods/process/adaptive_rag.py` | 同路径 | 回答 prompt（`ANSWER_SYSTEM`/`ANSWER_TEMPLATE`）替换为 memory-aware `DEFAULT_SYSTEM`/`DEFAULT_PROMPT_TEMPLATE`；`CLASSIFY_SYSTEM`/`CLASSIFY_TEMPLATE` 从泛用 "external information/documents" 适配为 "conversation history/conversation turns"；其余 prompt（`NO_RETRIEVAL`/`NEXT_QUERY`/`EVIDENCE`）照搬不做修改；`top_k` 默认 10；新增 `_format_context()`；`method_name` 改为 `adaptive_rag` |
-
-## Rerank RAG 参数约定
-
-Rerank RAG 采用两阶段检索：
-
-1. 第一阶段 dense retrieval：从 `sample.context_docs` 中检索 `retrieve_top_k=20` 个候选。
-2. 第二阶段 cross-encoder reranker（BGE-reranker-v2-m3）：对 20 个候选重排序，保留 `rerank_top_k=10` 个用于最终 prompt。
-
-`rerank_top_k=10` 与 memory 类方法的 `top_k=10` 对齐；`retrieve_top_k=20` 保证 reranker 有足够候选池。
-
-Reranker 模型路径：`/raid5/zhiyangli/model/bge-reranker-v2-m3`，使用 `sentence-transformers.CrossEncoder` 加载。
-
-## SubQuery RAG 参数约定
-
-SubQuery RAG 将原始问题分解为 2-4 个子问题，每个子问题独立检索，最后合并去重后生成回答：
-
-1. 分解阶段：LLM 将原始 question 分解为子问题列表（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`，temperature=0.0）。若分解失败则回退为 `[original_question]`（`subquery_rag.py:68`）。
-2. 检索阶段：每个子问题用 dense retriever 检索 `top_k=10` 个文档。
-3. 合并阶段（`subquery_rag.py:125-133`）：按 `doc_id` 去重（同一文档被多个子查询命中时保留最高 dense score），按 score 降序排序后取 `rerank_top_k=10` 个作为最终上下文。
-4. 回答阶段：使用内存适配版 prompt 生成最终答案。
-
-### `rerank_top_k` ≠ 真正的 rerank
-
-注意 SubQuery RAG 的 `rerank_top_k` 并**不是** cross-encoder 重排序。它只是一个参数名借用（来自 main 原始代码），实际做的是：把所有子查询的结果拼在一起 → `doc_id` 去重（保留最高 score）→ 按 dense retrieval score 排序 → 截取 top-k。整个过程没有引入额外的 reranker 模型，因此 YAML 中不需要（也不能有）`reranker` section。
-
-### `top_k=10` per sub-query 的理由
-
-`top_k=10`（而非 main 原始的 `top_k=5`）是为了应对分解失败场景：当 LLM 无法将问题分解为子问题时会回退为单个原始查询 → 单一查询检索 10 篇文档 → 最终上下文仍有 10 篇，与 naive_rag 的 `top_k=10` 对齐。正常分解场景下（3 个子查询），3×10=30 篇候选 → 去重后取 top 10，候选池充足。
-
-## SubQuery RAG 评估结果
-
-运行日期：2026-06-15；answer LLM：Qwen2.5-7B-Instruct @ localhost:8006；embedding：all-MiniLM-L6-v2。
-
-| Benchmark | F1 | EM | BERT_F1 | 运行时间 |
-|-----------|-----|------|---------|---------|
-| LME sample100 | 0.508 | 0.370 | 0.642 | ~67s |
-| LME full (500) | 0.397 | 0.248 | 0.517 | ~428s |
-| LOCOMO (1540 QA) | 0.225 | 0.097 | 0.292 | ~977s |
-
-对比 Naive RAG baseline：LME sample100 F1 从 0.476 提升至 0.508（+3.2pp），但 LME full F1 从 0.405 降至 0.397（-0.8pp），LOCOMO F1 从 0.263 降至 0.225（-3.8pp）。说明子问题分解在采样小样本上有正向效果，但全量上分解失败或引入冗余噪声可能损害整体性能，尤其是在 LOCOMO 的多轮对话场景中（分解出的子问题可能偏离对话上下文）。
-
-评估命令：
-
-```bash
-# LME sample100 (run_id: ...20260615-1218)
-bash scripts/eval_memory_predictions.sh \
-  --benchmark longmemeval \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260615-1218.jsonl \
-  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
-  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-# LME full (run_id: ...20260615-1219)
-bash scripts/eval_memory_predictions.sh \
-  --benchmark longmemeval \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260615-1219.jsonl \
-  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
-  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-# LOCOMO (run_id: ...20260615-1219)
-bash scripts/eval_memory_predictions.sh \
-  --benchmark locomo \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__locomo__qwen2.5-7b-instruct__seed42__top10__20260615-1219.jsonl \
-  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
-  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-```
-
-## Adaptive RAG
-
-Adaptive RAG 已迁移，详细笔记见 [adaptive_rag.md](adaptive_rag.md#memory-bench-迁移适配)。迁移要点：answer prompt 替换为 memory-aware 版本；classify prompt 做 conversation history 语义适配；其余 prompt 照搬不修改。
