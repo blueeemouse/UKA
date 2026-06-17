@@ -471,21 +471,45 @@ batch_size=2
 
 LongMemEval_S 每个 question 自带几十个 sessions，展开后可能有数百个 turns。当前 adapter 会先为每个 question ingest 其完整 haystack，再回答该 question，因此完整 LongMemEval_S 对 Mem0 的 ingestion 成本很高。
 
-已测 smoke：
+### 实测运行时（2026-06-10）
+
+取完整 LongMemEval_S 前 3 个 question 实测（Model: Qwen2.5-7B-Instruct, infer=true, batch_size=2）：
 
 ```text
-完整 LongMemEval_S 首题：infer=true, batch_size=100，约 8.2 分钟
-采样短 history 首题：infer=true, batch_size=2，约 3.2 分钟
+3 samples 总耗时：~4648 秒（~77 分钟）
+单 sample 平均：~1549 秒（~26 分钟）
 ```
 
-参考首题耗时粗略估算：
+全量 500 个估算：
 
 ```text
-完整 LongMemEval_S 500 题：至少约 68 小时（8.2 分钟 * 500），且正式 batch_size=2 可能更慢
-采样 100 题：约 5-6 小时（3.2 分钟 * 100）
+完整 LongMemEval_S 500 题：~215 小时（~9 天）
 ```
 
-因此第一阶段先在派生采样集上跑 Mem0 LongMemEval。采样策略参考 LongMemEval 原论文 pilot 中的低成本评估思路：随机采样 100 题，并裁剪每题的 distractor history；同时跳过不适合该阶段人工/系统评估设置的题型。具体采样规则记录在 `docs/benchmark_notes/longmemeval.md`，对应脚本是 `scripts/create_longmemeval_sample.py`。
+注意 sample100 数据集同时采样了 sample 数和每 sample 的对话长度，不能用它的单 sample 耗时来推算全量。
+
+### LongMemEval 全量运行命令
+
+`mem0` 不需要 vLLM tool-call 支持。若 8005 端口运行的是 Qwen2.5-7B-Instruct，可用同一服务承担 memory extraction 和最终回答：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+
+.venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
+  --config configs/experiments/mem0_longmemeval.yaml \
+  --llm-base-url http://localhost:8005/v1 \
+  --memory-llm-base-url http://localhost:8005/v1
+```
+
+不指定 `--run-id` 时脚本会自动生成带时间戳的 run id，格式与其它 LongMemEval 全量结果一致：
+
+```text
+mem0__longmemeval__qwen2.5-7b-instruct__seed42__top10__YYYYMMDD-HHMM
+```
+
+### 采样策略
+
+第一阶段先在派生采样集上跑 Mem0 LongMemEval。采样策略参考 LongMemEval 原论文 pilot 中的低成本评估思路：随机采样 100 题，并裁剪每题的 distractor history；同时跳过不适合该阶段人工/系统评估设置的题型。具体采样规则记录在 `docs/benchmark_notes/longmemeval.md`，对应脚本是 `scripts/create_longmemeval_sample.py`。
 
 ### LongMemEval sample100 评估命令
 
