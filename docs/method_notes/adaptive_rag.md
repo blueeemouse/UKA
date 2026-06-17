@@ -85,10 +85,62 @@ python scripts/run_adaptive_rag_longmemeval.py \
   --config configs/experiments/adaptive_rag_longmemeval.yaml
 ```
 
+## 评估命令
+
+运行完成后，用 `scripts/eval_memory_predictions.sh` 评估（参考 [rag_on_memory_bench.md](rag_on_memory_bench.md#评估命令)）：
+
+```bash
+# LME sample100
+bash scripts/eval_memory_predictions.sh \
+  --benchmark longmemeval \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/adaptive_rag__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260616-1706.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME full
+bash scripts/eval_memory_predictions.sh \
+  --benchmark longmemeval \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/adaptive_rag__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260616-1708.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LOCOMO
+bash scripts/eval_memory_predictions.sh \
+  --benchmark locomo \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/adaptive_rag__locomo__qwen2.5-7b-instruct__seed42__top10__20260616-1706.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
 ## 评估结果
+
+运行日期：2026-06-16；answer LLM：Qwen2.5-7B-Instruct @ localhost:8006；embedding：all-MiniLM-L6-v2。
 
 | Benchmark | F1 | EM | BERT_F1 | 运行时间 |
 |-----------|-----|------|---------|---------|
-| LME sample100 | TBD | TBD | TBD | TBD |
-| LME full (500) | TBD | TBD | TBD | TBD |
-| LOCOMO | TBD | TBD | TBD | TBD |
+| LME sample100 | 0.435 | 0.300 | 0.565 | ~47s |
+| LME full (500) | 0.368 | 0.236 | 0.486 | ~132s |
+| LOCOMO (1540 QA) | 0.271 | 0.118 | 0.341 | ~533s |
+
+对比 baseline：
+
+| Benchmark | Adaptive RAG | Naive RAG | SubQuery RAG |
+|-----------|-------------|-----------|--------------|
+| LME sample100 | 0.435 | 0.476 | **0.508** |
+| LME full (500) | 0.368 | **0.405** | 0.397 |
+| LOCOMO (1540 QA) | **0.271** | 0.263 | 0.225 |
+
+Adaptive RAG 在 LME 上表现不如 naive_rag，额外的分类开销和可能的多步迭代未带来增益（大部分问题被分为 moderate 走 single-step 路径，但加了分类器的一轮 LLM 调用提高了延迟）。在 LOCOMO 上略好于 naive_rag（+0.8pp），可能得益于 multi-step 迭代在长对话中捕获了更多上下文。但整体来看，分类器路由策略在 memory benchmark 上的相对于 naive_rag 的提升有限。
+
+### 分类分布
+
+| Benchmark | simple | moderate | complex |
+|-----------|--------|----------|---------|
+| LME sample100 | 16 (16%) | 79 (79%) | 5 (5%) |
+| LME full (500) | 70 (14%) | 402 (80%) | 28 (6%) |
+| LOCOMO (1540 QA) | 2 (0.1%) | 1943 (98%) | 41 (2%) |
+
+关键发现：LME 上 14-16% 的问题被误判为 `simple`（完全不检索），直接损害了性能——这说明 classifier prompt 虽然已做 conversation history 适配，但仍有相当比例的问题被误判为不需要上下文。LOCOMO 上几乎全部判 moderate，multi-step 迭代极少触发。
