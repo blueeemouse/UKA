@@ -231,6 +231,24 @@ history_db_path = <memory_dir>/history.db
 
 不要手动写入 experiment YAML，也不要放入仓库。
 
+### Memory Runtime 生命周期（per-sample 隔离）
+
+对齐 Memory-in-the-LLM-Era 的做法，每个 sample 使用独立的 `Memory` 运行时，用完即弃：
+
+```text
+__init__:       self.memory = None
+prepare_sample: _close_memory_runtime()   # 释放上一个 sample 的 FAISS 索引
+                self.memory = _create_memory_runtime(config)  # 新建空 FAISS
+                ingest...
+answer:         self.memory.search(...)   # 在当前 sample 的索引中检索
+```
+
+**为什么不能共享一个 `Memory` runtime：**
+
+FAISS 的 `search()` 是先在整个索引上做 ANN 搜索取 `fetch_k=top_k*2` 个结果，再用 `user_id` 做**后过滤**。如果索引跨 sample 累积，第 N 个 sample 的相关向量会被前 N-1 个 sample 的海量向量淹没在 ANN 搜索阶段，导致 recall 下降。
+
+> memory-in 参考：`create_memory_runtime()` 在每 sample 循环内调用，`finally` 中 `close_memory_runtime()` 释放。
+
 ### Embedding provider
 
 Mem0 submodule 已经支持本地 embedding，不需要为了本地模型大改源码。`mem0.embeddings.huggingface.HuggingFaceEmbedding` 在未设置 `huggingface_base_url` 时会直接调用：

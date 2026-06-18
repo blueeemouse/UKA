@@ -64,7 +64,7 @@ class Mem0MemoryMethod(RAGMethod):
 
     def __init__(self, config: Mem0Config, answer_llm: LLMClient):
         self.config = config
-        self.memory = self._create_memory_runtime(config)
+        self.memory = None
         self.answer_llm = answer_llm
         self._current_sample_id: str | None = None
         self._current_speaker_a: str | None = None
@@ -102,6 +102,14 @@ class Mem0MemoryMethod(RAGMethod):
         if config.reset_on_init and hasattr(memory, "reset"):
             memory.reset()
         return memory
+
+    def _close_memory_runtime(self) -> None:
+        if self.memory is not None:
+            if hasattr(self.memory, "reset"):
+                self.memory.reset()
+            if hasattr(self.memory, "close"):
+                self.memory.close()
+        self.memory = None
 
     def _llm_config(self, config: Mem0Config) -> dict[str, Any]:
         llm_config: dict[str, Any] = {
@@ -179,6 +187,9 @@ class Mem0MemoryMethod(RAGMethod):
         return batches
 
     def prepare_sample(self, sample: Sample) -> None:
+        self._close_memory_runtime()
+        self.memory = self._create_memory_runtime(self.config)
+
         sample_id = sample.sample_id or sample.qid
         speaker_a = str(sample.metadata.get("speaker_a") or "speaker_a")
         speaker_b = str(sample.metadata.get("speaker_b") or "speaker_b")
