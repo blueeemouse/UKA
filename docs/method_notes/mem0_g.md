@@ -86,23 +86,32 @@ third_party/mem0-g/                        # 独立 submodule，含 graph 功能
 
 其余字段（`n_speaker_a_memories`、`llm_latency_ms` 等）与 mem0 一致。
 
+## Memory Runtime 生命周期（per-sample 隔离）
+
+与 mem0 一致，每个 sample 使用独立的 `Memory` 运行时，包含 FAISS 索引和 Kuzu 图。`prepare_sample` 开始时关闭上一个 runtime（reset FAISS + 清 Kuzu），创建新的空 runtime。避免跨 sample 的向量/图累积导致 ANN 召回下降和 OpenBLAS 内存溢出。
+
 ## Prompt 策略
 
-在 mem0 的 answer prompt 基础上增加了 "Knowledge Graph Relations" 节：
+对齐 memory-in 论文结构，per-speaker 分节展示图和记忆：
 
 ```text
 Memories for user {speaker_a}:
 {speaker_a_memories}
 
+Relations for user {speaker_a}:
+{speaker_a_relations}
+
 Memories for user {speaker_b}:
 {speaker_b_memories}
 
-Knowledge Graph Relations:
-{graph_relations}
+Relations for user {speaker_b}:
+{speaker_b_relations}
 
 Question: {question}
 Answer:
 ```
+
+指令集：8 条（含 "Use graph relations only as supporting context for entity relationships."），与 memory-in 论文的图版完全一致。
 
 图关系格式为 `Alice --[purchased]--> MacBook` 三元组。通过 `_format_graph_relations()` 去重并格式化。
 
@@ -180,6 +189,51 @@ python -m vllm.entrypoints.openai.api_server \
 .venv-mem0_g/bin/python scripts/run_mem0_g_longmemeval.py \
     --config configs/experiments/mem0_g_longmemeval.yaml
 ```
+
+### 评测
+
+评测需在 `.venv-eval` 环境中运行（`eval_memory_predictions.sh` 会自动使用 `.venv-eval/bin/python`）。
+
+```bash
+# LOCOMO（answer_llm 在 8005）
+CUDA_VISIBLE_DEVICES=0 \
+bash scripts/eval_memory_predictions.sh \
+    --benchmark locomo \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0_g__locomo__qwen2.5-7b-instruct__seed42__top10__20260611-0456.jsonl \
+    --simplify \
+    --simplify-base-url http://localhost:8005/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LongMemEval（answer_llm 在 8004）
+CUDA_VISIBLE_DEVICES=0 \
+bash scripts/eval_memory_predictions.sh \
+    --benchmark longmemeval \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0_g__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260611-0510.jsonl \
+    --simplify \
+    --simplify-base-url http://localhost:8004/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+`eval_memory_predictions.sh` 自动处理 `NLTK_DATA`、`HF_HOME` 等环境变量。`--simplify` 用 answer LLM 简化预测文本后再算指标。`--simplify-base-url` 和 `--simplify-model` 需对应当前运行用的 answer LLM。
+
+## 运行耗时估算
+
+瓶颈在 prepare 阶段（ingest 对话到 mem0 + 图抽取），answer 阶段可忽略。
+
+实测（Qwen2.5-7B-Instruct, batch_size=2, 单卡）：
+
+| 配置 | 端口 | 每 batch | 说明 |
+|------|------|---------|------|
+| 纯 memory extraction（无图） | 8007（无 tool_call） | **2.5s** | 图抽取报错跳过 |
+| memory + 图抽取 | 8006（空闲） | **6.9s** | 干净环境 |
+| memory + 图抽取 | 8004（有竞争） | **7.9s** | 与其它实验共享 GPU |
+
+**全量 LongMemEval（500 样本, 246,750 turns）时间估算：**
+
+- 8006（空闲）：246,750 × 6.9s ≈ **~20 天**
+- 8004（有竞争）：246,750 × 7.9s ≈ **~22.5 天**
+
+瓶颈：每 batch 两次 7B LLM tool-call（memory infer + graph entity extraction），单卡无法加速。
 
 ## 已知问题与限制
 

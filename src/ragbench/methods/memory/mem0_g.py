@@ -22,20 +22,25 @@ You have access to memories from two speakers in a conversation. These memories 
 3. If the question asks about a specific event or fact, look for direct evidence in the memories.
 4. If memories contain contradictory information, prioritize the most recent memory.
 5. If the answer involves a relative time reference, convert it to a concrete date or year.
-6. Focus only on the content of the memories from both speakers.
-7. The answer should be less than 5-6 words. Do not include reasoning.
+6. Use graph relations only as supporting context for entity relationships.
+7. Focus only on the content of the memories from both speakers.
+8. The answer should be less than 5-6 words. Do not include reasoning.
 
 Memories for user {speaker_a}:
 
 {speaker_a_memories}
 
+Relations for user {speaker_a}:
+
+{speaker_a_relations}
+
 Memories for user {speaker_b}:
 
 {speaker_b_memories}
 
-Knowledge Graph Relations:
+Relations for user {speaker_b}:
 
-{graph_relations}
+{speaker_b_relations}
 
 Question: {question}
 
@@ -69,7 +74,7 @@ class Mem0GMemoryMethod(RAGMethod):
 
     def __init__(self, config: Mem0GConfig, answer_llm: LLMClient):
         self.config = config
-        self.memory = self._create_memory_runtime(config)
+        self.memory = None
         self.answer_llm = answer_llm
         self._current_sample_id: str | None = None
         self._current_speaker_a: str | None = None
@@ -111,6 +116,14 @@ class Mem0GMemoryMethod(RAGMethod):
         if config.reset_on_init and hasattr(memory, "reset"):
             memory.reset()
         return memory
+
+    def _close_memory_runtime(self) -> None:
+        if self.memory is not None:
+            if hasattr(self.memory, "reset"):
+                self.memory.reset()
+            if hasattr(self.memory, "close"):
+                self.memory.close()
+        self.memory = None
 
     def _llm_config(self, config: Mem0GConfig) -> dict[str, Any]:
         llm_config: dict[str, Any] = {
@@ -197,6 +210,9 @@ class Mem0GMemoryMethod(RAGMethod):
         return 0
 
     def prepare_sample(self, sample: Sample) -> None:
+        self._close_memory_runtime()
+        self.memory = self._create_memory_runtime(self.config)
+
         sample_id = sample.sample_id or sample.qid
         speaker_a = str(sample.metadata.get("speaker_a") or "speaker_a")
         speaker_b = str(sample.metadata.get("speaker_b") or "speaker_b")
@@ -359,15 +375,13 @@ class Mem0GMemoryMethod(RAGMethod):
             for index, item in enumerate(speaker_b_results)
         ]
 
-        all_graph_relations = speaker_a_relations + speaker_b_relations
-        graph_text = self._format_graph_relations(all_graph_relations) or "(none)"
-
         prompt = self.config.prompt_template.format(
             speaker_a=speaker_a,
             speaker_b=speaker_b,
             speaker_a_memories=self._format_memories(speaker_a_results),
             speaker_b_memories=self._format_memories(speaker_b_results),
-            graph_relations=graph_text,
+            speaker_a_relations=self._format_graph_relations(speaker_a_relations) or "(none)",
+            speaker_b_relations=self._format_graph_relations(speaker_b_relations) or "(none)",
             question=query.question,
         )
 
@@ -396,7 +410,7 @@ class Mem0GMemoryMethod(RAGMethod):
                 "speaker_b_search_latency_ms": speaker_b_search_ms,
                 "n_speaker_a_memories": len(speaker_a_results),
                 "n_speaker_b_memories": len(speaker_b_results),
-                "n_graph_relations": len(all_graph_relations),
+                "n_graph_relations": len(speaker_a_relations) + len(speaker_b_relations),
                 "speaker_a_graph_relations": len(speaker_a_relations),
                 "speaker_b_graph_relations": len(speaker_b_relations),
                 "speaker_a_user_id": speaker_a_user_id,
