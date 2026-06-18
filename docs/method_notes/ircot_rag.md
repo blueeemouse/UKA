@@ -1,0 +1,60 @@
+# IRCoT RAG
+
+IRCoT (Interleaving Retrieval with Chain-of-Thought) 来自 Trivedi et al.。核心思路：检索不是一次性的，而是与推理交替进行——每步检索后用检索到的上下文生成一句推理，然后用这句推理作为下一次检索的 query，如此循环直到得出答案。
+
+## Memory Benchmark 迁移适配
+
+迁移自 main 分支 `src/ragbench/methods/process/ircot.py`（commit `975e27dd`）。
+
+### Prompt 适配
+
+- **CoT 推理 prompt**（`COT_SYSTEM` / `COT_TEMPLATE`）：`"provided context"` → `"provided conversation history context"`；`"Context:"` → `"Conversation history context:"`。职责是生成从对话历史中推导出的单句事实推理。
+- **最终回答 prompt**（`ANSWER_SYSTEM` / `ANSWER_TEMPLATE`）：替换为 memory-aware `DEFAULT_SYSTEM` / `DEFAULT_PROMPT_TEMPLATE`，与 naive/rerank/subquery/adaptive 完全一致。
+- **上下文格式化**（`_format_context()`）：移除 `"Wikipedia Title:"` 前缀改为 `"Title:"`（与 naive_rag 保持一致）。
+
+### 参数约定
+
+| 参数 | 值 | 说明 |
+|------|---|------|
+| `top_k` | 10 | 每步检索 10 篇文档（与 naive 对齐） |
+| `max_steps` | 4 | 最多 4 轮检索-推理循环 |
+| `max_context_docs` | 15 | 累积上下文文档上限 |
+| `max_tokens_per_step` | 96 | 每步 CoT 推理最大 tokens |
+| `max_answer_tokens` | 128 | 最终回答最大 tokens |
+| `temperature` | 0.0 | 所有 LLM 调用 |
+
+### 运行命令
+
+```bash
+# LME sample100
+source .venv/bin/activate && python scripts/run_ircot_rag_longmemeval.py \
+  --config configs/experiments/ircot_rag_longmemeval_sample100.yaml
+
+# LME full
+source .venv/bin/activate && python scripts/run_ircot_rag_longmemeval.py \
+  --config configs/experiments/ircot_rag_longmemeval.yaml
+
+# LOCOMO
+source .venv/bin/activate && python scripts/run_ircot_rag_locomo.py \
+  --config configs/experiments/ircot_rag_locomo.yaml
+```
+
+### 评估命令
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+  --benchmark <locomo|longmemeval> \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RUN_ID.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+## 与 Adaptive RAG 的关系
+
+IRCoT 可以看作是 Adaptive RAG 的 multi-step 策略的简化版——不做分类，所有问题都走迭代检索。区别在于：
+
+- **IRCoT**：直接用每步的推理结果作为下一轮的检索 query（`retrieval_query = sentence`），检索-推理交替，不需要额外的 evidence extraction/query planning。
+- **Adaptive multi-step**：先检索 → 提取 evidence → 用 planner 生成下一个 query → 再检索，有两个额外的 LLM 调用（evidence extraction + query planning）。
+
+IRCoT 更精简，LLM 调用更少，但可能不如 Adaptive 的 planning + extraction 精确。

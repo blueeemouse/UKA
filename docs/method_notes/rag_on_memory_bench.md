@@ -150,6 +150,7 @@ RAG 基础环境至少需要：
 
 各方法的运行命令和评估命令见各自方法笔记：
 
+- [IRCoT RAG](ircot_rag.md)
 - [Rerank RAG](rerank_rag.md)
 - [SubQuery RAG](subquery_rag.md)
 - [Adaptive RAG](adaptive_rag.md)
@@ -221,6 +222,7 @@ bash scripts/eval_memory_predictions.sh \
 - `src/ragbench/methods/classic/naive_rag.py`
 - `src/ragbench/methods/process/rerank_rag.py`
 - `src/ragbench/methods/process/subquery_rag.py`
+- `src/ragbench/methods/process/ircot.py`
 - `src/ragbench/methods/process/adaptive_rag.py`
 
 暂不迁移：
@@ -250,3 +252,4 @@ bash scripts/eval_memory_predictions.sh \
 | `src/ragbench/methods/process/rerank_rag.py` | 同路径 | 同上 prompt 替换；`retrieve_top_k` 默认 20，`rerank_top_k` 默认 10；`method_name` 改为 `rerank_rag` |
 | `src/ragbench/methods/process/subquery_rag.py` | 同路径 | 回答 prompt 替换同上；分解 prompt（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`）照搬不做修改；`top_k` 默认 10（per sub-query），`rerank_top_k` 默认 10（merge 后 top-k）；`method_name` 改为 `subquery_rag`；新增 `method_name` 字段到 `SubQueryRAGConfig` |
 | `src/ragbench/methods/process/adaptive_rag.py` | 同路径 | 回答 prompt（`ANSWER_SYSTEM`/`ANSWER_TEMPLATE`）替换为 memory-aware `DEFAULT_SYSTEM`/`DEFAULT_PROMPT_TEMPLATE`；`CLASSIFY_SYSTEM`/`CLASSIFY_TEMPLATE` 从泛用 "external information/documents" 适配为 "conversation history/conversation turns"；其余 prompt（`NO_RETRIEVAL`/`NEXT_QUERY`/`EVIDENCE`）照搬不做修改；`top_k` 默认 10；新增 `_format_context()`；`method_name` 改为 `adaptive_rag` |
+| `src/ragbench/methods/process/ircot.py` | 同路径 | CoT prompt（`COT_SYSTEM`/`COT_TEMPLATE`）中 `"provided context"` → `"provided conversation history context"`，`"Context:"` → `"Conversation history context:"`；回答 prompt（`ANSWER_SYSTEM`/`ANSWER_TEMPLATE`）替换为 memory-aware 版本；`_format_context()` 移除 `"Wikipedia Title:"` 前缀改为 `"Title:"`；`top_k` 默认 6 → 10；新增 `method_name` 字段 `ircot_rag`；`class.name` 改为 `ircot_rag` |
