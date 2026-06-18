@@ -61,7 +61,7 @@ python scripts/run_subquery_rag_longmemeval.py \
 # LME sample100 (run_id: ...20260615-1218)
 bash scripts/eval_memory_predictions.sh \
   --benchmark longmemeval \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260615-1218.jsonl \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260618-1118.jsonl \
   --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
   --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
   --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
@@ -69,7 +69,7 @@ bash scripts/eval_memory_predictions.sh \
 # LME full (run_id: ...20260615-1219)
 bash scripts/eval_memory_predictions.sh \
   --benchmark longmemeval \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260615-1219.jsonl \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260618-1119.jsonl \
   --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
   --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
   --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
@@ -77,7 +77,7 @@ bash scripts/eval_memory_predictions.sh \
 # LOCOMO (run_id: ...20260615-1219)
 bash scripts/eval_memory_predictions.sh \
   --benchmark locomo \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__locomo__qwen2.5-7b-instruct__seed42__top10__20260615-1219.jsonl \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__locomo__qwen2.5-7b-instruct__seed42__top10__20260618-1127.jsonl \
   --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
   --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
   --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
@@ -90,15 +90,15 @@ bash scripts/eval_memory_predictions.sh \
 | Benchmark | F1 (simplified) | EM | BERT_F1 |
 |-----------|----|------|---------|
 | LME sample100 | 0.501 | 0.380 | 0.647 |
-| LME full (500) | 0.384 | 0.248 | 0.514 |
-| LOCOMO (1540 QA) | 0.218 | 0.107 | 0.307 |
+| LME full (500) | 0.390 | 0.248 | 0.514 |
+| LOCOMO (1540 QA) | 0.217 | 0.107 | 0.307 |
 
 与 Naive RAG 对比：
 
 | Benchmark | SubQuery RAG | Naive RAG | Δ |
 |-----------|-------------|----------|-----|
 | LME sample100 | 0.501 | 0.476 | +2.5pp |
-| LME full (500) | 0.384 | 0.405 | -2.1pp |
-| LOCOMO (1540 QA) | 0.218 | 0.263 | -4.5pp |
+| LME full (500) | 0.390 | 0.405 | -2.1pp |
+| LOCOMO (1540 QA) | 0.217 | 0.263 | -4.5pp |
 
 子问题分解在采样小样本上有正向效果，但全量上分解失败或引入冗余噪声损害性能，尤其在 LOCOMO 多轮对话场景（分解出的子问题可能脱离对话上下文，并行检索不如 iterative refinement 精准）。

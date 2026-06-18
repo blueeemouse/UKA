@@ -42,13 +42,40 @@ source .venv/bin/activate && python scripts/run_ircot_rag_locomo.py \
 ### 评估命令
 
 ```bash
+# LME sample100
 bash scripts/eval_memory_predictions.sh \
-  --benchmark <locomo|longmemeval> \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RUN_ID.jsonl \
+  --benchmark longmemeval \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260618-0435.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME full
+bash scripts/eval_memory_predictions.sh \
+  --benchmark longmemeval \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260618-0436.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LOCOMO
+bash scripts/eval_memory_predictions.sh \
+  --benchmark locomo \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__locomo__qwen2.5-7b-instruct__seed42__top10__20260618-0445.jsonl \
   --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
   --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
   --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+
+### 评估结果
+
+运行日期：2026-06-18；answer LLM：Qwen2.5-7B-Instruct @ localhost:8006。
+
+| Benchmark | F1 | EM | BERT_F1 |
+|-----------|-----|------|---------|
+| LME sample100 | 0.457 | 0.330 | 0.607 |
+| LME full (500) | 0.374 | 0.242 | 0.507 |
+| LOCOMO (1540 QA) | 0.255 | 0.133 | 0.354 |
 
 ## 与 Adaptive RAG 的关系
 
