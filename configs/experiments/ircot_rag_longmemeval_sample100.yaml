@@ -1,4 +1,4 @@
-name: ircot_rag__longmemeval-sample100__qwen25-7b-instruct
+name: ircot__longmemeval-sample100__qwen25-7b-instruct
 description: Sampled 100-question LongMemEval run for IRCoT RAG using local Qwen2.5-7B-Instruct vLLM and local embedding.
 dataset_name: longmemeval-sample100
 method:

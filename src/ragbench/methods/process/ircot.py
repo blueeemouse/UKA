@@ -82,10 +82,10 @@ def _extract_answer(text: str) -> str | None:
 
 @dataclass
 class IRCoTConfig:
-    method_name: str = "ircot_rag"
+    method_name: str = "ircot"
     top_k: int = 10
     max_steps: int = 4
-    max_context_docs: int = 15
+    max_context_docs: int = 25
     chunk_mode: str = "paragraph"
     max_tokens_per_step: int = 96
     max_answer_tokens: int = 128
@@ -97,7 +97,7 @@ class IRCoTConfig:
 
 
 class IRCoTRAG(RAGMethod):
-    name = "ircot_rag"
+    name = "ircot"
     requires_corpus_index = False
 
     def __init__(

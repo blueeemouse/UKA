@@ -18,7 +18,7 @@ IRCoT (Interleaving Retrieval with Chain-of-Thought) 来自 Trivedi et al.。核
 |------|---|------|
 | `top_k` | 10 | 每步检索 10 篇文档（与 naive 对齐） |
 | `max_steps` | 4 | 最多 4 轮检索-推理循环 |
-| `max_context_docs` | 15 | 累积上下文文档上限 |
+| `max_context_docs` | 25 | 累积上下文文档上限（10 × 2.5，保持 main 上相对 top_k 的比例） |
 | `max_tokens_per_step` | 96 | 每步 CoT 推理最大 tokens |
 | `max_answer_tokens` | 128 | 最终回答最大 tokens |
 | `temperature` | 0.0 | 所有 LLM 调用 |

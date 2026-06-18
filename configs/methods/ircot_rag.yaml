@@ -1,11 +1,11 @@
-name: ircot_rag
+name: ircot
 description: IRCoT iterative retrieval with chain-of-thought for memory benchmarks. Iteratively retrieves, reasons step by step, and refines retrieval until answer is found.
 class: ragbench.methods.process.ircot:IRCoTRAG
 config:
-  method_name: ircot_rag
+  method_name: ircot
   top_k: 10
   max_steps: 4
-  max_context_docs: 15
+  max_context_docs: 25
   chunk_mode: paragraph
   max_tokens_per_step: 96
   max_answer_tokens: 128

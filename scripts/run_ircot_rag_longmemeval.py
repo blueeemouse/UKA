@@ -231,7 +231,7 @@ def main() -> int:
     run_id = args.run_id or experiment.get("run_id")
     if not run_id:
         run_id = _make_run_id(
-            method_name=str(method_config.get("method_name") or "ircot_rag"),
+            method_name=str(method_config.get("method_name") or "ircot"),
             dataset_name=str(experiment.get("dataset_name") or "longmemeval"),
             model_name=_short_model_name(llm_config.get("model")),
             seed=seed,
