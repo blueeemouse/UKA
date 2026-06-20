@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -80,22 +79,29 @@ def extract_docs(results) -> list[dict]:
 
 async def process_sample(sample, graphiti, answer_client, pred_file, trace_file, llm_model, skip_community=False, answer_max_tokens=128):
     sample_id = sample.sample_id or sample.qid
+    speaker_a = str(sample.metadata.get("speaker_a", "Speaker A"))
+    speaker_b = str(sample.metadata.get("speaker_b", "Speaker B"))
     t0 = time.perf_counter()
-    sessions = defaultdict(list)
-    for turn in sample.conversation_turns:
-        sessions[turn.get("session_id")].append(turn)
 
     from graphiti_core.nodes import EpisodeType
-    from graphiti_core.utils.bulk_utils import RawEpisode
 
-    for sid, turns in sessions.items():
-        raw = [RawEpisode(
-            name=f"T{i}", content=fmt_episode(t),
-            source_description=f"session {sid}",
+    for turn in sample.conversation_turns:
+        content = str(turn.get("content", "")).strip()
+        speaker = str(turn.get("speaker", "")).strip()
+        if not content or not speaker:
+            continue
+        caption = str(turn.get("blip_caption") or "").strip()
+        body = f"\n{speaker}: {content}"
+        if caption:
+            body += f" (image description: {caption})"
+        await graphiti.add_episode(
+            name=f"Turn {turn.get('turn_id', '')}",
+            episode_body=body,
             source=EpisodeType.message,
-            reference_time=parse_ts(t.get("timestamp")),
-        ) for i, t in enumerate(turns)]
-        await graphiti.add_episode_bulk(bulk_episodes=raw, group_id=sample_id)
+            source_description=f"conversation between {speaker_a} and {speaker_b}",
+            reference_time=parse_ts(turn.get("timestamp")),
+            group_id=sample_id,
+        )
 
     if not skip_community:
         await graphiti.build_communities(group_ids=[sample_id])

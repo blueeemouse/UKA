@@ -198,6 +198,18 @@ Graphiti 的 entity extraction 是为**大模型（GPT-4 级别）** 设计的�
 
 原论文能跑通全量 LongMemEval 是因为使用了更快的商业 API。
 
+### Async Runner（独立入口）
+
+Graphiti SDK 是纯 async 的，而框架 `RAGMethod` 接口是同步的。直接通过 `loop.run_until_complete()` 在主线程桥接 async 会导致长时间运行后的 future 堆积甚至死锁。
+
+因此 Zep 实现在框架 adapter（`zep.py`）之外维护了一个纯 async runner：
+
+```text
+src/ragbench/methods/memory/_run_zep_async.py
+```
+
+该文件包含完整的 async ingest → community building → search → answer 流程，不经过 `RAGMethod` 接口。`scripts/run_zep_locomo.py` 和 `scripts/run_zep_longmemeval.py` 都导入并调用它。
+
 ### 可选优化
 
 - **跳过 `build_communities`**：省掉 ~50 次 LLM 调用/sample，速度提升 ~3x，但丢失社区摘要信息
