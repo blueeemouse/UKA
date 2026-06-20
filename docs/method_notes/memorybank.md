@@ -318,6 +318,38 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
 | Cosine Sim | 0.796 | 0.798 | 0.755 | 0.758 |
 | n | 100 | 100 | 100 | 100 |
 
+### LongMemEval (full500)
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+
+# 运行
+.venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
+    --config configs/experiments/memorybank_longmemeval.yaml \
+    --llm-base-url http://localhost:8005/v1 \
+    --memory-llm-base-url http://localhost:8005/v1
+
+# 评估
+RID=memorybank__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260612-1639
+bash scripts/eval_memory_predictions.sh \
+    --benchmark longmemeval \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RID.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+    --simplify \
+    --simplify-base-url http://localhost:8005/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+| 指标 | MemoryBank (raw) | MemoryBank (simplified) | Mem0 (raw) | Mem0 (simplified) |
+|---|---|---|---|---|
+| EM | — | — | — | — |
+| F1 | — | — | — | — |
+| METEOR | — | — | — | — |
+| BERTScore F1 | — | — | — | — |
+| Cosine Sim | — | — | — | — |
+| n | 500 | 500 | — | — |
+
 ## LongMemEval 全量运行可行性
 
 2026-06-10 smoke test（`--n-samples 2`，端口 8006）：
@@ -337,4 +369,4 @@ wall_clock: 727s (12 min)
 | sample100 (已有) | 100 (3-6 sessions) | ~15 min |
 | 全量 | 500 (~47 sessions) | ~50 h |
 
-瓶颈为 per-session summarization LLM 调用（~3.7s/次，无法并行）。全量 500 × 94 ≈ 47,000 次调用。如需跑全量，建议分配到多个独立端口并行，或接受 ~2 天 wall clock。
+瓶颈为 per-session summarization LLM 调用（~3.7s/次，无法并行）。全量 500 × 94 ≈ 47,000 次调用。
