@@ -146,6 +146,23 @@ RAG 基础环境至少需要：
 
 已用 `.venv` 完成 LOCOMO 和 LongMemEval 极小样本 smoke run，确认 embedding 加载、检索、LLM 回答、predictions/traces/metrics 写出流程可用。
 
+## 实验运行纪律
+
+所有 RAG 实验**必须串行运行**，不得并行启动同一个方法的多个实验。
+
+原因：多个实验并行启动会共享同一个 vLLM 实例（默认端口 `8006`），导致各实验的 LLM 推理延迟互相干扰（latency 偏高）。虽然对 F1 精度影响极小（≤0.006），但 latency 指标不可比较。串行运行确保每个实验独占 vLLM，结果可比。
+
+**历史教训**：SubQuery 和 Adaptive 的初次结果三个 dataset 并行跑出，latency 数据偏高。已全部删除后串行重跑。
+
+串行运行方式：在 tmux 中用 `&&` 链式启动多组实验，确认全部完成后统一并行评估。
+
+```bash
+# 示例：单方法三组实验链式串行
+cmd1 && cmd2 && cmd3 && echo "all done"
+# 全部完成后，三个 eval 可并行
+eval_cmd1 & eval_cmd2 & eval_cmd3 & wait
+```
+
 ## 运行命令
 
 各方法的运行命令和评估命令见各自方法笔记：

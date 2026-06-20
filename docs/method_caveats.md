@@ -19,32 +19,7 @@
 
 **待办**：将来可按 `top_k / 2` 对齐（mem0 系列改为 5，全局系列保持 10），使有效检索量一致。
 
-## 2. 记忆粒度
-
-| 方法 | 每次 `prepare_sample`/ingest 存储的内容 |
-|------|-----------------------------------------|
-| mem0 | 原始对话 message（经 LLM extraction 提炼为结构化记忆文本） |
-| mem0_g | 同上 + 知识图谱实体-关系三元组 |
-| memorybank | session summary + personality analysis + 原始对话对 |
-| zep | 对话 episode（含实体-关系图） |
-| letta | 原始对话 message（经 AgentLoop 内部 archived_memory_insert） |
-
-**影响**：memorybank 的 memory doc 量较少（session 级），mem0 每条 message 都有一条记忆，导致检索出的 doc 语义密度不同。
-
-## 3. LLM 服务架构
-
-| 方法 | memory_llm（ingestion 阶段） | answer_llm（回答阶段） |
-|------|----------------------------|----------------------|
-| mem0 | 8000/8004，同 answer_llm | 8000/8004 |
-| mem0_g | 8004，**需 tool-call** | 8004 |
-| memorybank | 8004（session summary + personality） | 8004 |
-| zep | 无（Zep 服务内部自带 LLM） | 8004 |
-| letta (`retrieval_prompt`) | 无（Letta 内部自带 LLM/embedding） | 8004 |
-| letta (`agent_loop`) | 同 agent 内部 LLM | 同 agent 内部 LLM |
-
-**影响**：zep/letta 的内部 LLM 请求不被本框架统计；mem0/memorybank 的 ingestion LLM 调用同样不被统计（`prepare_token_usage_available = false`）。跨方法对比 token 消耗时需注意统计口径差异。
-
-## 4. Ingestion 阶段 LLM 调用
+## 2. Ingestion 阶段 LLM 调用
 
 | 方法 | `infer` / extraction | 额外 LLM 调用 |
 |------|---------------------|--------------|
@@ -56,7 +31,7 @@
 
 **影响**：`infer=True` 时 mem0 每条 message 调一次 LLM；`infer=False` 时跳过，直接用原始文本作为记忆内容。正式实验应统一使用 `infer=True`。
 
-## 5. 图存储后端
+## 3. 图存储后端
 
 | 方法 | 图存储 | 持久性 | 检索方式 |
 |------|--------|--------|---------|
@@ -65,7 +40,7 @@
 
 **注意**：mem0_g 的 Kuzu 图是 in-memory 且每个 sample 独立，不跨 sample 共享。zep 的 Graphiti 是 Zep 服务内部持久化图。
 
-## 6. Answer 阶段 prompt
+## 4. Answer 阶段 prompt
 
 各方法的 answer prompt 结构不同，直接影响 LLM 对检索结果的使用方式：
 
@@ -76,10 +51,30 @@
 
 **注意**：prompt 差异不属于"公平性"问题，而是方法特性。比较时需关注的是各方法是否能有效利用其检索到的信息回答。
 
-## 7. 评估指标口径
+## 5. 评估指标口径
 
 参考 `docs/benchmark_notes/longmemeval.md`：
 - 所有方法使用同一套评估 pipeline（`src/ragbench/metrics/`）
 - Answer 需先经 `answer_simplify.py` 归一化
 - 语义相似度使用 `Qwen3-Embedding-0.6B` 做 cosine + BERTScore `bert_f1`
 - LOCOMO 额外计算分类别 accuracy
+
+## 6. Smoke 测试与运行中报错检查
+
+Smoke 测试用于在正式跑全量前确认链路通顺，但**1-2 个 sample 覆盖不了模型输出的不稳定性**（如 tool-call 字段缺失、JSON 解析失败等）。建议：
+
+- **最少 5-10 个 sample**，覆盖不同数据特征（不同对话长度、不同 speaker 构成）
+- 运行中持续观察 stderr/日志，记录三类报错：
+  - `ERROR` — 可能影响结果完整性
+  - `UPDATE skipped` / `Error in ...` — 模型输出不稳定但被代码兜住的警告
+  - `WARNING` — 可忽略的兼容性提示
+- 正式运行后也**不能只看 final summary**（wall_clock_s / accuracy），必须检查中间是否有 `ERROR` 级别的报错导致大批量数据被跳过。可 grep 全量日志确认：
+
+  ```bash
+  grep -E "ERROR|Traceback" /raid5/zhiyangli/LLM-KnowledgeArena-Results/logs/<run_id>*.log
+  ```
+
+- LOCOMO 有 200+ QA per sample，**少量报错可接受**（<5%）；LongMemEval 每 sample 仅 1 个 QA，报错意味着该 sample 失效。
+
+
+这个开tool-call的，建议使用llm之前先check一下它支不支持tool-call。最好是，我们需要的时候才开，不需要的时候不开
