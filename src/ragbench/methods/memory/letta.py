@@ -13,24 +13,53 @@ from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
 
 
-DEFAULT_ANSWER_PROMPT = """You are an intelligent memory assistant tasked with retrieving accurate information from conversation memories.
+DEFAULT_ANSWER_PROMPT = """You are an intelligent memory assistant tasked with retrieving accurate information from the provided conversation memories.
 
 # CONTEXT:
-You have access to memories from a conversation. These memories contain timestamped information that may be relevant to answering the question.
-
 {memories}
 
 # INSTRUCTIONS:
-1. Carefully analyze the provided memories.
-2. Pay special attention to timestamps to determine the answer.
-3. If memories contain contradictory information, prioritize the most recent memory.
-4. If the answer involves a relative time reference, convert it to a concrete date or year.
-5. Use only information from the provided memories.
-6. The answer should be less than 5-6 words. Do not include reasoning.
+1. Analyze the context carefully.
+2. Focus on explicit facts, dates, events, and entities.
+3. Pay attention to timestamps if present.
+4. Use only information from the context; do not guess.
+5. Provide a concise answer: 5 words or less.
+6. If unsure, respond "unknown".
+
+# QUESTION:
+{question}
+
+# ANSWER:"""
+
+WORKFLOW_DECISION_PROMPT = """You are an intelligent conversation agent.
+
+Your goal: Decide whether answering this question requires:
+1. searching the archival memory,
+2. searching the recall memory, or
+3. answering directly from your knowledge.
 
 Question: {question}
 
-Answer:"""
+# RULES:
+- Prefer recall memory if the fact may have been previously stored during this QA process.
+- Use archival memory if it involves events or conversations in the dataset.
+- Answer directly only if no memory is needed.
+- Respond with ONE of: search_archival / search_recall / direct"""
+
+WORKFLOW_CURATOR_PROMPT = """You are a memory curator.
+
+# INPUT:
+Q: {question}
+A: {answer}
+
+# RULES TO WRITE RECALL MEMORY:
+1. Extract ONE clear, important fact from the QA.
+2. Only store timestamped events, facts, or entities useful for future conversations.
+3. Ignore trivial conversational text.
+4. Format as a single concise sentence.
+5. If no important fact is present, output NONE.
+
+# OUTPUT:"""
 
 
 @dataclass
@@ -50,6 +79,9 @@ class MemGPTLettaConfig:
     tool_return_max_chars: int = 2000
     max_archival_tokens: int = 8192
     prompt_template: str = DEFAULT_ANSWER_PROMPT
+    workflow_recall_enabled: bool = True
+    workflow_fallback_enabled: bool = True
+    workflow_curator_enabled: bool = True
     agent_name_prefix: str = "memgpt_letta"
     memory_llm_model: str = "Qwen/Qwen2.5-72B-Instruct-AWQ"
     memory_llm_base_url: str = "http://localhost:8000/v1"
@@ -77,6 +109,7 @@ class MemGPTLettaMemoryMethod(RAGMethod):
         self._current_agent_id: str | None = None
         self._current_agent_name: str | None = None
         self._last_prepare_stats: dict[str, Any] = {}
+        self._current_recall_memories: list[str] = []
 
     def _base_url(self, url: str) -> str:
         return str(url or "").rstrip("/")
@@ -266,6 +299,7 @@ class MemGPTLettaMemoryMethod(RAGMethod):
         self._current_sample_id = sample_id
         self._current_agent_id = agent_id
         self._current_agent_name = agent_name
+        self._current_recall_memories = []
         self._last_prepare_stats = {
             "prepare_latency_ms": prepare_ms,
             "archival_insert_call_count": insert_count,
@@ -280,6 +314,7 @@ class MemGPTLettaMemoryMethod(RAGMethod):
         self._request("DELETE", f"/v1/agents/{self._current_agent_id}")
         self._current_agent_id = None
         self._current_agent_name = None
+        self._current_recall_memories = []
 
     def _search_passages(self, question: str) -> tuple[list[dict[str, Any]], float]:
         if not self._current_agent_id:
@@ -332,6 +367,8 @@ class MemGPTLettaMemoryMethod(RAGMethod):
     def answer(self, query: Query) -> tuple[Answer, Trace]:
         if self.config.answer_mode == "agent_loop":
             return self._answer_with_agent_loop(query)
+        if self.config.answer_mode == "workflow":
+            return self._answer_with_workflow(query)
         if self.config.answer_mode != "retrieval_prompt":
             raise ValueError(f"Unsupported Letta answer_mode: {self.config.answer_mode}")
         return self._answer_with_retrieval_prompt(query)
@@ -443,3 +480,150 @@ class MemGPTLettaMemoryMethod(RAGMethod):
             },
         )
         return Answer(text=response.text.strip()), trace
+
+    def _call_llm(self, prompt: str, max_tokens: int = 128) -> tuple[str, dict[str, int], float]:
+        t0 = time.perf_counter()
+        response = self.answer_llm.complete(prompt, max_tokens=max_tokens, temperature=self.config.temperature)
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        return response.text.strip(), {"prompt": response.prompt_tokens, "completion": response.completion_tokens}, latency_ms
+
+    def _workflow_decision(self, question: str) -> tuple[str, dict[str, int], float]:
+        prompt = WORKFLOW_DECISION_PROMPT.format(question=question)
+        text, tokens, latency = self._call_llm(prompt, max_tokens=16)
+        if "search_archival" in text.lower():
+            return "search_archival", tokens, latency
+        if "search_recall" in text.lower():
+            return "search_recall", tokens, latency
+        return "direct", tokens, latency
+
+    def _workflow_search_recall(self, question: str) -> tuple[list[Document], float]:
+        t0 = time.perf_counter()
+        if not self._current_recall_memories:
+            return [], (time.perf_counter() - t0) * 1000.0
+        keywords = [w.lower() for w in re.findall(r"\w+", question) if len(w) > 2]
+        matched: list[str] = []
+        for memory in self._current_recall_memories:
+            lowered = memory.lower()
+            if any(kw in lowered for kw in keywords):
+                matched.append(memory)
+                if len(matched) >= self.config.top_k:
+                    break
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        docs = [
+            Document(
+                doc_id=f"recall-{i}",
+                text=text,
+                title="recall_memory",
+                score=None,
+                metadata={"source": "letta_recall"},
+            )
+            for i, text in enumerate(matched)
+        ]
+        return docs, latency_ms
+
+    def _is_bad_answer(self, answer: str) -> bool:
+        if not answer:
+            return True
+        lowered = answer.lower()
+        bad = ["i don't know", "not sure", "unknown", "no information", "none"]
+        return any(b in lowered for b in bad)
+
+    def _workflow_curator(self, question: str, answer: str) -> tuple[str, dict[str, int], float]:
+        if not self.config.workflow_curator_enabled:
+            return "", {}, 0.0
+        prompt = WORKFLOW_CURATOR_PROMPT.format(question=question, answer=answer)
+        text, tokens, latency = self._call_llm(prompt, max_tokens=64)
+        if text and "none" not in text.lower() and len(text) < 200:
+            self._current_recall_memories.append(text)
+        return text, tokens, latency
+
+    def _answer_with_workflow(self, query: Query) -> tuple[Answer, Trace]:
+        t_start = time.perf_counter()
+        accumulated_tokens: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
+
+        def add_tokens(tok: dict[str, int]) -> None:
+            accumulated_tokens["prompt_tokens"] += tok.get("prompt", 0)
+            accumulated_tokens["completion_tokens"] += tok.get("completion", 0)
+
+        # 1. Decision
+        decision, decision_tokens, decision_latency = self._workflow_decision(query.question)
+        add_tokens(decision_tokens)
+
+        # 2. Search
+        retrieved_docs: list[Document] = []
+        search_source = decision
+        search_latency = 0.0
+        if decision == "search_archival":
+            results, search_latency = self._search_passages(query.question)
+            retrieved_docs = [self._result_to_doc(r) for r in results]
+        elif decision == "search_recall":
+            retrieved_docs, search_latency = self._workflow_search_recall(query.question)
+
+        # 3. Answer — uses same prompt for archival and recall (like memory-in)
+        answer_prompt = self.config.prompt_template.format(
+            memories=self._format_memories(retrieved_docs) if retrieved_docs else "No specific memory found.",
+            question=query.question,
+        )
+        answer_text, answer_tokens, answer_latency = self._call_llm(answer_prompt, max_tokens=self.config.answer_max_tokens)
+        add_tokens(answer_tokens)
+
+        # 4. Fallback
+        fallback_triggered = False
+        fallback_latency = 0.0
+        bad_answer = self._is_bad_answer(answer_text)
+        if bad_answer and self.config.workflow_fallback_enabled and decision != "search_archival":
+            fallback_triggered = True
+            results, fl = self._search_passages(query.question)
+            retrieved_docs = [self._result_to_doc(r) for r in results]
+            search_latency += fl
+            fallback_prompt = self.config.prompt_template.format(
+                memories=self._format_memories(retrieved_docs),
+                question=query.question,
+            )
+            answer_text, ftok, al = self._call_llm(fallback_prompt, max_tokens=self.config.answer_max_tokens)
+            add_tokens(ftok)
+            fallback_latency = fl + al
+
+        # 5. Curator
+        curator_text, curator_tokens, curator_latency = self._workflow_curator(query.question, answer_text)
+        add_tokens(curator_tokens)
+
+        total_latency = (time.perf_counter() - t_start) * 1000.0
+        total_tok = accumulated_tokens["prompt_tokens"] + accumulated_tokens["completion_tokens"]
+
+        trace = Trace(
+            retrieved_docs=retrieved_docs,
+            reasoning_steps=[
+                f"decision: {decision}",
+                f"search: {search_source} ({len(retrieved_docs)} results)",
+                f"fallback: {fallback_triggered}",
+                f"curator: {curator_text[:60] if curator_text else 'none'}",
+            ],
+            tool_calls=[],
+            prompt=answer_prompt,
+            raw_completion=answer_text,
+            token_usage={
+                "prompt_tokens": accumulated_tokens["prompt_tokens"],
+                "completion_tokens": accumulated_tokens["completion_tokens"],
+                "total_tokens": total_tok,
+            },
+            latency_ms=total_latency,
+            extra={
+                "answer_mode": "workflow",
+                "decision": decision,
+                "fallback_triggered": fallback_triggered,
+                "bad_answer_detected": bad_answer,
+                "curator_output": curator_text,
+                "decision_latency_ms": decision_latency,
+                "answer_llm_latency_ms": answer_latency,
+                "search_latency_ms": search_latency,
+                "fallback_latency_ms": fallback_latency,
+                "curator_latency_ms": curator_latency,
+                "letta_base_url": self._base_url(self.config.letta_base_url),
+                "agent_id": self._current_agent_id,
+                "agent_name": self._current_agent_name,
+                "delete_agent_on_finish": self.config.delete_agent_on_finish,
+                **self._last_prepare_stats,
+            },
+        )
+        return Answer(text=answer_text.strip()), trace

@@ -186,7 +186,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--run-id", default=None, help="Override run id.")
     parser.add_argument("--letta-base-url", default=None, help="Override Letta REST base URL.")
     parser.add_argument("--memory-llm-base-url", default=None, help="Override Letta agent LLM base URL.")
-    parser.add_argument("--answer-mode", default=None, help="Override answer mode (agent_loop / retrieval_prompt).")
+    parser.add_argument("--answer-mode", default=None, help="Override answer mode (agent_loop / retrieval_prompt / workflow).")
     parser.add_argument("--memory-llm-model", default=None, help="Override Letta agent LLM model.")
     parser.add_argument("--llm-model", default=None, help="Override final answer LLM model.")
     parser.add_argument("--llm-base-url", default=None, help="Override final answer LLM base URL.")
