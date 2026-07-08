@@ -245,6 +245,86 @@ n_total_memory_docs: memory docs 总数
 - **Summarization token 未计入 Trace.token_usage**：`trace.extra.prepare_token_usage_available: false`。Session summarization 的 token 消耗目前未单独跟踪（与 Mem0 一致的已知限制）。
 - **适用于 LOCOMO 和 LongMemEval**：adapter 本身通过 `conversation_turns` 的 `session_id`/`speaker`/`content`/`timestamp` 字段与两个 benchmark 兼容，不依赖具体 benchmark 的命名。两个 benchmark 都有独立的 runner 和 experiment config。
 
+## 检索召回率支持（source_ids 传递）
+
+### 问题
+
+MemoryBank 在 ingest 时将原始对话转成三种 memory doc（QA pair、summary、personality），doc_id 为 `memorybank:{sample_id}:{idx}`，与原始 turn 级 `dia_id`（LoCoMo）或 session 级 `answer_session_ids`（LongMemEval）失去关联，无法直接计算 retrieval recall。
+
+### 方案
+
+与 mem0 相同的 source_ids 机制：在 ingest 阶段记录每个 memory doc 源自的原始 turn_id 列表，检索时写入 `Document.metadata["source_ids"]`。
+
+### 不同 doc 类型的 source_ids 粒度
+
+MemoryBank 有三种 memory doc，source_ids 粒度不同：
+
+| doc 类型 | source_ids 内容 | 粒度 | 失真程度 |
+|------|------|------|------|
+| QA pair doc | pair 中两个 turn 的 turn_id | **turn 级**（精确） | 低——文本直接包含两个 turn 的原文 |
+| Summary doc | 该 session 所有 turn 的 turn_id | **session 级**（粗粒度） | 高——整个 session 压缩成一句摘要 |
+| Personality doc | 该 session 所有 turn 的 turn_id | **session 级**（粗粒度） | 很高——提取的是 speaker 人格特征，与具体 turn 内容关联很弱 |
+
+QA pair doc 的 source_ids 精度最高（与 mem0 的 batch 级相比更精确），因为 pair 的文本直接包含两个 turn 的原文。Summary 和 personality doc 的 source_ids 是 session 级上界——标注了整个 session 的所有 turn，但实际提取的信息可能只来自其中少数几个 turn。
+
+### 改动点（4 处，均在 `memorybank.py`）
+
+1. **`__init__`**：新增 `self._memory_doc_source_ids: list[list[str]]`，与 `self._memory_docs` 平行。
+2. **`_build_session_pairs`**：返回值从 `list[dict]` 改为 `tuple[list[dict], list[list[str]]]`，每个 pair 携带 `[current_turn_id, next_turn_id]`。
+3. **`prepare_sample`**：
+   - QA pair doc：`doc_source_ids.extend(pair_turn_ids)`，每个 pair doc 挂 2 个 turn_id。
+   - Summary / Personality doc：`doc_source_ids.append(session_turn_ids)`，挂该 session 全部 turn_id。
+   - `self._memory_doc_source_ids = doc_source_ids`。
+4. **`answer`**：`Document.metadata["source_ids"]` 从 `self._memory_doc_source_ids[idx]` 取值。
+
+### 改完后的数据流
+
+```
+prepare_sample:
+  Session 1, turns = [D1:0, D1:1, D1:2, D1:3]
+    pairs = [(Caroline↔Donald), (Caroline↔Donald)]
+    pair_turn_ids = [["D1:0","D1:1"], ["D1:2","D1:3"]]
+    session_turn_ids = ["D1:0", "D1:1", "D1:2", "D1:3"]
+
+    doc[0] = QA pair    → source_ids = ["D1:0", "D1:1"]
+    doc[1] = QA pair    → source_ids = ["D1:2", "D1:3"]
+    doc[2] = Summary    → source_ids = ["D1:0", "D1:1", "D1:2", "D1:3"]
+    doc[3] = Personality → source_ids = ["D1:0", "D1:1", "D1:2", "D1:3"]
+
+answer:
+  search → top-k indices
+  for idx in top_indices:
+    Document(metadata={"source_ids": self._memory_doc_source_ids[idx], ...})
+
+trace:
+  retrieved_docs = [
+    {doc_id: "memorybank:conv-1:2", metadata: {source_ids: ["D1:0","D1:1","D1:2","D1:3"], ...}}
+  ]
+```
+
+### 与 mem0 source_ids 的对比
+
+| 方面 | mem0 | memorybank |
+|------|------|------------|
+| 映射存储 | `_source_map: dict[memory_id, list[turn_id]]`（反查） | `_memory_doc_source_ids: list[list[turn_id]]`（索引平行） |
+| 粒度 | batch 级（batch_size=2，多条 memory 共享同一组 turn_id） | QA pair 级（2 turn）/ session 级（全部 turn） |
+| 精度 | 低——LLM extraction 可能丢掉某个 turn 的全部信息 | QA pair 高（原文保留）/ summary+personality 低（压缩） |
+| 映射建立时机 | `memory.add()` 返回后捕获 memory_id | 构建 memory_docs 时同步收集 |
+
+### Recall 计算方式
+
+与 mem0 完全一致，eval 阶段 post-processing，详见 `scripts/eval_retrieval_recall.py`。trace 中 `retrieved_docs[i].metadata.source_ids` 即为每条检索结果覆盖的原始 id 列表。
+
+**LoCoMo**：source_ids 直接是 `dia_id`，与 gold `supporting_doc_ids` 对齐。
+
+**LongMemEval**：source_ids 是 `{session_id}:{turn_index}`，提取 session_id 后与 gold `answer_session_ids` 对齐。
+
+### 不需要改动的部分
+
+- **dataloader**：`conversation_turns[i].turn_id` 已是 dia_id（LoCoMo）或 `{session_id}:{turn_index}`（LongMemEval）。
+- **runner**：已序列化整个 `Document.metadata`，`source_ids` 会自动出现在 trace 中。
+- **source_map 持久化**：不需要，内存中保持即可（与 mem0 一致）。
+
 ## 运行命令与实验结果
 
 ### LOCOMO

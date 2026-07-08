@@ -95,6 +95,7 @@ class MemoryBankMemoryMethod(RAGMethod):
         self._memory_llm_client = self._create_memory_llm_client(config)
         self._current_sample_id: str | None = None
         self._memory_docs: list[str] = []
+        self._memory_doc_source_ids: list[list[str]] = []
         self._doc_embeddings: np.ndarray | None = None
         self._last_prepare_stats: dict[str, Any] = {}
         self._session_analyses: list[dict[str, Any]] = []
@@ -154,8 +155,9 @@ class MemoryBankMemoryMethod(RAGMethod):
         session_turns: list[dict[str, Any]],
         speaker_a: str,
         speaker_b: str,
-    ) -> list[dict[str, str]]:
+    ) -> tuple[list[dict[str, str]], list[list[str]]]:
         pairs: list[dict[str, str]] = []
+        pair_turn_ids: list[list[str]] = []
         index = 0
         while index < len(session_turns) - 1:
             current = session_turns[index]
@@ -173,10 +175,16 @@ class MemoryBankMemoryMethod(RAGMethod):
                         "response": f"{next_speaker}: {next_turn.get('content', '')}",
                     }
                 )
+                pair_turn_ids.append(
+                    [
+                        str(current.get("turn_id") or ""),
+                        str(next_turn.get("turn_id") or ""),
+                    ]
+                )
                 index += 2
             else:
                 index += 1
-        return pairs
+        return pairs, pair_turn_ids
 
     def _generate_session_summary(self, pairs: list[dict[str, str]]) -> str:
         dialogue_text = "\n".join(f"{p['query']}\n{p['response']}" for p in pairs)
@@ -260,6 +268,7 @@ class MemoryBankMemoryMethod(RAGMethod):
         latest_date = max(valid_dates) if valid_dates else None
 
         memory_docs: list[str] = []
+        doc_source_ids: list[list[str]] = []
         doc_session_dates: list[dt.date] = []
         session_analyses: list[dict[str, Any]] = []
         summary_call_count = 0
@@ -267,11 +276,12 @@ class MemoryBankMemoryMethod(RAGMethod):
         for session_id in sorted(turns_by_session.keys()):
             session_turns = turns_by_session[session_id]
             timestamp = session_timestamps.get(session_id, session_id)
-            pairs = self._build_session_pairs(session_turns, speaker_a, speaker_b)
+            pairs, pair_turn_ids = self._build_session_pairs(session_turns, speaker_a, speaker_b)
             if not pairs:
                 continue
 
             session_date = session_dates.get(session_id)
+            session_turn_ids = [str(turn.get("turn_id") or "") for turn in session_turns]
 
             for pair in pairs:
                 memory_docs.append(
@@ -279,15 +289,19 @@ class MemoryBankMemoryMethod(RAGMethod):
                 )
                 doc_session_dates.append(session_date)
 
+            doc_source_ids.extend(pair_turn_ids)
+
             summary = self._generate_session_summary(pairs)
             summary_call_count += 1
             memory_docs.append(f"Session {timestamp} Summary: {summary}")
             doc_session_dates.append(session_date)
+            doc_source_ids.append(session_turn_ids)
 
             personality = self._generate_personality_analysis(pairs, speaker_a)
             summary_call_count += 1
             memory_docs.append(f"Session {timestamp} Personality: {personality}")
             doc_session_dates.append(session_date)
+            doc_source_ids.append(session_turn_ids)
 
             session_analyses.append(
                 {
@@ -307,6 +321,7 @@ class MemoryBankMemoryMethod(RAGMethod):
 
         self._current_sample_id = sample_id
         self._memory_docs = memory_docs
+        self._memory_doc_source_ids = doc_source_ids
         self._memory_doc_session_dates = doc_session_dates
         self._memory_doc_strengths = [1.0] * len(memory_docs)
         self._latest_session_date = latest_date
@@ -388,6 +403,9 @@ class MemoryBankMemoryMethod(RAGMethod):
                         "similarity": score,
                         "doc_index": int(idx),
                         "retrieval_rank": rank,
+                        "source_ids": self._memory_doc_source_ids[int(idx)]
+                        if int(idx) < len(self._memory_doc_source_ids)
+                        else [],
                     },
                 )
             )
