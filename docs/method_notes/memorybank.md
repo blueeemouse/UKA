@@ -370,3 +370,24 @@ wall_clock: 727s (12 min)
 | 全量 | 500 (~47 sessions) | ~50 h |
 
 瓶颈为 per-session summarization LLM 调用（~3.7s/次，无法并行）。全量 500 × 94 ≈ 47,000 次调用。
+
+## 14B 实验
+
+Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
+
+```bash
+.venv-mem0/bin/python scripts/run_memorybank_locomo.py --config configs/experiments/memorybank_locomo_14b.yaml
+```
+
+> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
+> 完整串行脚本见 `run_14b_experiments.sh`。
+
+### 评估命令
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memorybank__locomo__qwen2.5-14b-instruct__seed42__top10__20260621-0648.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```

@@ -102,3 +102,40 @@ bash scripts/eval_memory_predictions.sh \
 | LOCOMO (1540 QA) | 0.217 | 0.263 | -4.5pp |
 
 子问题分解在采样小样本上有正向效果，但全量上分解失败或引入冗余噪声损害性能，尤其在 LOCOMO 多轮对话场景（分解出的子问题可能脱离对话上下文，并行检索不如 iterative refinement 精准）。
+
+## 14B 实验
+
+Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
+
+```bash
+.venv/bin/python scripts/run_subquery_rag_locomo.py --config configs/experiments/subquery_rag_locomo_14b.yaml
+.venv/bin/python scripts/run_subquery_rag_longmemeval.py --config configs/experiments/subquery_rag_longmemeval_14b.yaml
+.venv/bin/python scripts/run_subquery_rag_longmemeval.py --config configs/experiments/subquery_rag_longmemeval_sample100_14b.yaml
+```
+
+> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
+> 完整串行脚本见 `run_14b_experiments.sh`。
+
+### 评估命令
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__locomo__qwen2.5-14b-instruct__seed42__top10__20260621-0531.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME full
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval__qwen2.5-14b-instruct__seed42__top10__20260621-0546.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME sample100
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval-sample100__qwen2.5-14b-instruct__seed42__top10__20260621-0556.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```

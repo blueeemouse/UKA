@@ -144,3 +144,40 @@ Adaptive RAG 在 LME 上表现不如 naive_rag，额外的分类开销和可能�
 | LOCOMO (1540 QA) | 2 (0.1%) | 1943 (98%) | 41 (2%) |
 
 关键发现：LME 上 14-16% 的问题被误判为 `simple`（完全不检索），直接损害了性能——这说明 classifier prompt 虽然已做 conversation history 适配，但仍有相当比例的问题被误判为不需要上下文。LOCOMO 上几乎全部判 moderate，multi-step 迭代极少触发。
+
+## 14B 实验
+
+Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
+
+```bash
+.venv/bin/python scripts/run_adaptive_rag_locomo.py --config configs/experiments/adaptive_rag_locomo_14b.yaml
+.venv/bin/python scripts/run_adaptive_rag_longmemeval.py --config configs/experiments/adaptive_rag_longmemeval_14b.yaml
+.venv/bin/python scripts/run_adaptive_rag_longmemeval.py --config configs/experiments/adaptive_rag_longmemeval_sample100_14b.yaml
+```
+
+> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
+> 完整串行脚本见 `run_14b_experiments.sh`。
+
+### 评估命令
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/adaptive_rag__locomo__qwen2.5-14b-instruct__seed42__top10__20260621-0558.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME full
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/adaptive_rag__longmemeval__qwen2.5-14b-instruct__seed42__top10__20260621-0606.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME sample100
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/adaptive_rag__longmemeval-sample100__qwen2.5-14b-instruct__seed42__top10__20260621-0614.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```

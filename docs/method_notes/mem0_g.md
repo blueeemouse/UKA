@@ -242,3 +242,42 @@ bash scripts/eval_memory_predictions.sh \
 3. **BM25 检索精度有限**：Kuzu `MemoryGraph.search()` 使用 BM25 对实体名做关键词匹配，不直接做语义搜索。如果 query 实体名与存储实体名差异较大，图检索可能无结果。
 4. **`graph_db_path` 支持文件模式**：如需调试图内容，可设置 `graph_db_path` 为具体文件路径（如 `"/tmp/mem0_g_graph"`），用 Kuzu CLI 或 Python 连接查看。
 5. **graph_store 配置仅 Kuzu 经过测试**：代码层面支持 Neo4j、Memgraph、Apache AGE 等，但本方法仅测试了 Kuzu（`:memory:` 模式）。
+
+## 14B 实验
+
+Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
+
+```bash
+.venv-mem0_g/bin/python scripts/run_mem0_g_locomo.py --config configs/experiments/mem0_g_locomo_14b.yaml
+```
+
+> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
+> 完整串行脚本见 `run_14b_experiments.sh`。
+
+### LongMemEval sample100 运行命令
+
+```bash
+.venv-mem0_g/bin/python scripts/run_mem0_g_longmemeval.py \
+    --config configs/experiments/mem0_g_longmemeval_sample100_14b.yaml \
+    --llm-base-url http://localhost:8009/v1 \
+    --memory-llm-base-url http://localhost:8009/v1
+```
+
+> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
+
+### 评估命令
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0_g__locomo__qwen2.5-14b-instruct__seed42__top10__20260621-1041.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0_g__longmemeval-sample100__qwen2.5-14b-instruct__seed42__top10__20260626-1320.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```

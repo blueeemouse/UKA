@@ -335,6 +335,29 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
     --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
 
+### LOCOMO (workflow)
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+
+# 运行
+.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
+    --config configs/experiments/memgpt_letta_workflow_locomo.yaml \
+    --memory-llm-base-url http://localhost:8006/v1 \
+    --llm-base-url http://localhost:8006/v1
+
+# 评估
+RID=memgpt_letta__locomo__qwen2.5-7b-instruct__seed42__top10__20260611-1505
+CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
+    --benchmark locomo \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/${RID}.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
+    --simplify \
+    --simplify-base-url http://localhost:8006/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
 ### LongMemEval (全量)
 
 ```bash
@@ -408,4 +431,109 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
 5. predictions 非空，traces 包含 tool_calls / prompt / raw_completion / token_usage / latency_ms / extra
 6. delete_agent_on_finish=true 时 sample agent 能被清理
 7. smoke 结果、warning 和限制写回本文档
+```
+
+## 14B 实验
+
+Qwen2.5-14B-Instruct, FP16, TP=2。**vLLM 需开启 tool-call 支持**（`--enable-auto-tool-choice --tool-call-parser hermes`，见 `start_llm_14b_tool.sh`），因为 Letta agent 内部消息管线需要 tool call。**和 7B 一样，`agent_loop` 模式不可用**——14B 在 agent_loop 下会选择 `conversation_search` 而非 archival memory search，导致检索不到记忆（F1=0.016 vs 7B retrieval_prompt 的 0.369）。必须显式指定 `--answer-mode retrieval_prompt` 或 `--answer-mode workflow`。
+
+```bash
+# retrieval_prompt 模式（推荐）
+.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
+    --config configs/experiments/memgpt_letta_locomo_14b.yaml \
+    --answer-mode retrieval_prompt \
+    --llm-base-url http://localhost:8009/v1 \
+    --memory-llm-base-url http://localhost:8009/v1
+
+# workflow 模式
+.venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
+    --config configs/experiments/memgpt_letta_workflow_locomo_14b.yaml \
+    --llm-base-url http://localhost:8009/v1 \
+    --memory-llm-base-url http://localhost:8009/v1
+```
+
+> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
+> 完整串行脚本见 `run_14b_experiments.sh`。
+
+### LongMemEval sample100 运行命令
+
+```bash
+# retrieval_prompt
+.venv-letta/bin/python scripts/run_memgpt_letta_longmemeval.py \
+    --config configs/experiments/memgpt_letta_longmemeval_sample100_14b.yaml \
+    --memory-llm-base-url http://localhost:8009/v1 \
+    --answer-mode retrieval_prompt \
+    --llm-base-url http://localhost:8009/v1
+
+# workflow
+.venv-letta/bin/python scripts/run_memgpt_letta_longmemeval.py \
+    --config configs/experiments/memgpt_letta_workflow_longmemeval_sample100_14b.yaml \
+    --memory-llm-base-url http://localhost:8009/v1 \
+    --llm-base-url http://localhost:8009/v1
+```
+
+> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
+
+### LongMemEval 全量运行命令
+
+```bash
+# retrieval_prompt
+.venv-letta/bin/python scripts/run_memgpt_letta_longmemeval.py \
+    --config configs/experiments/memgpt_letta_longmemeval_14b.yaml \
+    --memory-llm-base-url http://localhost:8009/v1 \
+    --answer-mode retrieval_prompt \
+    --llm-base-url http://localhost:8009/v1
+
+# workflow
+.venv-letta/bin/python scripts/run_memgpt_letta_longmemeval.py \
+    --config configs/experiments/memgpt_letta_workflow_longmemeval_14b.yaml \
+    --memory-llm-base-url http://localhost:8009/v1 \
+    --llm-base-url http://localhost:8009/v1
+```
+
+> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
+
+### 评估命令
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memgpt_letta__locomo__qwen2.5-14b-instruct__seed42__top10__20260626-0500.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memgpt_letta_wf__locomo__qwen2.5-14b-instruct__seed42__top10__20260621-1101.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+```bash
+# LME sample100 retrieval_prompt
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memgpt_letta__longmemeval-sample100__qwen2.5-14b-instruct__seed42__top10__20260627-0707.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME sample100 workflow
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memgpt_letta_wf__longmemeval-sample100__qwen2.5-14b-instruct__seed42__top10__20260627-0712.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME full retrieval_prompt
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memgpt_letta__longmemeval__qwen2.5-14b-instruct__seed42__top10__20260627-0718.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME full workflow
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memgpt_letta_wf__longmemeval__qwen2.5-14b-instruct__seed42__top10__20260627-0938.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```

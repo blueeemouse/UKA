@@ -34,14 +34,26 @@ Zep 使用 Graphiti 构建**时序知识图谱**（temporal knowledge graph）�
 | `method_name` | "zep" | 方法标识 |
 | `memory_llm_model` | Qwen2.5-7B-Instruct | Graphiti entity extraction 用的模型 |
 | `memory_llm_base_url` | http://localhost:8000/v1 | 方法内部 LLM 的 base URL |
+| `memory_llm_temperature` | 0.0 | **Extraction LLM 温度**（entity/edge 抽取用）。Graphiti 默认 1，对 7B 模型结构化 JSON 输出极不友好，必须设为 0 |
 | `memory_embedding_model` | all-MiniLM-L6-v2 | 实体/边 embedding 模型 |
 | `memory_embedding_base_url` | http://localhost:7999/v1 | Embedding server URL |
 | `memory_embedding_dim` | 384 | Embedding 维度 |
 | `falkordb_*` | localhost:6379 | FalkorDB 图数据库连接 |
 | `reset_on_init` | true | 初始化时重建 index |
+| `use_bulk` | true | 批量 vs 逐条 add_episode |
+| `skip_community` | true | 跳过 `build_communities`（省 O(N²) LLM 调用，参考 MemoryData 做法） |
 | `answer_max_tokens` | 128 | 最终 answer LLM 最大 token |
-| `temperature` | 0.0 | 生成温度 |
+| `temperature` | 0.0 | **Answer LLM** 温度 |
 | `prompt_template` | DEFAULT_ANSWER_PROMPT | Answer prompt 模板 |
+
+**注意**: `temperature` 只控制 answer LLM，`memory_llm_temperature` 控制 extraction LLM。两个 LLM 是独立的客户端实例，可以指向同一模型服务但使用不同温度。
+
+Extraction LLM 使用 `RobustOpenAIGenericClient`（`src/ragbench/methods/memory/_robust_openai_client.py`），继承自 `OpenAIGenericClient`，增加了：
+- 多级 JSON 解析回退（code fence 提取 → `raw_decode` → `dirtyjson` → `demjson3` → fragment 修复）
+- JSON 解析失败时发送 repair prompt 让 LLM 修正
+- 最终 fallback 返回空列表而非抛异常
+- entity/edge 数量限制（≤16 entities, ≤24 edges）
+- `json_object` 模式（schema 注入 prompt，不依赖 API `json_schema` 约束）
 
 ### 流程
 
@@ -50,14 +62,17 @@ prepare_sample(sample):
   for each session:
     for each turn:
       graphiti.add_episode(episode_body=turn, group_id=sample_id, reference_time=t)
-  graphiti.build_communities(group_ids=[sample_id])
+  if skip_community is False:
+      graphiti.build_communities(group_ids=[sample_id])
 
 answer(query):
   results = graphiti.search_(query, group_ids=[sample_id])
-  # results 包含: edges, nodes, episodes, communities
   context = format(retrieved_facts)
   answer = answer_llm.complete(prompt_template.format(context, question))
 ```
+
+每个 `add_episode` 调用在 `_run_zep_async.py` 中被 try/except 包裹，
+单个 episode 的 JSON 解析失败不会中断整个 sample（参考 memory-in-the-llm-era 的做法）。
 
 ## Prompt
 
@@ -150,11 +165,18 @@ uv pip install --python .venv-zep/bin/python -e third_party/graphiti[falkordb]
 运行命令：
 
 ```bash
+# LOCOMO (10 samples × ~419 turns)
 .venv-zep/bin/python scripts/run_zep_locomo.py \
     --config configs/experiments/zep_locomo.yaml
 
+# LongMemEval sample100 (100 samples × ~52 turns)
 .venv-zep/bin/python scripts/run_zep_longmemeval.py \
     --config configs/experiments/zep_longmemeval_sample100.yaml
+
+# LongMemEval 全量 (~2083 samples)
+.venv-zep/bin/python scripts/run_zep_longmemeval.py \
+    --config configs/experiments/zep_longmemeval_sample100.yaml \
+    --data-path /raid5/zhiyangli/benchmark/LongMemEval/data/longmemeval_s_cleaned.json
 ```
 
 如果使用独立 FalkorDB 服务而非嵌入式（Python 3.11 也可用）：
@@ -166,14 +188,24 @@ uv pip install --python .venv-zep/bin/python -e third_party/graphiti[falkordb]
 
 ## 已知限制和性能分析
 
-### 速度瓶颈
+### 已修复问题
 
-Graphiti 在 Qwen2.5-7B 上**非常慢**，原因如下：
+以下问题已通过参考 MemoryData 和 memory-in-the-llm-era 的实现得到解决：
 
-1. **Entity extraction LLM 调用**：每个 session 的 `add_episode_bulk` 内部调用 LLM 做实体抽取和关系抽取。一次 bulk 的 prompt 可达 4000+ token，在 7B 模型上每次调用需要 10-30s。
-2. **JSON 解析错误**：QLlwen2.5-7B 对长结构化 JSON 的生成质量不够稳定，频繁返回无效 JSON，触发 graphiti 内部重试（指数退避）。
-3. **Community building（二叉树合并）**：`build_communities` 对抽取出的所有实体做两两摘要合并（N 个实体 ≈ N-1 次 LLM 调用）。对于一个 53-turn 的 sample 可抽出 50+ 实体，光这一步就要 ~50 次 LLM 调用。
-4. **运行时实现**：框架的 `prepare_sample`/`answer` 是同步方法，需要通过 `loop.run_until_complete()` 桥接 async。早期尝试用后台线程的方式导致死锁（100+ 线程堆积在 `futex_do_wait`）。
+1. **JSON 解析错误（已修复）**：Qwen2.5-7B 生成的长结构化 JSON 经常格式不合法。原版 `OpenAIGenericClient` 仅做 `json.loads`，失败后触发 4 次指数退避 retry（5~120s），在 temperature=0 时输出确定性地相同，retry 毫无意义。
+   - **修复**：引入 `RobustOpenAIGenericClient`（`src/ragbench/methods/memory/_robust_openai_client.py`），继承 `OpenAIGenericClient`，增加：
+     - 多级 JSON 解析回退：code fence 提取 → `json.loads` → `raw_decode` → `dirtyjson` → `demjson3` → fragment 平衡修复 → 截断重试
+     - 解析失败时发送 repair prompt 让 LLM 自行修正 JSON
+     - 最终 fallback 返回空列表（不抛异常）
+     - entity/edge 数量限制（≤16 entities, ≤24 edges），减少输出长度
+     - `json_object` 模式替代 `json_schema`，schema 注入 prompt（对本地 vLLM 更友好）
+   - 同时将 extraction LLM 的 temperature 从 graphiti 默认的 1 改为 `memory_llm_temperature: 0.0`
+
+2. **单个 episode 失败阻断整个 sample（已修复）**：
+   - `_run_zep_async.py` 中每个 `add_episode` 调用被 try/except 包裹，失败只跳过当前 turn（参考 memory-in-the-llm-era 的做法）
+
+3. **Community building O(N²) 时间（已优化）**：
+   - `skip_community: true`（默认），直接跳过 `build_communities`（参考 MemoryData 的做法）
 
 ### 实测数据（LongMemEval sample100, 1 sample）
 

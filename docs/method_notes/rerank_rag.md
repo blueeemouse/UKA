@@ -95,3 +95,40 @@ bash scripts/eval_memory_predictions.sh \
 | LOCOMO (1540 QA) | 0.311 | 0.263 | +4.8pp |
 
 Cross-encoder reranker 在所有 benchmark 上带来稳定提升，是四个 RAG 方法中唯一全面优于 naive_rag 的。LOCOMO 上提升最显著（+4.8pp），说明在长对话场景中 reranker 能更有效地筛选相关 turn。
+
+## 14B 实验
+
+Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
+
+```bash
+.venv/bin/python scripts/run_rerank_rag_locomo.py --config configs/experiments/rerank_rag_locomo_14b.yaml
+.venv/bin/python scripts/run_rerank_rag_longmemeval.py --config configs/experiments/rerank_rag_longmemeval_14b.yaml
+.venv/bin/python scripts/run_rerank_rag_longmemeval.py --config configs/experiments/rerank_rag_longmemeval_sample100_14b.yaml
+```
+
+> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
+> 完整串行脚本见 `run_14b_experiments.sh`。
+
+### 评估命令
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__locomo__qwen2.5-14b-instruct__seed42__top10__20260621-0515.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME full
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__longmemeval__qwen2.5-14b-instruct__seed42__top10__20260621-0522.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# LME sample100
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__longmemeval-sample100__qwen2.5-14b-instruct__seed42__top10__20260621-0530.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```

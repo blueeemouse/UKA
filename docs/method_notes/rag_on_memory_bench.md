@@ -270,3 +270,216 @@ bash scripts/eval_memory_predictions.sh \
 | `src/ragbench/methods/process/subquery_rag.py` | 同路径 | 回答 prompt 替换同上；分解 prompt（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`）照搬不做修改；`top_k` 默认 10（per sub-query），`rerank_top_k` 默认 10（merge 后 top-k）；`method_name` 改为 `subquery_rag`；新增 `method_name` 字段到 `SubQueryRAGConfig` |
 | `src/ragbench/methods/process/adaptive_rag.py` | 同路径 | 回答 prompt（`ANSWER_SYSTEM`/`ANSWER_TEMPLATE`）替换为 memory-aware `DEFAULT_SYSTEM`/`DEFAULT_PROMPT_TEMPLATE`；`CLASSIFY_SYSTEM`/`CLASSIFY_TEMPLATE` 从泛用 "external information/documents" 适配为 "conversation history/conversation turns"；其余 prompt（`NO_RETRIEVAL`/`NEXT_QUERY`/`EVIDENCE`）照搬不做修改；`top_k` 默认 10；新增 `_format_context()`；`method_name` 改为 `adaptive_rag` |
 | `src/ragbench/methods/process/ircot.py` | 同路径 | CoT prompt（`COT_SYSTEM`/`COT_TEMPLATE`）中 `"provided context"` → `"provided conversation history context"`，`"Context:"` → `"Conversation history context:"`；回答 prompt（`ANSWER_SYSTEM`/`ANSWER_TEMPLATE`）替换为 memory-aware 版本；`_format_context()` 移除 `"Wikipedia Title:"` 前缀改为 `"Title:"`；`top_k` 默认 6 → 10；`max_context_docs` 默认 15 → 25（保持 main 上相对 top_k 的 2.5x 比例）；新增 `method_name` 字段 `ircot`；`class.name` 改为 `ircot` |
+
+## 14B 实验
+
+### 模型与配置
+
+- **模型**: Qwen2.5-14B-Instruct，FP16，TP=2（GPU 4,7），端口 8008
+- **模型配置**: `configs/models/qwen25-14b-instruct-vllm.yaml`
+- **实验 YAML**: `configs/experiments/*_14b.yaml`（42 个），方法配置 `configs/methods/*_14b.yaml`（5 个 memory 方法）
+- **启动命令**: `bash start_llm_14b.sh`
+- **评估**: simplify 统一用 7B（`http://localhost:8006/v1`），和 7B 实验保持同一 simplifier
+
+### 运行命令
+
+完整串行脚本：`bash run_14b_experiments.sh`（RAG 15 组 + Memory locomo 5 组 = 20 组）
+
+每个实验的独立命令格式（以 naive_rag 为例）：
+```bash
+.venv/bin/python scripts/run_naive_rag_locomo.py --config configs/experiments/naive_rag_locomo_14b.yaml
+.venv/bin/python scripts/run_naive_rag_longmemeval.py --config configs/experiments/naive_rag_longmemeval_14b.yaml
+.venv/bin/python scripts/run_naive_rag_longmemeval.py --config configs/experiments/naive_rag_longmemeval_sample100_14b.yaml
+```
+
+Memory 方法使用对应 venv：
+```bash
+.venv-mem0/bin/python    scripts/run_memorybank_locomo.py --config configs/experiments/memorybank_locomo_14b.yaml
+.venv-mem0/bin/python    scripts/run_mem0_locomo.py       --config configs/experiments/mem0_locomo_14b.yaml
+.venv-mem0_g/bin/python  scripts/run_mem0_g_locomo.py     --config configs/experiments/mem0_g_locomo_14b.yaml
+.venv-letta/bin/python   scripts/run_memgpt_letta_locomo.py --config configs/experiments/memgpt_letta_locomo_14b.yaml
+.venv-letta/bin/python   scripts/run_memgpt_letta_locomo.py --config configs/experiments/memgpt_letta_workflow_locomo_14b.yaml
+```
+
+> **Memory 方法中需要 tool_choice 的方法（mem0_g, memgpt_letta）需使用 `start_llm_14b_tool.sh` 启动的 vLLM（port 8009），运行时传入 `--llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1`。不需要 tool_choice 的方法（mem0, memorybank, naive_rag 等）使用 `start_llm_14b.sh`（port 8008）。
+
+### run_id 格式
+
+```
+{method}__{dataset}__qwen2.5-14b-instruct__seed42__top10__{timestamp}
+```
+
+- RAG: method = `naive_rag` / `rerank_rag` / `subquery_rag` / `adaptive_rag` / `ircot`
+- Memory: method = `memorybank` / `mem0` / `mem0_g` / `memgpt_letta` / `memgpt_letta_wf`
+- Dataset: `locomo` / `longmemeval` / `longmemeval-sample100`
+
+memgpt_letta 的 workflow 模式通过 `method.overrides.method_name: memgpt_letta_wf` 与 retrieval_prompt 模式区分。
+
+### 评估命令
+
+## 72B 实验
+
+### 模型与配置
+
+- **模型**: Qwen2.5-72B-Instruct，FP16，TP=2 + PP=3（GPU 1-6），端口 8010
+- **模型配置**: `configs/models/qwen25-72b-instruct-vllm.yaml`
+- **实验 YAML**: `configs/experiments/*_72b.yaml`（15 个 RAG 实验）
+- **启动命令**: `bash start_llm_72b.sh`（无 tool-call）
+- **评估**: simplify 统一用 7B，和 7B/14B 实验保持同一 simplifier
+
+### 运行命令
+
+完整串行脚本：`bash run_72b_rag_experiments.sh`（RAG 15 组）
+
+每个实验的独立命令格式（以 naive_rag 为例）：
+```bash
+.venv/bin/python scripts/run_naive_rag_locomo.py --config configs/experiments/naive_rag_locomo_72b.yaml
+.venv/bin/python scripts/run_naive_rag_longmemeval.py --config configs/experiments/naive_rag_longmemeval_72b.yaml
+.venv/bin/python scripts/run_naive_rag_longmemeval.py --config configs/experiments/naive_rag_longmemeval_sample100_72b.yaml
+```
+
+其他 RAG 方法同理，替换脚本名和 YAML 即可：
+```bash
+# Rerank RAG
+.venv/bin/python scripts/run_rerank_rag_locomo.py --config configs/experiments/rerank_rag_locomo_72b.yaml
+.venv/bin/python scripts/run_rerank_rag_longmemeval.py --config configs/experiments/rerank_rag_longmemeval_72b.yaml
+.venv/bin/python scripts/run_rerank_rag_longmemeval.py --config configs/experiments/rerank_rag_longmemeval_sample100_72b.yaml
+
+# SubQuery RAG
+.venv/bin/python scripts/run_subquery_rag_locomo.py --config configs/experiments/subquery_rag_locomo_72b.yaml
+.venv/bin/python scripts/run_subquery_rag_longmemeval.py --config configs/experiments/subquery_rag_longmemeval_72b.yaml
+.venv/bin/python scripts/run_subquery_rag_longmemeval.py --config configs/experiments/subquery_rag_longmemeval_sample100_72b.yaml
+
+# Adaptive RAG
+.venv/bin/python scripts/run_adaptive_rag_locomo.py --config configs/experiments/adaptive_rag_locomo_72b.yaml
+.venv/bin/python scripts/run_adaptive_rag_longmemeval.py --config configs/experiments/adaptive_rag_longmemeval_72b.yaml
+.venv/bin/python scripts/run_adaptive_rag_longmemeval.py --config configs/experiments/adaptive_rag_longmemeval_sample100_72b.yaml
+
+# IRCoT
+.venv/bin/python scripts/run_ircot_rag_locomo.py --config configs/experiments/ircot_rag_locomo_72b.yaml
+.venv/bin/python scripts/run_ircot_rag_longmemeval.py --config configs/experiments/ircot_rag_longmemeval_72b.yaml
+.venv/bin/python scripts/run_ircot_rag_longmemeval.py --config configs/experiments/ircot_rag_longmemeval_sample100_72b.yaml
+```
+
+### run_id 格式
+
+```
+{method}__{dataset}__qwen2.5-72b-instruct__seed42__top10__{timestamp}
+```
+
+### 评估命令
+
+> simplify 用 7B（`http://localhost:8005/v1`），15 组可并行。
+
+```bash
+# ========== LOCOMO ==========
+
+# naive_rag
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/naive_rag__locomo__qwen2.5-72b-instruct__seed42__top10__20260707-0959.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# rerank_rag
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__locomo__qwen2.5-72b-instruct__seed42__top10__20260707-1113.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# subquery_rag
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__locomo__qwen2.5-72b-instruct__seed42__top10__20260707-1235.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# adaptive_rag
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/adaptive_rag__locomo__qwen2.5-72b-instruct__seed42__top10__20260707-1448.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# ircot
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__locomo__qwen2.5-72b-instruct__seed42__top10__20260707-1620.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# ========== LME full ==========
+
+# naive_rag
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/naive_rag__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1029.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# rerank_rag
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1143.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# subquery_rag
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1348.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# adaptive_rag
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/adaptive_rag__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1523.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# ircot
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1747.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# ========== LME sample100 ==========
+
+# naive_rag
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/naive_rag__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1105.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# rerank_rag
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1226.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# subquery_rag
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1437.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# adaptive_rag
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/adaptive_rag__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1608.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# ircot
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1919.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```

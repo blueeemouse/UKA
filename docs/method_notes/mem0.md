@@ -553,6 +553,16 @@ TRANSFORMERS_CACHE="/raid5/zhiyangli/model/huggingface-cache/transformers" \
 /raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/mem0__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260605-1633.memory_eval.json
 ```
 
+### LongMemEval full 评估命令
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260620-0752.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
 ## 接口映射
 
 ```text
@@ -610,4 +620,54 @@ configs/methods/mem0.yaml
 5. prediction 非空，Trace.prompt / raw_completion / latency_ms 存在
 6. third_party/mem0 源码改动必须有 patch 文件和文档记录
 7. 正式实验前补齐 token usage 或明确记录缺失原因
+```
+
+## 14B 实验
+
+Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
+
+```bash
+.venv-mem0/bin/python scripts/run_mem0_locomo.py --config configs/experiments/mem0_locomo_14b.yaml
+```
+
+> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
+> 完整串行脚本见 `run_14b_experiments.sh`。
+
+### LongMemEval sample100 运行命令
+
+```bash
+.venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
+    --config configs/experiments/mem0_longmemeval_sample100_14b.yaml \
+    --llm-base-url http://localhost:8009/v1 \
+    --memory-llm-base-url http://localhost:8009/v1
+```
+
+> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
+
+### LongMemEval full 运行命令
+
+```bash
+.venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
+    --config configs/experiments/mem0_longmemeval_14b.yaml \
+    --llm-base-url http://localhost:8009/v1 \
+    --memory-llm-base-url http://localhost:8009/v1
+```
+
+> simplify 评估统一用 7B。
+
+### 评估命令
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0__locomo__qwen2.5-14b-instruct__seed42__top10__20260621-0726.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0__longmemeval-sample100__qwen2.5-14b-instruct__seed42__top10__20260626-0927.jsonl \
+    --benchmark longmemeval \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
