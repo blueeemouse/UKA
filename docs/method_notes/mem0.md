@@ -364,6 +364,7 @@ metadata.source: 固定为 mem0
 metadata.user_id: 当前 memory 所属 speaker namespace
 metadata.hash / created_at / updated_at: Mem0 runtime 返回的 memory 元信息
 metadata.sample_id / speaker / session_id / timestamp: ingestion 时写入的 LOCOMO 元信息
+metadata.source_ids: 该 memory 源自的原始 turn_id 列表（batch 级粒度），用于 retrieval recall 计算
 ```
 
 `extra` 字段含义：
@@ -563,6 +564,89 @@ bash scripts/eval_memory_predictions.sh \
     --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
 
+## 检索召回率支持（source_ids 传递）
+
+### 问题
+
+Memory 方法在 ingest 时对原始对话做了 LLM extraction/聚合，生成的 memory 条目拥有自己的 uuid，与原始 turn 级 `dia_id`（LoCoMo）或 session 级 `answer_session_ids`（LongMemEval）失去了关联。导致 trace 中 `retrieved_docs[i].doc_id` 是 mem0 memory uuid，无法直接与 gold evidence 对齐计算 retrieval recall。
+
+### 方案
+
+参考 MemoryData 的 `mem0_source_map` 机制，在 ingest 阶段捕获 `memory.add()` 返回的 memory_id，建立 `memory_id → [turn_id, ...]` 映射（source_map）。检索时反查 source_map，将原始 turn_id 列表写入 `Document.metadata["source_ids"]`。
+
+与 MemoryData 的区别：
+- MemoryData 通过 `[LOCOMO_META source_ids=...]` 文本标记从 formatted_message 中解析 dia_ids，本框架直接从 `conversation_turns[i].turn_id` 获取，不需要文本标记。
+- MemoryData 需要持久化 source_map（ingest 和 query 是两个独立阶段），本框架的 `prepare_sample` + `answer` 在同一进程同一生命周期内完成，source_map 保持在内存即可。
+
+### 粒度
+
+source_map 的粒度是 **batch 级**（`batch_size=2`），即一个 batch 内所有 turn 的 turn_id 都挂到该 batch 产生的每条 memory 上。一个 batch 可能产生多条 memory（mem0 LLM extraction 从 2 条 turn 中提取出 N 条事实），它们共享同一组 turn_id。
+
+```
+batch = [turn D1:3, turn D1:4]  → turn_ids = ["D1:3", "D1:4"]
+  → mem0 LLM extraction →
+    memory uuid-aaa "Caroline likes hiking"  → source_map[uuid-aaa] = ["D1:3", "D1:4"]
+    memory uuid-bbb "Caroline visited Paris" → source_map[uuid-bbb] = ["D1:3", "D1:4"]
+```
+
+### 改动点（6 处，均在 `mem0.py`）
+
+1. **`__init__` / `_close_memory_runtime`**：新增 `self._source_map: dict[str, list[str]]`，close 时清空。
+2. **`_normalize_add_results`**（新增 helper）：规整 `memory.add()` 的返回值为 `[{"id": ...}, ...]`。mem0 的 add 返回值格式不固定（可能是 list、`{"results": [...]}`、`{"memory": [...]}`、或单个 `{"id": ...}`），该函数统一处理。
+3. **`_build_perspective_messages`**：遍历 turns 时同步收集 `turn_id`，返回值新增 `turn_ids: list[str]`。
+4. **`_session_batches`**：接收 `turn_ids`，每个 batch 切出对应的 `batch_turn_ids`，返回值新增第 4 个元素。
+5. **`prepare_sample`**：捕获 `memory.add()` 返回值，通过 `_normalize_add_results` 规整后提取 memory_id，建 `source_map[memory_id] = [turn_id, ...]`。
+6. **`_memory_to_doc`**：反查 source_map，将 `source_ids` 写入 `Document.metadata["source_ids"]`。
+
+### 改完后的数据流
+
+```
+prepare_sample:
+  batch = [turn D1:3, turn D1:4]  → turn_ids = ["D1:3", "D1:4"]
+  results = memory.add(batch, ...)
+    → mem0 提取出 memory uuid-aaa, uuid-bbb
+  _source_map = {uuid-aaa: ["D1:3","D1:4"], uuid-bbb: ["D1:3","D1:4"]}
+
+answer:
+  search → [uuid-aaa (score=0.9), uuid-bbb (score=0.7)]
+  _memory_to_doc(uuid-aaa) → Document(metadata={"source_ids": ["D1:3", "D1:4"]})
+  _memory_to_doc(uuid-bbb) → Document(metadata={"source_ids": ["D1:3", "D1:4"]})
+
+trace:
+  retrieved_docs = [
+    {doc_id: uuid-aaa, metadata: {source_ids: ["D1:3", "D1:4"], ...}},
+    {doc_id: uuid-bbb, metadata: {source_ids: ["D1:3", "D1:4"], ...}}
+  ]
+```
+
+### Recall 计算方式（eval 阶段 post-processing）
+
+trace 中 `retrieved_docs[i].metadata.source_ids` 即为每条检索结果覆盖的原始 id 列表。
+
+**LoCoMo**（gold 是 turn 级 dia_id）：
+```
+retrieved_source_id_groups = [doc.metadata["source_ids"] for doc in retrieved_docs]
+gold = supporting_doc_ids  # ["D1:3"]
+recall@k = |前 k 组覆盖的 ids ∩ gold| / |gold|
+```
+
+**LongMemEval**（gold 是 session 级 answer_session_ids，source_ids 是 turn 级 `{session_id}:{turn_index}`）：
+```
+retrieved_session_id_groups = [
+    [tid.rsplit(":", 1)[0] for tid in doc.metadata["source_ids"]]
+    for doc in retrieved_docs
+]
+gold = supporting_doc_ids  # ["answer_280352e9"]
+recall@k = |前 k 组覆盖的 session_ids ∩ gold| / |gold|
+```
+
+### 不需要改动的部分
+
+- **dataloader**：`conversation_turns[i].turn_id` 已是 dia_id（LoCoMo）或 `{session_id}:{turn_index}`（LongMemEval）。
+- **runner**（`run_memory_benchmark.py`）：已序列化整个 `Document.metadata`，`source_ids` 会自动出现在 trace 中。
+- **core/types.py**：`Document.metadata` 已存在。
+- **source_map 持久化**：不需要，内存中保持即可。
+
 ## 接口映射
 
 ```text
@@ -572,15 +656,17 @@ prepare_sample(sample):
     speaker_b = sample.metadata["speaker_b"]
     speaker_a_user_id = f"{sample_id}::speaker_a"
     speaker_b_user_id = f"{sample_id}::speaker_b"
-    build speaker_a_messages / speaker_b_messages from sample.conversation_turns
-    batch memory.add(messages=batch, user_id=speaker_a_user_id, metadata=..., infer=config.infer)
-    batch memory.add(messages=batch, user_id=speaker_b_user_id, metadata=..., infer=config.infer)
+    build speaker_a_messages / speaker_b_messages / turn_ids from sample.conversation_turns
+    for each batch (session_id, timestamp, batch_messages, batch_turn_ids):
+        add_results = memory.add(messages=batch, user_id=..., metadata=..., infer=config.infer)
+        for result in _normalize_add_results(add_results):
+            _source_map[result.id] = batch_turn_ids
 
 answer(query):
     sample_id / speaker_a / speaker_b from query.metadata
     search A memories with filters={"user_id": speaker_a_user_id}
     search B memories with filters={"user_id": speaker_b_user_id}
-    convert search results to Document list
+    convert search results to Document list (metadata includes source_ids from _source_map)
     build LOCOMO memory answer prompt
     response = answer_llm.complete(prompt)
     return Answer(text=response_text), Trace(...)
