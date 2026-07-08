@@ -56,6 +56,7 @@ class ZepConfig:
     falkordb_database: str = "default_db"
     reset_on_init: bool = True
     use_bulk: bool = True
+    memory_llm_temperature: float = 0.0
     answer_max_tokens: int = 128
     temperature: float = 0.0
     prompt_template: str = DEFAULT_ANSWER_PROMPT
@@ -95,14 +96,15 @@ class ZepMemoryMethod(RAGMethod):
         from graphiti_core.driver.falkordb_driver import FalkorDriver
         from graphiti_core.embedder.openai import OpenAIEmbedder, OpenAIEmbedderConfig
         from graphiti_core.llm_client.config import LLMConfig
-        from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
+        from ._robust_openai_client import RobustOpenAIGenericClient
 
         llm_config = LLMConfig(
             api_key=self.config.memory_llm_api_key,
             model=self.config.memory_llm_model,
             base_url=self.config.memory_llm_base_url.rstrip("/"),
+            temperature=self.config.memory_llm_temperature,
         )
-        llm_client = OpenAIGenericClient(config=llm_config)
+        llm_client = RobustOpenAIGenericClient(config=llm_config)
 
         embedder = OpenAIEmbedder(
             config=OpenAIEmbedderConfig(

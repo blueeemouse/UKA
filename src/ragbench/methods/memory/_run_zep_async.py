@@ -94,14 +94,17 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
         body = f"\n{speaker}: {content}"
         if caption:
             body += f" (image description: {caption})"
-        await graphiti.add_episode(
-            name=f"Turn {turn.get('turn_id', '')}",
-            episode_body=body,
-            source=EpisodeType.message,
-            source_description=f"conversation between {speaker_a} and {speaker_b}",
-            reference_time=parse_ts(turn.get("timestamp")),
-            group_id=sample_id,
-        )
+        try:
+            await graphiti.add_episode(
+                name=f"Turn {turn.get('turn_id', '')}",
+                episode_body=body,
+                source=EpisodeType.message,
+                source_description=f"conversation between {speaker_a} and {speaker_b}",
+                reference_time=parse_ts(turn.get("timestamp")),
+                group_id=sample_id,
+            )
+        except Exception as exc:
+            print(f"  [skip] episode {turn.get('turn_id', '')}: {exc}", flush=True)
 
     if not skip_community:
         await graphiti.build_communities(group_ids=[sample_id])
@@ -136,19 +139,20 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
 def create_graphiti(method_config: dict[str, Any]):
     from graphiti_core import Graphiti
     from graphiti_core.llm_client.config import LLMConfig
-    from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
     from graphiti_core.embedder.openai import OpenAIEmbedder, OpenAIEmbedderConfig
     from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
     from graphiti_core.driver.falkordb_driver import FalkorDriver
+    from ._robust_openai_client import RobustOpenAIGenericClient
 
     llm_base = str(method_config.get("memory_llm_base_url", "http://localhost:8004/v1")).rstrip("/")
     llm_model = str(method_config.get("memory_llm_model", "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"))
     emb_model = str(method_config.get("memory_embedding_model", "/raid5/zhiyangli/model/all-MiniLM-L6-v2"))
     emb_url = str(method_config.get("memory_embedding_base_url", "http://localhost:7999/v1")).rstrip("/")
     emb_dim = int(method_config.get("memory_embedding_dim", 384))
+    mem_temp = float(method_config.get("memory_llm_temperature", 0.0))
 
-    lc = LLMConfig(api_key="EMPTY", model=llm_model, base_url=llm_base)
-    llm = OpenAIGenericClient(config=lc)
+    lc = LLMConfig(api_key="EMPTY", model=llm_model, base_url=llm_base, temperature=mem_temp)
+    llm = RobustOpenAIGenericClient(config=lc)
     emb = OpenAIEmbedder(config=OpenAIEmbedderConfig(embedding_model=emb_model, api_key="EMPTY", base_url=emb_url, embedding_dim=emb_dim))
     ce = OpenAIRerankerClient(config=lc)
     import redislite

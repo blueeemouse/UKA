@@ -6,7 +6,7 @@ config:
   method_name: zep
   memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
   memory_llm_api_key: EMPTY
-  memory_llm_base_url: http://localhost:8002/v1
+  memory_llm_base_url: http://localhost:8005/v1
   memory_embedding_model: /raid5/zhiyangli/model/all-MiniLM-L6-v2
   memory_embedding_base_url: http://localhost:7999/v1
   memory_embedding_api_key: EMPTY
@@ -19,6 +19,7 @@ config:
   falkordb_database: default_db
   reset_on_init: true
   use_bulk: true
-  skip_community: false
+  skip_community: true
+  memory_llm_temperature: 0.0
   answer_max_tokens: 128
   temperature: 0.0
