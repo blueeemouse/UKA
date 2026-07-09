@@ -235,6 +235,14 @@ bash scripts/eval_memory_predictions.sh \
 
 瓶颈：每 batch 两次 7B LLM tool-call（memory infer + graph entity extraction），单卡无法加速。
 
+## 检索召回率支持（source_ids 传递）
+
+mem0_g 与 mem0 共享相同的 source_ids 机制。`prepare_sample` 阶段，每个 batch 的 `memory.add()` 返回 memory id 后，将其映射到该 batch 对应的 `turn_id` 列表，存储在 `_source_map` 中。`answer` 阶段 `_memory_to_doc` 在构建 `Document` 时从 `_source_map` 反查，写入 `metadata["source_ids"]`。
+
+**粒度**：batch 级，与 mem0 一致。batch_size=2 时每个 memory 对应最多 2 个 turn_id。
+
+**注意**：图关系（graph relations）不作为 Document 返回（仅格式化到 prompt 中），不在 `retrieved_docs` 中，因此不参与召回率计算。当前召回率仅统计向量检索结果。
+
 ## 已知问题与限制
 
 1. **Kuzu `:memory:` 模式不持久**：每个 runtime 目录独立，进程退出后图数据丢失。正式运行时临时 runtime 目录在进程结束时自动清理，无影响。

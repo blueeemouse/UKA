@@ -474,6 +474,20 @@ search → passage-aaa (tags includes "session_1")
 - **tags 机制**：`prepare_sample` 已在 insert 时写入 session_id tag，无需改动。
 - **runner**：已序列化整个 `Document.metadata`，`source_ids` 会自动出现在 trace 中。
 
+### agent_loop 召回评估推迟
+
+agent_loop 模式下**不计算检索召回率**，原因如下：
+
+1. **模型能力不足**：7B / 14B Qwen2.5 均为弱工具调用模型，agent_loop 下几乎不调用 `archival_memory_search`（14B retry2 278 traces 中 0 次调用），而是反复调用 `conversation_search`（搜当前对话历史而非记忆库），导致检索不到任何 archival passage。
+2. **retrieved_docs 为空**：agent_loop 内部检索结果不经过 adapter 的 `_result_to_doc`，trace 中 `retrieved_docs=[]`，无 passage 可映射 source_ids。
+3. **MemoryData 同样不计算**：MemoryData 将 letta 排除在 `_supports_locomo_recall()` 之外，是唯一不参与召回率计算的方法。两个仓库面临同样问题。
+
+**已知的 1 份 agent_loop 结果**（14B LoCoMo retry2，278/1540 traces 未跑完）确认 `archival_memory_search` 调用次数为 0，印证了模型能力瓶颈。
+
+**后续计划**：等待 72B（Qwen2.5-72B-Instruct）复现时重新评估 agent_loop 召回率。如果 72B 能正确调用 `archival_memory_search`，届时需要额外 patch 以捕获 agent_loop 内部的 passage id 并将其关联到 adapter 中构建的 `_session_turn_ids_map`。
+
+`retrieval_prompt` 和 `workflow` 模式不受影响——框架显式调用 Letta search API，passage 结果经过 `_result_to_doc`，source_ids 正常工作。
+
 ## 最小验收标准
 
 ```text

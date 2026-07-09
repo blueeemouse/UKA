@@ -80,6 +80,7 @@ class Mem0GMemoryMethod(RAGMethod):
         self._current_speaker_a: str | None = None
         self._current_speaker_b: str | None = None
         self._last_prepare_stats: dict[str, Any] = {}
+        self._source_map: dict[str, list[str]] = {}
 
     def _create_memory_runtime(self, config: Mem0GConfig):
         from mem0 import Memory
@@ -124,6 +125,7 @@ class Mem0GMemoryMethod(RAGMethod):
             if hasattr(self.memory, "close"):
                 self.memory.close()
         self.memory = None
+        self._source_map = {}
 
     def _llm_config(self, config: Mem0GConfig) -> dict[str, Any]:
         llm_config: dict[str, Any] = {
@@ -153,9 +155,10 @@ class Mem0GMemoryMethod(RAGMethod):
         sample: Sample,
         speaker_a: str,
         speaker_b: str,
-    ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    ) -> tuple[list[dict[str, str]], list[dict[str, str]], list[str]]:
         speaker_a_messages: list[dict[str, str]] = []
         speaker_b_messages: list[dict[str, str]] = []
+        turn_ids: list[str] = []
         for turn in sample.conversation_turns:
             speaker = str(turn.get("speaker") or "")
             timestamp = str(turn.get("timestamp") or "unknown time")
@@ -171,13 +174,15 @@ class Mem0GMemoryMethod(RAGMethod):
                 speaker_b_messages.append({"role": "user", "content": message_content})
             else:
                 raise ValueError(f"Unknown speaker in sample {sample.sample_id or sample.qid}: {speaker}")
-        return speaker_a_messages, speaker_b_messages
+            turn_ids.append(str(turn.get("turn_id") or ""))
+        return speaker_a_messages, speaker_b_messages, turn_ids
 
     def _session_batches(
         self,
         sample: Sample,
         messages: list[dict[str, str]],
-    ) -> list[tuple[str | None, str | None, list[dict[str, str]]]]:
+        turn_ids: list[str],
+    ) -> list[tuple[str | None, str | None, list[dict[str, str]], list[str]]]:
         turns_by_session: dict[str | None, list[int]] = defaultdict(list)
         message_index = 0
         for turn in sample.conversation_turns:
@@ -186,9 +191,10 @@ class Mem0GMemoryMethod(RAGMethod):
             turns_by_session[turn.get("session_id")].append(message_index)
             message_index += 1
 
-        batches: list[tuple[str | None, str | None, list[dict[str, str]]]] = []
+        batches: list[tuple[str | None, str | None, list[dict[str, str]], list[str]]] = []
         for session_id, indexes in turns_by_session.items():
             session_messages = [messages[index] for index in indexes]
+            session_turn_ids = [turn_ids[index] for index in indexes if index < len(turn_ids)]
             timestamp = None
             for turn in sample.conversation_turns:
                 if turn.get("session_id") == session_id:
@@ -196,8 +202,9 @@ class Mem0GMemoryMethod(RAGMethod):
                     break
             for start in range(0, len(session_messages), self.config.batch_size):
                 batch = session_messages[start : start + self.config.batch_size]
+                batch_turn_ids = session_turn_ids[start : start + self.config.batch_size]
                 if batch:
-                    batches.append((session_id, timestamp, batch))
+                    batches.append((session_id, timestamp, batch, batch_turn_ids))
         return batches
 
     def _extract_add_relations(self, add_result: Any) -> int:
@@ -209,6 +216,18 @@ class Mem0GMemoryMethod(RAGMethod):
                     return len(added)
         return 0
 
+    def _normalize_add_results(self, payload: Any) -> list[dict[str, Any]]:
+        if isinstance(payload, list):
+            return [item for item in payload if isinstance(item, dict)]
+        if isinstance(payload, dict):
+            for key in ("results", "memory", "memories"):
+                value = payload.get(key)
+                if isinstance(value, list):
+                    return [item for item in value if isinstance(item, dict)]
+            if payload.get("id") is not None:
+                return [payload]
+        return []
+
     def prepare_sample(self, sample: Sample) -> None:
         self._close_memory_runtime()
         self.memory = self._create_memory_runtime(self.config)
@@ -217,7 +236,7 @@ class Mem0GMemoryMethod(RAGMethod):
         speaker_a = str(sample.metadata.get("speaker_a") or "speaker_a")
         speaker_b = str(sample.metadata.get("speaker_b") or "speaker_b")
         speaker_a_user_id, speaker_b_user_id = self._user_ids(sample_id)
-        speaker_a_messages, speaker_b_messages = self._build_perspective_messages(
+        speaker_a_messages, speaker_b_messages, turn_ids = self._build_perspective_messages(
             sample, speaker_a, speaker_b
         )
 
@@ -229,7 +248,7 @@ class Mem0GMemoryMethod(RAGMethod):
             (speaker_a_user_id, speaker_a, speaker_a_messages),
             (speaker_b_user_id, speaker_b, speaker_b_messages),
         ):
-            for session_id, timestamp, batch in self._session_batches(sample, messages):
+            for session_id, timestamp, batch, batch_turn_ids in self._session_batches(sample, messages, turn_ids):
                 result = self.memory.add(
                     messages=batch,
                     user_id=user_id,
@@ -241,6 +260,10 @@ class Mem0GMemoryMethod(RAGMethod):
                     },
                     infer=self.config.infer,
                 )
+                for add_result in self._normalize_add_results(result):
+                    memory_id = str(add_result.get("id", "")).strip()
+                    if memory_id and batch_turn_ids:
+                        self._source_map[memory_id] = [tid for tid in batch_turn_ids if tid]
                 add_call_count += 1
                 batch_count += 1
                 total_graph_entities += self._extract_add_relations(result)
@@ -281,6 +304,7 @@ class Mem0GMemoryMethod(RAGMethod):
         return str(memory or "")
 
     def _memory_to_doc(self, item: dict[str, Any], user_id: str, index: int) -> Document:
+        memory_id = str(item.get("id") or f"{user_id}:memory:{index}")
         metadata = dict(item.get("metadata") or {})
         metadata.update(
             {
@@ -289,6 +313,7 @@ class Mem0GMemoryMethod(RAGMethod):
                 "hash": item.get("hash"),
                 "created_at": item.get("created_at"),
                 "updated_at": item.get("updated_at"),
+                "source_ids": self._source_map.get(memory_id, []),
             }
         )
         return Document(
