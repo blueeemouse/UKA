@@ -471,3 +471,64 @@ def extract_retrieved_texts_from_trace(
         for doc in docs
         if isinstance(doc, dict) and doc.get("text")
     ]
+
+
+# ---------------------------------------------------------------------------
+# Text-matching recall for LoCoMo
+# (turn-level gold: check if retrieved text contains gold turn content)
+# ---------------------------------------------------------------------------
+
+
+def build_locomo_gold_index(
+    conversation_turns: list[dict[str, Any]],
+    supporting_doc_ids: list[str],
+) -> dict[str, Any]:
+    """Build gold index for LoCoMo text-matching recall.
+
+    Unlike LongMemEval (where gold is session-level and all user turns
+    from gold sessions are indexed), LoCoMo gold is turn-level: only the
+    specific turns whose ``turn_id`` (dia_id) appears in
+    ``supporting_doc_ids`` are gold.
+
+    The returned index is compatible with :func:`calculate_text_match_recall`
+    so the same scoring pipeline works for both benchmarks.
+
+    Args:
+        conversation_turns: Turn records from the LoCoMo loader, each
+            with ``turn_id`` (dia_id), ``content``, and ``session_id``.
+        supporting_doc_ids: Gold evidence dia_ids (e.g. ``["D1:3"]``).
+
+    Returns:
+        Dict with ``gold_turn_ids``, ``gold_session_ids``, and
+        ``turn_records`` (only gold turns, not all turns).
+    """
+    gold_set = set(normalize_source_ids(supporting_doc_ids))
+
+    turn_records: list[dict[str, Any]] = []
+    gold_turn_ids: set[str] = set()
+    gold_session_ids: set[str] = set()
+
+    for turn in conversation_turns or []:
+        turn_id = str(turn.get("turn_id") or turn.get("dia_id") or "")
+        if not turn_id or turn_id not in gold_set:
+            continue
+        normalized_turn = normalize_text(
+            turn.get("content") or turn.get("text") or ""
+        )
+        session_id = str(turn.get("session_id") or "")
+        gold_turn_ids.add(turn_id)
+        gold_session_ids.add(session_id)
+        turn_records.append(
+            {
+                "turn_corpus_id": turn_id,
+                "session_corpus_id": session_id,
+                "normalized_text": normalized_turn,
+                "anchors": build_text_anchors(normalized_turn),
+            }
+        )
+
+    return {
+        "gold_turn_ids": gold_turn_ids,
+        "gold_session_ids": gold_session_ids,
+        "turn_records": turn_records,
+    }

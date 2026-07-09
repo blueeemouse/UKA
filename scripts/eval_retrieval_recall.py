@@ -48,6 +48,7 @@ if str(SRC) not in sys.path:
 
 from ragbench.metrics.retrieval_recall import (
     build_lme_gold_index,
+    build_locomo_gold_index,
     calculate_recall_any_all,
     calculate_recall_metrics,
     calculate_text_match_recall,
@@ -325,13 +326,14 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--data-path",
         default=None,
-        help="Path to raw benchmark data (required for LME text-matching turn-level recall).",
+        help="Path to raw benchmark data (enables text-matching recall: "
+        "LoCoMo raw JSON or LongMemEval cleaned JSON).",
     )
     parser.add_argument(
         "--no-text-match",
         action="store_true",
         default=False,
-        help="Disable text-matching recall for LME (only use id-based alignment).",
+        help="Disable text-matching recall (only use id-based alignment).",
     )
     return parser.parse_args()
 
@@ -363,6 +365,33 @@ def _load_lme_gold_index(
     return gold_indices
 
 
+def _load_locomo_gold_index(
+    data_path: str,
+    question_ids: set[str],
+) -> dict[str, dict[str, Any]]:
+    """Load LoCoMo raw data and build gold index per question.
+
+    Uses the LoCoMo loader to get standardized ``conversation_turns``,
+    then builds a text-match gold index per QA item from the specific
+    gold turns (``supporting_doc_ids`` / evidence).
+    """
+    from ragbench.data.loaders.locomo import load_locomo
+
+    samples = load_locomo(data_path)
+    gold_indices: dict[str, dict[str, Any]] = {}
+    for sample in samples:
+        sample_id = sample.sample_id or sample.qid
+        for qa_index, qa in enumerate(sample.qa_items or []):
+            qid = str(qa.get("qid") or f"{sample_id}_q{qa_index}")
+            if qid not in question_ids:
+                continue
+            evidence = qa.get("supporting_doc_ids") or []
+            gold_indices[qid] = build_locomo_gold_index(
+                sample.conversation_turns, evidence
+            )
+    return gold_indices
+
+
 def main() -> int:
     args = _parse_args()
     k_values = _parse_k_values(args.k_values)
@@ -386,19 +415,22 @@ def main() -> int:
 
     include_categories = _parse_categories(args.categories, args.benchmark)
 
-    # Load LME gold index for text-matching turn-level recall
-    lme_gold_indices: dict[str, dict[str, Any]] | None = None
+    # Load gold index for text-matching recall
+    gold_indices: dict[str, dict[str, Any]] | None = None
     text_match_enabled = (
-        args.benchmark == "longmemeval"
-        and not args.no_text_match
+        not args.no_text_match
         and args.data_path is not None
     )
     if text_match_enabled:
         question_ids = {str(p.get("qid") or "") for p in predictions}
-        lme_gold_indices = _load_lme_gold_index(args.data_path, question_ids)
-        print(f"Loaded LME gold index for {len(lme_gold_indices)} questions from {args.data_path}")
-    elif args.benchmark == "longmemeval" and not args.no_text_match and args.data_path is None:
-        print("Warning: --data-path not provided, text-matching recall will be skipped for LME")
+        if args.benchmark == "longmemeval":
+            gold_indices = _load_lme_gold_index(args.data_path, question_ids)
+            print(f"Loaded LME gold index for {len(gold_indices)} questions from {args.data_path}")
+        elif args.benchmark == "locomo":
+            gold_indices = _load_locomo_gold_index(args.data_path, question_ids)
+            print(f"Loaded LoCoMo gold index for {len(gold_indices)} questions from {args.data_path}")
+    elif not args.no_text_match and args.data_path is None:
+        print(f"Warning: --data-path not provided, text-matching recall will be skipped for {args.benchmark}")
 
     records: list[dict[str, Any]] = []
     modes_seen: dict[str, int] = defaultdict(int)
@@ -428,12 +460,12 @@ def main() -> int:
             k_values=k_values,
         )
 
-        # Text-matching turn-level recall for LME
-        if lme_gold_indices is not None and qid in lme_gold_indices:
+        # Text-matching recall (LoCoMo turn-level, LongMemEval turn+session-level)
+        if gold_indices is not None and qid in gold_indices:
             retrieved_texts = extract_retrieved_texts_from_trace(trace_record)
             text_metrics = calculate_text_match_recall(
                 retrieved_texts,
-                lme_gold_indices[qid],
+                gold_indices[qid],
                 k_values=k_values,
             )
             metrics.update(text_metrics)
@@ -463,7 +495,7 @@ def main() -> int:
         "text_match_recall": {
             "enabled": text_match_enabled,
             "data_path": args.data_path if text_match_enabled else None,
-            "n_gold_indices": len(lme_gold_indices) if lme_gold_indices else 0,
+            "n_gold_indices": len(gold_indices) if gold_indices else 0,
         },
         "n_evaluated": len(records),
         "n_skipped_no_gold": sum(
