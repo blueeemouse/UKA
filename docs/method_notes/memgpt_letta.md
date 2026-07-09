@@ -421,6 +421,59 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
 | `--llm-base-url URL` | 外部 answer LLM（仅 retrieval_prompt） |
 | `--run-id NAME` | 自定义 run id |
 
+## 检索召回率支持（source_ids 传递）
+
+### 问题
+
+Letta adapter 在 ingest 时将每个 session 的全部 turn 拼成一个文本块插入 archival memory。Letta 内部会自动 chunking 成 passage，passage 的 `doc_id` 是 Letta 内部 uuid（`passage-{uuid}`），与原始 turn 级 `dia_id`（LoCoMo）或 session 级 `answer_session_ids`（LongMemEval）失去关联。
+
+### 方案
+
+利用 Letta archival insert 已有的 **tags 机制**：`prepare_sample` 在插入每个 session 时，已将 `session_id` 作为 tag 写入 archival passage。因此只需在 `prepare_sample` 阶段额外构建 `session_id → [turn_id, ...]` 映射（`_session_turn_ids_map`），检索时从 passage 的 tags 中提取 `session_id`，反查映射得到该 session 的全部 turn_id 列表。
+
+### 粒度
+
+source_ids 粒度是 **session 级**——一个 passage 对应一个 session 的全部 turn_id，无论 Letta 把该 session 文本 chunking 成几个 passage、无论该 passage 实际包含哪几个 turn 的内容。这是 letta 的 insert 粒度决定的（per-session insert），无法更细。
+
+```
+Session 1, turns = [D1:0, D1:1, D1:2, D1:3]
+  → insert "Session 1 text..." with tags=[..., "session_1"]
+  → Letta chunks into passage-aaa, passage-bbb
+  → _session_turn_ids_map["session_1"] = ["D1:0", "D1:1", "D1:2", "D1:3"]
+
+search → passage-aaa (tags includes "session_1")
+  → _result_to_doc: lookup _session_turn_ids_map["session_1"]
+  → Document.metadata["source_ids"] = ["D1:0", "D1:1", "D1:2", "D1:3"]
+```
+
+### 改动点（4 处，均在 `letta.py`）
+
+1. **`__init__`**：新增 `self._session_turn_ids_map: dict[str, list[str]] = {}`。
+2. **`prepare_sample`**：遍历 `sample.conversation_turns`，按 `session_id` 分组收集 `turn_id`，构建 `_session_turn_ids_map`。
+3. **`_result_to_doc`**：遍历 passage 的 `tags`，找到在 `_session_turn_ids_map` 中的 tag（即 session_id），取出对应的 turn_id 列表写入 `metadata["source_ids"]`。
+4. **`cleanup_sample`**：清空 `_session_turn_ids_map`。
+
+### answer_mode 影响
+
+- **`retrieval_prompt`** 和 **`workflow`** 模式：使用 `_search_passages` → `_result_to_doc`，source_ids 会出现在 trace 的 `retrieved_docs` 中，recall 可计算。
+- **`agent_loop`** 模式：`retrieved_docs=[]`，agent 内部通过 tool call 检索，不经过 `_result_to_doc`，source_ids 不可用。recall 不可计算（与其他 trace 字段一样，agent_loop 模式的检索行为不透明）。
+
+### 与 mem0 / memorybank 的对比
+
+| 方面 | mem0 | memorybank | letta |
+|------|------|------------|-------|
+| 映射存储 | `_source_map: dict[memory_id, list]` | `_memory_doc_source_ids: list[list]` | `_session_turn_ids_map: dict[session_id, list]` |
+| 映射建立 | `memory.add()` 返回后 | 构建 memory_docs 时 | `prepare_sample` 开始时 |
+| 反查方式 | memory_id → source_map | doc index → source_ids list | tags 中的 session_id → map |
+| 粒度 | batch 级 | QA pair（turn 级）/ summary（session 级） | session 级 |
+| 失真程度 | 高（LLM extraction） | QA pair 低 / summary 高 | 高（session 级 + Letta chunking） |
+
+### 不需要改动的部分
+
+- **dataloader**：`conversation_turns[i].turn_id` 已是 dia_id（LoCoMo）或 `{session_id}:{turn_index}`（LongMemEval）。
+- **tags 机制**：`prepare_sample` 已在 insert 时写入 session_id tag，无需改动。
+- **runner**：已序列化整个 `Document.metadata`，`source_ids` 会自动出现在 trace 中。
+
 ## 最小验收标准
 
 ```text

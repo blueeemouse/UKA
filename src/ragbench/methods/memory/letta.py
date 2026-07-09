@@ -110,6 +110,7 @@ class MemGPTLettaMemoryMethod(RAGMethod):
         self._current_agent_name: str | None = None
         self._last_prepare_stats: dict[str, Any] = {}
         self._current_recall_memories: list[str] = []
+        self._session_turn_ids_map: dict[str, list[str]] = {}
 
     def _base_url(self, url: str) -> str:
         return str(url or "").rstrip("/")
@@ -266,6 +267,14 @@ class MemGPTLettaMemoryMethod(RAGMethod):
         t0 = time.perf_counter()
         agent_id, agent_name = self._create_agent(sample_id)
 
+        session_turn_ids: dict[str, list[str]] = defaultdict(list)
+        for turn in sample.conversation_turns:
+            sid = str(turn.get("session_id") or "")
+            tid = str(turn.get("turn_id") or "")
+            if sid and tid:
+                session_turn_ids[sid].append(tid)
+        self._session_turn_ids_map = dict(session_turn_ids)
+
         insert_count = 0
         truncation_warnings = []
         insert_t0 = time.perf_counter()
@@ -315,6 +324,7 @@ class MemGPTLettaMemoryMethod(RAGMethod):
         self._current_agent_id = None
         self._current_agent_name = None
         self._current_recall_memories = []
+        self._session_turn_ids_map = {}
 
     def _search_passages(self, question: str) -> tuple[list[dict[str, Any]], float]:
         if not self._current_agent_id:
@@ -337,14 +347,22 @@ class MemGPTLettaMemoryMethod(RAGMethod):
     def _result_to_doc(self, result: dict[str, Any]) -> Document:
         passage = result.get("passage") if isinstance(result.get("passage"), dict) else {}
         metadata = dict(passage.get("metadata") or {})
+        tags = passage.get("tags") or []
+        source_ids: list[str] = []
+        for tag in tags:
+            tag_str = str(tag)
+            if tag_str in self._session_turn_ids_map:
+                source_ids = self._session_turn_ids_map[tag_str]
+                break
         metadata.update(
             {
                 "source": "letta",
                 "agent_id": self._current_agent_id,
                 "agent_name": self._current_agent_name,
                 "created_at": passage.get("created_at"),
-                "tags": passage.get("tags") or [],
+                "tags": tags,
                 "search_metadata": result.get("metadata") or {},
+                "source_ids": source_ids,
             }
         )
         score = result.get("score")
