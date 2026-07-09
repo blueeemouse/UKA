@@ -114,11 +114,31 @@ Graphiti 的 entity extraction / edge extraction / community building 使用内�
 
 每个 sample 使用其 `sample_id` 作为 `group_id`，实现 graph partition 级别的隔离。不同 sample 的实体/边不会互相干扰。
 
+## 检索召回率支持（source_ids 传递）
+
+### 方案
+
+Zep 每个 turn 作为一个 episode 插入 Graphiti，episode 的 `name` 字段为 `"Turn {turn_id}"`（turn_id 即 dia_id 或 `{session_id}:{turn_index}`）。检索时从 episode 的 `name` 中 parse turn_id，写入 `Document.metadata["source_ids"]`。
+
+粒度是 **turn 级**（1 episode = 1 turn）。这是四种 memory 方法中最精确的 source_ids 粒度。
+
+与 MemoryData 的 zep 实现对比：MemoryData 用 chunk 级 `[LOCOMO_META]` text marker 嵌入 source_ids，query 时 regex parse 回来。我们的实现更干净——不污染文本，直接利用 episode name 元数据字段。
+
+### 改动点（1 处，在 `_run_zep_async.py` 的 `extract_docs` 中）
+
+- 对 episode：从 `item.name` parse turn_id（`"Turn {turn_id}"` → `turn_id`），写入 `metadata["source_ids"]`
+- 对 edge/node/community：`source_ids=[]`（Graphiti extraction 产生的实体/边为跨 turn 结构，无法映射到单个 turn）
+
+### 注意
+
+- **完整 trace 需要重跑**：现有 zep traces 中的 `retrieved_docs` 不含 `metadata.source_ids` 字段，召回率无法通过后处理计算。必须重跑才能拿到 source_ids。
+- **edge/node 无 source_ids**：Graphiti 的 entity/edge 是通过 LLM extraction 跨多个 turn 聚合而成的，`uuid` 是 Graphiti 内部生成的，无法映射回单个 turn_id。只有 episode 可以精确映射。
+
 ## Trace 指标
 
 | 字段 | 记录 |
 |------|------|
-| `retrieved_docs` | 每个 doc 含 `doc_id`、`text`、`score`（边的 distance）、`metadata.source`（edge/node/episode/community） |
+| `retrieved_docs` | 每个 doc 含 `doc_id`、`text`、`score`、`metadata.source`（edge/node/episode/community）、`metadata.source_ids`（episode 为 [turn_id]，其他为空列表） |
 | `prompt` | 完整 answer prompt |
 | `raw_completion` | LLM 原始输出 |
 | `token_usage` | LLM 调用的 prompt_tokens + completion_tokens |

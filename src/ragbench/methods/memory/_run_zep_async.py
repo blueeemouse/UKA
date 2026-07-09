@@ -72,8 +72,21 @@ def extract_docs(results) -> list[dict]:
         scores = getattr(results, sa, None) or []
         for i, item in enumerate(items):
             s = scores[i] if i < len(scores) else None
-            txt = str(getattr(item, "content", "")) if label == "episode" else f"{getattr(item, 'name', '')}: {getattr(item, 'fact' if label == 'edge' else 'summary', '')}"
-            docs.append({"doc_id": str(getattr(item, "uuid", f"{label}:{i}")), "text": txt, "score": s, "source": label})
+            source_ids: list[str] = []
+            if label == "episode":
+                txt = str(getattr(item, "content", ""))
+                name = str(getattr(item, "name", ""))
+                if name.startswith("Turn "):
+                    source_ids = [name[5:]]
+            else:
+                txt = f"{getattr(item, 'name', '')}: {getattr(item, 'fact' if label == 'edge' else 'summary', '')}"
+            docs.append({
+                "doc_id": str(getattr(item, "uuid", f"{label}:{i}")),
+                "text": txt,
+                "score": s,
+                "source": label,
+                "metadata": {"source_ids": source_ids},
+            })
     return docs
 
 
