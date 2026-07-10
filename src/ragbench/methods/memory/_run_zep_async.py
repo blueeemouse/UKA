@@ -49,13 +49,16 @@ def parse_ts(ts: str | None):
 
 def search_ctx(results) -> str:
     sec = []
-    for label, attr, n in [("Edges", "edges", 10), ("Nodes", "nodes", 10), ("Episodes", "episodes", 5)]:
+    for label, attr, n in [("Edges", "edges", 5), ("Nodes", "nodes", 5), ("Episodes", "episodes", None), ("Communities", "communities", 3)]:
         try:
             items = getattr(results, attr, []) or []
             lines = []
-            for e in items[:n]:
+            entries = items if n is None else items[:n]
+            for e in entries:
                 if label == "Episodes":
                     lines.append(f"{getattr(e, 'source_description', '')}: {getattr(e, 'content', '')}")
+                elif label == "Communities":
+                    lines.append(f"{getattr(e, 'name', '')}: {getattr(e, 'summary', '')}")
                 else:
                     lines.append(f"{getattr(e, 'name', '')}: {getattr(e, 'fact' if label == 'Edges' else 'summary', '')}")
             if lines:

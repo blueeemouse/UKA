@@ -74,6 +74,19 @@ answer(query):
 每个 `add_episode` 调用在 `_run_zep_async.py` 中被 try/except 包裹，
 单个 episode 的 JSON 解析失败不会中断整个 sample（参考 memory-in-the-llm-era 的做法）。
 
+### Answer Context 的各粒度 limits
+
+zep 检索返回四种粒度（edges、nodes、episodes、communities），每种粒度独立取 top 条拼入 answer prompt。与 Memory-in-the-LLM-Era 和 MemoryData zep_local 一致，各粒度 limits **硬编码**，不受 `top_k` 参数控制：
+
+| 粒度 | limit | 说明 |
+|------|-------|------|
+| Edges | 5 | 实体关系（name: fact） |
+| Nodes | 5 | 实体节点（name: summary） |
+| Episodes | **ALL**（不截断） | 原始对话轮次（source_description: content）。source_ids 仅从此粒度提取，保留全部是为了最大化 recall 计算基数 |
+| Communities | 3 | 社区摘要（name: summary） |
+
+与 RAG 方法不同，zep 不是"取 top-k 个 doc"，而是"每种粒度各取若干条"。这是 zep 方法本身的特征——edges/nodes/episodes 是三种不同性质的信息，不混合排序。answer context 按 `Edges → Nodes → Episodes → Communities` 顺序拼接为章节。
+
 ## Prompt
 
 ### Answer prompt

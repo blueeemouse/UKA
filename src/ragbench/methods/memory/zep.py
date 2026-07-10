@@ -265,7 +265,7 @@ class ZepMemoryMethod(RAGMethod):
     def _extract_retrieved_facts(self, results: Any) -> dict[str, list[str]]:
         retrieved: dict[str, list[str]] = {"Edges": [], "Nodes": [], "Episodes": [], "Communities": []}
         try:
-            for edge in (results.edges or [])[: self.config.top_k]:
+            for edge in (results.edges or [])[:5]:
                 fact = edge.fact or edge.name or ""
                 parts = [fact]
                 if hasattr(edge, "valid_at") and edge.valid_at:
@@ -276,14 +276,14 @@ class ZepMemoryMethod(RAGMethod):
         except Exception:
             pass
         try:
-            for node in (results.nodes or [])[: self.config.top_k]:
+            for node in (results.nodes or [])[:5]:
                 name = node.name or ""
                 summary = node.summary or ""
                 retrieved["Nodes"].append(f"{name}: {summary}")
         except Exception:
             pass
         try:
-            for episode in (results.episodes or [])[:5]:
+            for episode in (results.episodes or []):
                 desc = getattr(episode, "source_description", "") or ""
                 content = getattr(episode, "content", "") or ""
                 retrieved["Episodes"].append(f"{desc}: {content}")
