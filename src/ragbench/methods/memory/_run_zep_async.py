@@ -67,7 +67,7 @@ def search_ctx(results) -> str:
 
 def extract_docs(results) -> list[dict]:
     docs = []
-    for label, attr, sa in [("edge", "edges", "edge_reranker_scores"), ("node", "nodes", "node_reranker_scores"), ("episode", "episodes", "episode_reranker_scores"), ("community", "communities", "community_reranker_scores")]:
+    for label, attr, sa in [("episode", "episodes", "episode_reranker_scores"), ("node", "nodes", "node_reranker_scores"), ("edge", "edges", "edge_reranker_scores"), ("community", "communities", "community_reranker_scores")]:
         items = getattr(results, attr, None) or []
         scores = getattr(results, sa, None) or []
         for i, item in enumerate(items):
