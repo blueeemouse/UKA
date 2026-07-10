@@ -178,6 +178,11 @@ neo4j_database: neo4j
 
 默认为 FalkorDB embedded（最方便本地跑）。需对齐参考仓库时切换到 Neo4j。
 
+**Neo4j Community Edition 注意**：不支持 `CREATE DATABASE`，单实例只有一个 `neo4j` 数据库。并行运行不同实验时无法通过 database name 隔离。解决方案：
+- **并行跑**：使用 FalkorDB embedded（默认）
+- **单实验对齐**：起 Neo4j 容器，`neo4j_database` 保持默认 `"neo4j"` 即可
+- **多实验串行**：每次启动前 `docker rm -f` 旧容器再 `docker run` 新容器，确保数据清空
+
 ### 时间戳解析
 
 `reference_time` 是 Graphiti 时序推理的关键输入。`_parse_timestamp` 按顺序尝试以下格式，均失败则 `raise ValueError`（不静默回退）：
