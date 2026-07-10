@@ -124,15 +124,16 @@ Zep 每个 turn 作为一个 episode 插入 Graphiti，episode 的 `name` 字段
 
 与 MemoryData 的 zep 实现对比：MemoryData 用 chunk 级 `[LOCOMO_META]` text marker 嵌入 source_ids，query 时 regex parse 回来。我们的实现更干净——不污染文本，直接利用 episode name 元数据字段。
 
-### 改动点（1 处，在 `_run_zep_async.py` 的 `extract_docs` 中）
+### 改动点（1 处在 `_run_zep_async.py` 的 `extract_docs` 中，已 commit 两轮）
 
-- 对 episode：从 `item.name` parse turn_id（`"Turn {turn_id}"` → `turn_id`），写入 `metadata["source_ids"]`
-- 对 edge/node/community：`source_ids=[]`（Graphiti extraction 产生的实体/边为跨 turn 结构，无法映射到单个 turn）
+1. 对 episode：从 `item.name` parse turn_id（`"Turn {turn_id}"` → `turn_id`），写入 `metadata["source_ids"]`。对 edge/node/community：`source_ids=[]`。
+2. **Episode 优先排序**：`extract_docs` 按 episode → node → edge → community 顺序组装 `retrieved_docs`，确保 episode（有 source_ids）排在最前，recall@k 优先命中 episode。对齐 MemoryData 仅对 episode 计算 recall 的做法。
 
 ### 注意
 
-- **完整 trace 需要重跑**：现有 zep traces 中的 `retrieved_docs` 不含 `metadata.source_ids` 字段，召回率无法通过后处理计算。必须重跑才能拿到 source_ids。
-- **edge/node 无 source_ids**：Graphiti 的 entity/edge 是通过 LLM extraction 跨多个 turn 聚合而成的，`uuid` 是 Graphiti 内部生成的，无法映射回单个 turn_id。只有 episode 可以精确映射。
+- **answer context 与 recall 解耦**：`search_ctx` 保持 Edges → Nodes → Episodes → Communities 章节拼接（给 LLM 看的 prompt），顺序不受 `extract_docs` 影响。
+- **edge/node 无 source_ids**：Graphiti 的 entity/edge 通过 LLM extraction 跨多个 turn 聚合而成，无法映射回单个 turn_id。只有 episode 可以 1:1 映射。
+- **完整 trace 需要重跑**：现有 zep traces 不含 `metadata.source_ids` 字段。
 
 ## Trace 指标
 
