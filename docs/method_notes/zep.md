@@ -137,19 +137,46 @@ Graphiti 的 entity extraction / edge extraction / community building 使用内�
 
 ## Graph Database
 
-使用 **FalkorDB**（基于 Redis 的图数据库），通过 `FalkorDriver` 连接。
+Graphiti 支持多种图数据库驱动。通过 method config 选择：
 
-### 两种运行模式
+### FalkorDB embedded（默认）
 
-1. **FalkorDB 独立服务**（Docker）:
-   ```bash
-   docker run -p 6379:6379 falkordb/falkordb
-   ```
-2. **Falkordblite 嵌入式**（无需 Docker，Python ≥ 3.12）:
-   ```bash
-   pip install falkordblite
-   ```
-   嵌入式模式在进程内启动图数据库，无需外部服务。
+无需外部服务，进程内启动图数据库（基于 `redislite`）。
+
+```yaml
+falkordb_embedded: true
+```
+
+### FalkorDB standalone
+
+```bash
+docker run -p 6379:6379 falkordb/falkordb
+```
+
+```yaml
+falkordb_embedded: false
+falkordb_host: localhost
+falkordb_port: 6379
+```
+
+### Neo4j（对齐 MemoryData / Memory-in-the-LLM-Era）
+
+两个参考实现均使用 Neo4j。需要先启动 Neo4j 服务：
+
+```bash
+docker run -p 7687:7687 -p 7474:7474 -e NEO4J_AUTH=neo4j/neo4jneo4j neo4j:5
+```
+
+```yaml
+neo4j_enabled: true
+falkordb_embedded: false
+neo4j_uri: bolt://localhost:7687
+neo4j_user: neo4j
+neo4j_password: neo4jneo4j
+neo4j_database: neo4j
+```
+
+默认为 FalkorDB embedded（最方便本地跑）。需对齐参考仓库时切换到 Neo4j。
 
 ### 时间戳解析
 

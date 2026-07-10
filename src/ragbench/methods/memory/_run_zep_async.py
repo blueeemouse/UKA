@@ -235,8 +235,26 @@ def create_graphiti(method_config: dict[str, Any]):
     llm = RobustOpenAIGenericClient(config=lc)
     emb = OpenAIEmbedder(config=OpenAIEmbedderConfig(embedding_model=emb_model, api_key="EMPTY", base_url=emb_url, embedding_dim=emb_dim))
     ce = OpenAIRerankerClient(config=lc)
-    import redislite
-    drv = FalkorDriver(falkor_db=redislite.AsyncFalkorDB())
+
+    if method_config.get("neo4j_enabled"):
+        from graphiti_core.driver.neo4j_driver import Neo4jDriver
+        drv = Neo4jDriver(
+            uri=str(method_config.get("neo4j_uri", "bolt://localhost:7687")),
+            user=method_config.get("neo4j_user", "neo4j"),
+            password=method_config.get("neo4j_password", "neo4jneo4j"),
+            database=str(method_config.get("neo4j_database", "neo4j")),
+        )
+    elif method_config.get("falkordb_embedded", True):
+        import redislite
+        drv = FalkorDriver(falkor_db=redislite.AsyncFalkorDB())
+    else:
+        drv = FalkorDriver(
+            host=str(method_config.get("falkordb_host", "localhost")),
+            port=int(method_config.get("falkordb_port", 6379)),
+            username=method_config.get("falkordb_username"),
+            password=method_config.get("falkordb_password"),
+            database=str(method_config.get("falkordb_database", "default_db")),
+        )
     return Graphiti(llm_client=llm, embedder=emb, cross_encoder=ce, graph_driver=drv, store_raw_episode_content=True)
 
 
