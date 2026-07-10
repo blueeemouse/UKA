@@ -119,6 +119,7 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
 
     from graphiti_core.nodes import EpisodeType
 
+    add_call_count = 0
     for turn in sample.conversation_turns:
         content = str(turn.get("content", "")).strip()
         speaker = str(turn.get("speaker", "")).strip()
@@ -137,11 +138,15 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
                 reference_time=parse_ts(turn.get("timestamp")),
                 group_id=sample_id,
             )
+            add_call_count += 1
         except Exception as exc:
             print(f"  [skip] episode {turn.get('turn_id', '')}: {exc}", flush=True)
 
+    community_t0 = 0.0
     if not skip_community:
+        community_t0 = time.perf_counter()
         await graphiti.build_communities(group_ids=[sample_id])
+    community_s = time.perf_counter() - community_t0 if community_t0 else 0.0
     prep_s = time.perf_counter() - t0
 
     for qa in sample.qa_items:
@@ -149,7 +154,9 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
         if not q:
             continue
         at0 = time.perf_counter()
+        search_t0 = time.perf_counter()
         results = await graphiti.search_(q, group_ids=[sample_id])
+        search_ms = (time.perf_counter() - search_t0) * 1000.0
         ctx = search_ctx(results)
         docs = extract_docs(results)
         episode_source_id_groups: list[list[str]] = [
@@ -158,24 +165,16 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
             for name in [str(getattr(ep, "name", ""))]
             if name.startswith("Turn ")
         ]
-        extra: dict[str, Any] = {
-            "n_docs": len(docs),
-            "prepare_s": prep_s,
-            "n_edges": len(getattr(results, "edges", []) or []),
-            "n_nodes": len(getattr(results, "nodes", []) or []),
-            "n_episodes": len(getattr(results, "episodes", []) or []),
-            "n_communities": len(getattr(results, "communities", []) or []),
-        }
-        if episode_source_id_groups:
-            extra["episode_source_id_groups"] = episode_source_id_groups
-        pred, err = "", None
+        pred, err, tok, llm_ms = "", None, {"prompt_tokens": 0, "completion_tokens": 0}, 0.0
         if ctx.strip():
             try:
+                llm_t0 = time.perf_counter()
                 resp = await answer_client.chat.completions.create(
                     model=llm_model,
                     messages=[{"role": "system", "content": ANSWER_SYSTEM_PROMPT}, {"role": "user", "content": ANSWER_USER_PROMPT.format(context_str=ctx, question=q)}],
                     max_tokens=answer_max_tokens, temperature=0.0,
                 )
+                llm_ms = (time.perf_counter() - llm_t0) * 1000.0
                 pred = resp.choices[0].message.content.strip()
                 usage = resp.usage
                 tok = {
@@ -184,7 +183,22 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
                 }
             except Exception as e:
                 import traceback; err = traceback.format_exc()
-        lat = (time.perf_counter() - at0) * 1000
+        lat = (time.perf_counter() - at0) * 1000.0
+        extra: dict[str, Any] = {
+            "n_docs": len(docs),
+            "prepare_s": prep_s,
+            "search_latency_ms": search_ms,
+            "llm_latency_ms": llm_ms,
+            "add_episode_call_count": add_call_count,
+            "build_communities_latency_ms": community_s if not skip_community else 0.0,
+            "prepare_token_usage_available": False,
+            "n_edges": len(getattr(results, "edges", []) or []),
+            "n_nodes": len(getattr(results, "nodes", []) or []),
+            "n_episodes": len(getattr(results, "episodes", []) or []),
+            "n_communities": len(getattr(results, "communities", []) or []),
+        }
+        if episode_source_id_groups:
+            extra["episode_source_id_groups"] = episode_source_id_groups
         pred_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "question": q, "gold_answers": [qa.get("answer", "")], "prediction": pred, "category": qa.get("category"), "error": err}, ensure_ascii=False) + "\n")
         pred_file.flush()
         trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": tok, "latency_ms": lat, "extra": extra}, ensure_ascii=False) + "\n")
