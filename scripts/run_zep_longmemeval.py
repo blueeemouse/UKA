@@ -11,6 +11,7 @@ import argparse
 import datetime as dt
 import json
 import random
+import re
 import shlex
 import subprocess
 import sys
@@ -84,6 +85,11 @@ def _make_run_id(method: str, dataset: str, model: str, seed: int, top_k: int | 
     return f"{method}__{dataset}__{model}__seed{seed}__top{top_k or 0}__{dt.datetime.now():%Y%m%d-%H%M}"
 
 
+def _safe_db_name(name: str) -> str:
+    safe = re.sub(r"[^a-zA-Z0-9_.-]", "_", name)
+    return safe.lstrip("_.-")[:250]
+
+
 def _set_torch_seed(seed: int) -> dict[str, Any]:
     try:
         import torch
@@ -137,6 +143,9 @@ def main() -> int:
         model=_short_model_name(llm_config.get("model")),
         seed=seed, top_k=top_k,
     )
+
+    if method_config.get("neo4j_enabled") and not method_config.get("neo4j_database"):
+        method_config["neo4j_database"] = f"zep_{_safe_db_name(run_id)}"
 
     random.seed(seed)
     np.random.seed(seed)
