@@ -67,7 +67,7 @@ def search_ctx(results) -> str:
 
 def extract_docs(results) -> list[dict]:
     docs = []
-    for label, attr, sa in [("episode", "episodes", "episode_reranker_scores"), ("node", "nodes", "node_reranker_scores"), ("edge", "edges", "edge_reranker_scores"), ("community", "communities", "community_reranker_scores")]:
+    for label, attr, sa in [("edge", "edges", "edge_reranker_scores"), ("node", "nodes", "node_reranker_scores"), ("episode", "episodes", "episode_reranker_scores"), ("community", "communities", "community_reranker_scores")]:
         items = getattr(results, attr, None) or []
         scores = getattr(results, sa, None) or []
         for i, item in enumerate(items):
@@ -131,6 +131,22 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
         results = await graphiti.search_(q, group_ids=[sample_id])
         ctx = search_ctx(results)
         docs = extract_docs(results)
+        episode_source_id_groups: list[list[str]] = [
+            [name[5:]]
+            for ep in getattr(results, "episodes", []) or []
+            for name in [str(getattr(ep, "name", ""))]
+            if name.startswith("Turn ")
+        ]
+        extra: dict[str, Any] = {
+            "n_docs": len(docs),
+            "prepare_s": prep_s,
+            "n_edges": len(getattr(results, "edges", []) or []),
+            "n_nodes": len(getattr(results, "nodes", []) or []),
+            "n_episodes": len(getattr(results, "episodes", []) or []),
+            "n_communities": len(getattr(results, "communities", []) or []),
+        }
+        if episode_source_id_groups:
+            extra["episode_source_id_groups"] = episode_source_id_groups
         pred, err = "", None
         if ctx.strip():
             try:
@@ -145,7 +161,7 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
         lat = (time.perf_counter() - at0) * 1000
         pred_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "question": q, "gold_answers": [qa.get("answer", "")], "prediction": pred, "category": qa.get("category"), "error": err}, ensure_ascii=False) + "\n")
         pred_file.flush()
-        trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": {}, "latency_ms": lat, "extra": {"n_docs": len(docs), "prepare_s": prep_s}}, ensure_ascii=False) + "\n")
+        trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": {}, "latency_ms": lat, "extra": extra}, ensure_ascii=False) + "\n")
         trace_file.flush()
 
 

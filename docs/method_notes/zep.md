@@ -124,10 +124,14 @@ Zep 每个 turn 作为一个 episode 插入 Graphiti，episode 的 `name` 字段
 
 与 MemoryData 的 zep 实现对比：MemoryData 用 chunk 级 `[LOCOMO_META]` text marker 嵌入 source_ids，query 时 regex parse 回来。我们的实现更干净——不污染文本，直接利用 episode name 元数据字段。
 
-### 改动点（1 处在 `_run_zep_async.py` 的 `extract_docs` 中，已 commit 两轮）
+### 改动点
 
-1. 对 episode：从 `item.name` parse turn_id（`"Turn {turn_id}"` → `turn_id`），写入 `metadata["source_ids"]`。对 edge/node/community：`source_ids=[]`。
-2. **Episode 优先排序**：`extract_docs` 按 episode → node → edge → community 顺序组装 `retrieved_docs`，确保 episode（有 source_ids）排在最前，recall@k 优先命中 episode。对齐 MemoryData 仅对 episode 计算 recall 的做法。
+**`_run_zep_async.py`**：
+1. `extract_docs` 对 episode 从 `item.name` parse turn_id → `metadata["source_ids"]`，对 edge/node/community 写空列表。
+2. `process_sample` 额外提取 `episode_source_id_groups` 写入 `trace.extra`，**独立于 `retrieved_docs` 的混合排序**，对齐 MemoryData 仅对 episode 计算 recall 的做法。
+
+**`scripts/eval_retrieval_recall.py`**：
+- `_detect_retrieval_mode` 和 `_compute_recall_for_trace` 优先检查 `trace.extra.episode_source_id_groups`，存在则直接用它算 recall，跳过 `retrieved_docs[*].metadata.source_ids` 的提取。
 
 ### 注意
 

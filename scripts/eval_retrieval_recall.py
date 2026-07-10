@@ -133,13 +133,17 @@ def _invocation() -> dict[str, Any]:
 def _detect_retrieval_mode(trace_record: dict[str, Any], benchmark: str) -> str:
     """Detect whether a trace uses source_ids (memory method) or doc_id (RAG).
 
-    Returns "source_ids", "doc_id", "session_id", or "none".
+    Returns "episode_source_ids", "source_ids", "doc_id", "session_id", or "none".
 
     Priority:
+    0. episode_source_id_groups (zep episode-only recall) — always preferred if present.
     1. source_ids (memory methods) — always preferred if present.
     2. For LoCoMo: doc_id (turn-level dia_id).
     3. For LongMemEval: metadata.session_id (session-level).
     """
+    extra = trace_record.get("extra") or {}
+    if extra.get("episode_source_id_groups"):
+        return "episode_source_ids"
     docs = trace_record.get("retrieved_docs") or []
     if not docs:
         return "none"
@@ -166,6 +170,18 @@ def _compute_recall_for_trace(
     k_values: tuple[int, ...],
 ) -> dict[str, float]:
     """Compute recall metrics for a single trace record."""
+    extra = trace_record.get("extra") or {}
+    if extra.get("episode_source_id_groups"):
+        groups = extra["episode_source_id_groups"]
+        groups = [normalize_source_ids(g) for g in (groups or [])]
+        recall = calculate_recall_metrics(
+            groups, gold_ids, k_values=k_values, session_level=session_level,
+        )
+        recall_any_all = calculate_recall_any_all(
+            groups, gold_ids, k_values=k_values, session_level=session_level,
+        )
+        return {**recall, **recall_any_all}
+
     mode = _detect_retrieval_mode(trace_record, benchmark)
 
     if mode == "source_ids":
