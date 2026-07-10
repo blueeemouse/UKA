@@ -59,8 +59,17 @@ def search_ctx(results) -> str:
                     lines.append(f"{getattr(e, 'source_description', '')}: {getattr(e, 'content', '')}")
                 elif label == "Communities":
                     lines.append(f"{getattr(e, 'name', '')}: {getattr(e, 'summary', '')}")
+                elif label == "Edges":
+                    name = getattr(e, "name", "")
+                    fact = getattr(e, "fact", "")
+                    parts = [f"{name}: {fact}"]
+                    if getattr(e, "valid_at", None):
+                        parts.append(f"(valid from: {e.valid_at})")
+                    if getattr(e, "invalid_at", None):
+                        parts.append(f"(valid until: {e.invalid_at})")
+                    lines.append(" ".join(parts))
                 else:
-                    lines.append(f"{getattr(e, 'name', '')}: {getattr(e, 'fact' if label == 'Edges' else 'summary', '')}")
+                    lines.append(f"{getattr(e, 'name', '')}: {getattr(e, 'summary', '')}")
             if lines:
                 sec.append(f"[{label}]\n" + "\n".join(lines))
         except Exception:
@@ -81,6 +90,15 @@ def extract_docs(results) -> list[dict]:
                 name = str(getattr(item, "name", ""))
                 if name.startswith("Turn "):
                     source_ids = [name[5:]]
+            elif label == "edge":
+                n = getattr(item, "name", "")
+                f = getattr(item, "fact", "")
+                parts = [f"{n}: {f}"]
+                if getattr(item, "valid_at", None):
+                    parts.append(f"(valid from: {item.valid_at})")
+                if getattr(item, "invalid_at", None):
+                    parts.append(f"(valid until: {item.invalid_at})")
+                txt = " ".join(parts)
             else:
                 txt = f"{getattr(item, 'name', '')}: {getattr(item, 'fact' if label == 'edge' else 'summary', '')}"
             docs.append({
@@ -159,12 +177,17 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
                     max_tokens=answer_max_tokens, temperature=0.0,
                 )
                 pred = resp.choices[0].message.content.strip()
+                usage = resp.usage
+                tok = {
+                    "prompt_tokens": usage.prompt_tokens if usage else 0,
+                    "completion_tokens": usage.completion_tokens if usage else 0,
+                }
             except Exception as e:
                 import traceback; err = traceback.format_exc()
         lat = (time.perf_counter() - at0) * 1000
         pred_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "question": q, "gold_answers": [qa.get("answer", "")], "prediction": pred, "category": qa.get("category"), "error": err}, ensure_ascii=False) + "\n")
         pred_file.flush()
-        trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": {}, "latency_ms": lat, "extra": extra}, ensure_ascii=False) + "\n")
+        trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": tok, "latency_ms": lat, "extra": extra}, ensure_ascii=False) + "\n")
         trace_file.flush()
 
 

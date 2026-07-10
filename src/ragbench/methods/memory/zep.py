@@ -266,13 +266,14 @@ class ZepMemoryMethod(RAGMethod):
         retrieved: dict[str, list[str]] = {"Edges": [], "Nodes": [], "Episodes": [], "Communities": []}
         try:
             for edge in (results.edges or [])[:5]:
-                fact = edge.fact or edge.name or ""
-                parts = [fact]
+                name = edge.name or ""
+                fact = edge.fact or ""
+                parts = [f"{name}: {fact}"]
                 if hasattr(edge, "valid_at") and edge.valid_at:
                     parts.append(f"(valid from: {edge.valid_at})")
                 if hasattr(edge, "invalid_at") and edge.invalid_at:
                     parts.append(f"(valid until: {edge.invalid_at})")
-                retrieved["Edges"].append(": ".join(parts))
+                retrieved["Edges"].append(" ".join(parts))
         except Exception:
             pass
         try:
