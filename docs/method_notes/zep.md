@@ -91,9 +91,45 @@ zep 检索返回四种粒度（edges、nodes、episodes、communities），每�
 
 ### Answer prompt
 
-与 Mem0 风格一致，要求短答案（less than 5-6 words），关注 retrieved context。
+`_run_zep_async.py` 的 answer prompt 对齐 Memory-in-the-LLM-Era / MemoryData zep_local：
 
-注意：Zep 库本身**不提供** answer prompt，只负责 memory ingestion 和 retrieval。本 prompt 为自实现。
+**System prompt:**
+```
+You are a helpful expert assistant answering user questions from retrieved conversation memories.
+Answer briefly and precisely using only the provided context. If the context is insufficient, abstain.
+
+When interpreting memories, use the timestamp to determine when an event happened, not when someone talked about it.
+
+Example:
+Memory: (2023-03-15T16:33:00Z) I went to the vet yesterday.
+Question: What day did I go to the vet?
+Correct answer: March 15, 2023
+```
+
+**User prompt:**
+```
+# CONTEXT
+{context_str}
+
+# QUESTION
+{question}
+
+Answer briefly and directly based only on the context. The answer should be less than 5-6 words.
+```
+
+时序指令和示例来自 Memory-in-the-LLM-Era，MemoryData 有指令无示例。两者都有 "use the timestamp to determine when an event happened, not when someone talked about it"。
+
+`zep.py`（RAGMethod 版本）使用独立的 `DEFAULT_ANSWER_PROMPT`，包含 7 条 numbered instructions，风格不同。当前实际跑的是 `_run_zep_async.py`，`zep.py` 未启用。
+
+### Edge 时间标注
+
+edge 格式化与 MemoryData / Memory-in-the-LLM-Era 对齐：
+
+```
+{name}: {fact}(Expired at: ...)(Valid from: ...)(Valid until: ...)
+```
+
+三个时间字段均从 Graphiti `EntityEdge` 对象直接读取，无额外处理。
 
 ### 方法内部 prompt（Graphiti 自带）
 
