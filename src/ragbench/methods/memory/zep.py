@@ -269,11 +269,13 @@ class ZepMemoryMethod(RAGMethod):
                 name = edge.name or ""
                 fact = edge.fact or ""
                 parts = [f"{name}: {fact}"]
+                if hasattr(edge, "expired_at") and edge.expired_at:
+                    parts.append(f"(Expired at: {edge.expired_at})")
                 if hasattr(edge, "valid_at") and edge.valid_at:
-                    parts.append(f"(valid from: {edge.valid_at})")
+                    parts.append(f"(Valid from: {edge.valid_at})")
                 if hasattr(edge, "invalid_at") and edge.invalid_at:
-                    parts.append(f"(valid until: {edge.invalid_at})")
-                retrieved["Edges"].append(" ".join(parts))
+                    parts.append(f"(Valid until: {edge.invalid_at})")
+                retrieved["Edges"].append("".join(parts))
         except Exception:
             pass
         try:

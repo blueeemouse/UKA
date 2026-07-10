@@ -9,7 +9,14 @@ from typing import Any
 
 
 ANSWER_SYSTEM_PROMPT = """You are a helpful expert assistant answering user questions from retrieved conversation memories.
-Answer briefly and precisely using only the provided context. If the context is insufficient, abstain."""
+Answer briefly and precisely using only the provided context. If the context is insufficient, abstain.
+
+When interpreting memories, use the timestamp to determine when an event happened, not when someone talked about it.
+
+Example:
+Memory: (2023-03-15T16:33:00Z) I went to the vet yesterday.
+Question: What day did I go to the vet?
+Correct answer: March 15, 2023"""
 
 ANSWER_USER_PROMPT = """# CONTEXT
 {context_str}
@@ -63,11 +70,13 @@ def search_ctx(results) -> str:
                     name = getattr(e, "name", "")
                     fact = getattr(e, "fact", "")
                     parts = [f"{name}: {fact}"]
+                    if getattr(e, "expired_at", None):
+                        parts.append(f"(Expired at: {e.expired_at})")
                     if getattr(e, "valid_at", None):
-                        parts.append(f"(valid from: {e.valid_at})")
+                        parts.append(f"(Valid from: {e.valid_at})")
                     if getattr(e, "invalid_at", None):
-                        parts.append(f"(valid until: {e.invalid_at})")
-                    lines.append(" ".join(parts))
+                        parts.append(f"(Valid until: {e.invalid_at})")
+                    lines.append("".join(parts))
                 else:
                     lines.append(f"{getattr(e, 'name', '')}: {getattr(e, 'summary', '')}")
             if lines:
@@ -94,11 +103,13 @@ def extract_docs(results) -> list[dict]:
                 n = getattr(item, "name", "")
                 f = getattr(item, "fact", "")
                 parts = [f"{n}: {f}"]
+                if getattr(item, "expired_at", None):
+                    parts.append(f"(Expired at: {item.expired_at})")
                 if getattr(item, "valid_at", None):
-                    parts.append(f"(valid from: {item.valid_at})")
+                    parts.append(f"(Valid from: {item.valid_at})")
                 if getattr(item, "invalid_at", None):
-                    parts.append(f"(valid until: {item.invalid_at})")
-                txt = " ".join(parts)
+                    parts.append(f"(Valid until: {item.invalid_at})")
+                txt = "".join(parts)
             else:
                 txt = f"{getattr(item, 'name', '')}: {getattr(item, 'fact' if label == 'edge' else 'summary', '')}"
             docs.append({
