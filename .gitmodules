@@ -12,3 +12,6 @@
 	path = third_party/mem0-g
 	url = https://github.com/blueeemouse/mem0.git
 	branch = llm-knowledgearena-mem0-graph
+[submodule "third_party/a-mem"]
+	path = third_party/a-mem
+	url = https://github.com/WujiangXu/AgenticMemory
