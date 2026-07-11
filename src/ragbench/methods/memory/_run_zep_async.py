@@ -210,7 +210,7 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
         }
         if episode_source_id_groups:
             extra["episode_source_id_groups"] = episode_source_id_groups
-        pred_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "question": q, "gold_answers": [qa.get("answer", "")], "prediction": pred, "category": qa.get("category"), "error": err}, ensure_ascii=False) + "\n")
+        pred_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "question": q, "gold_answers": [qa.get("answer", "")], "supporting_doc_ids": qa.get("supporting_doc_ids", []), "prediction": pred, "category": qa.get("category"), "error": err}, ensure_ascii=False) + "\n")
         pred_file.flush()
         trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": tok, "latency_ms": lat, "extra": extra}, ensure_ascii=False) + "\n")
         trace_file.flush()

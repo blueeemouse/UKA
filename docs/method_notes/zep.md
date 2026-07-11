@@ -161,27 +161,64 @@ falkordb_port: 6379
 
 ### Neo4j（对齐 MemoryData / Memory-in-the-LLM-Era）
 
-两个参考实现均使用 Neo4j。需要先启动 Neo4j 服务：
+两个参考实现均使用 Neo4j。需要先启动 Neo4j 服务。
+
+**注意**：zep 的 `add_episode` 涉及多次 LLM/embedding 调用，默认 30s 的事务超时对 7B 模型可能不够（会导致 Connection error），需显式设长：
 
 ```bash
-docker run -p 7687:7687 -p 7474:7474 -e NEO4J_AUTH=neo4j/neo4jneo4j neo4j:5
+# 7B（端口 7687）
+docker run -d --name neo4j-zep-7b \
+    -p 7687:7687 -p 7474:7474 \
+    -e NEO4J_AUTH=neo4j/neo4jneo4j \
+    -e NEO4J_dbms_transaction_timeout=300s \
+    -e NEO4J_db_transaction_timeout=300s \
+    neo4j:5
+
+# 14B（端口 7688）
+docker run -d --name neo4j-zep-14b \
+    -p 7688:7687 -p 7475:7474 \
+    -e NEO4J_AUTH=neo4j/neo4jneo4j \
+    -e NEO4J_dbms_transaction_timeout=300s \
+    -e NEO4J_db_transaction_timeout=300s \
+    neo4j:5
 ```
 
 ```yaml
+# 7B
 neo4j_enabled: true
 falkordb_embedded: false
 neo4j_uri: bolt://localhost:7687
-neo4j_user: neo4j
-neo4j_password: neo4jneo4j
-neo4j_database: neo4j
+
+# 14B
+neo4j_uri: bolt://localhost:7688
 ```
 
 默认为 FalkorDB embedded（最方便本地跑）。需对齐参考仓库时切换到 Neo4j。
 
-**Neo4j Community Edition 注意**：不支持 `CREATE DATABASE`，单实例只有一个 `neo4j` 数据库。并行运行不同实验时无法通过 database name 隔离。解决方案：
-- **并行跑**：使用 FalkorDB embedded（默认）
-- **单实验对齐**：起 Neo4j 容器，`neo4j_database` 保持默认 `"neo4j"` 即可
-- **多实验串行**：每次启动前 `docker rm -f` 旧容器再 `docker run` 新容器，确保数据清空
+**Neo4j Community Edition 注意**：不支持 `CREATE DATABASE`，并行实验需不同端口映射各自容器。每次重跑同容器需 `docker rm -f` 清除旧数据。
+
+## 服务启动（Neo4j 模式）
+
+zep 使用 Neo4j 时需要两个额外服务：
+
+```bash
+# 1. Neo4j 图数据库（上面已说明）
+docker ps | grep neo4j-zep  # 确认运行中
+
+# 2. Embedding 服务（port 7999，用于 Graphiti 的 node dedup）
+nohup .venv-zep/bin/python scripts/serve_openai_embeddings.py \
+    --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 \
+    --port 7999 \
+    --device cpu \
+    > /tmp/embedding_7999.log 2>&1 &
+
+# 验证
+curl http://localhost:7999/v1/embeddings -X POST -H "Content-Type: application/json" \
+    -d '{"input":"test","model":"test"}' | python3 -c "import sys,json; print(len(json.load(sys.stdin)['data'][0]['embedding']))"
+# 预期输出: 384
+```
+
+LLM 服务（port 8005 for 7B / 8008 for 14B）按现有 vLLM 起即可。
 
 ### 时间戳解析
 
@@ -291,6 +328,20 @@ uv pip install --python .venv-zep/bin/python -e third_party/graphiti[falkordb]
 docker run -p 6379:6379 falkordb/falkordb
 uv pip install --python .venv-zep/bin/python -e third_party/graphiti[falkordb]
 ```
+
+### 评估 Retrieval Recall
+
+```bash
+# zep 的 recall 从 episode 粒度独立计算（不混合 node/edge）
+.venv-zep/bin/python scripts/eval_retrieval_recall.py \
+    --benchmark locomo \
+    --predictions {predictions_dir}/{run_id}.jsonl \
+    --traces {traces_dir}/{run_id}.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --data-path /raid5/zhiyangli/benchmark/locomo/data/locomo10.json
+```
+
+评估逻辑：`_detect_retrieval_mode` 优先检测 `trace.extra.episode_source_id_groups`，直接从 episode 结果计算 recall（对齐 MemoryData 仅对 episode 算 recall 的做法）。node/edge 的 source_ids 为空，不参与计算。
 
 ## 已知限制和性能分析
 
