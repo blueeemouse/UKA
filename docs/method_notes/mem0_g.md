@@ -56,6 +56,53 @@ Memory.from_config({
 
 图记忆的 LLM 配置与 mem0 主配置共享（即 `memory_llm_*` 配置同时用于向量记忆 extraction 和图谱 entity extraction）。
 
+### Neo4j 后端（可选）
+
+通过 `graph_provider: neo4j` 切换为 Neo4j 图数据库，与 Kuzu 互斥。
+
+**Docker 启动**（端口对齐 zep 惯例）：
+
+```bash
+# 7B 实验（bolt: 7688）
+docker run -d --name neo4j-mem0g-7b \
+    -p 7688:7687 -p 7475:7474 \
+    -e NEO4J_AUTH=neo4j/neo4jneo4j \
+    -e NEO4J_dbms_transaction_timeout=300s \
+    -e NEO4J_db_transaction_timeout=300s \
+    -e NEO4J_PLUGINS='["apoc"]' \
+    neo4j:5
+
+# 14B 实验（bolt: 7687）
+docker run -d --name neo4j-mem0g-14b \
+    -p 7687:7687 -p 7474:7474 \
+    -e NEO4J_AUTH=neo4j/neo4jneo4j \
+    -e NEO4J_dbms_transaction_timeout=300s \
+    -e NEO4J_db_transaction_timeout=300s \
+    -e NEO4J_PLUGINS='["apoc"]' \
+    neo4j:5
+```
+
+`NEO4J_PLUGINS='["apoc"]'` 使 Neo4j 自动下载 APOC 插件，`langchain_neo4j.Neo4jGraph` 依赖 APOC 做 schema 查询。
+
+**并发隔离**：Neo4j Community Edition 仅支持单 database `neo4j`，因此不同实验必须使用不同容器（不同端口）。同一实验内 sample 串行执行，`memory.reset()` 清空图数据。
+
+**依赖**：
+
+```bash
+.venv-mem0_g/bin/python -m pip install "neo4j==5.28.1" "langchain-neo4j>=0.4.0"
+```
+
+**YAML 配置**（`configs/methods/mem0_g_neo4j.yaml`）：
+
+```yaml
+enable_graph: true
+graph_provider: neo4j
+neo4j_url: bolt://localhost:7688
+neo4j_user: neo4j
+neo4j_password: neo4jneo4j
+neo4j_database: neo4j
+```
+
 ## 代码结构
 
 ```text
