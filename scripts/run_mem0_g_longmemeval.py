@@ -236,6 +236,8 @@ def main() -> int:
         )
 
     method_config["memory_dir"] = str(output_dir / "runtime" / "mem0_g" / str(run_id))
+    if method_config.get("graph_provider") == "neo4j" and not method_config.get("neo4j_database"):
+        method_config["neo4j_database"] = f"mem0g_{run_id}"
     save_traces = True
     progress = True
     random.seed(seed)

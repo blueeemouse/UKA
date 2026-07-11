@@ -54,7 +54,12 @@ class Mem0GConfig:
     batch_size: int = 2
     infer: bool = True
     enable_graph: bool = True
+    graph_provider: str = "kuzu"
     graph_db_path: str = ":memory:"
+    neo4j_url: str = "bolt://localhost:7687"
+    neo4j_user: str = "neo4j"
+    neo4j_password: str = "neo4j"
+    neo4j_database: str = ""
     method_name: str = "mem0_g"
     memory_llm_provider: str = "vllm"
     memory_llm_model: str = "Qwen/Qwen2.5-72B-Instruct-AWQ"
@@ -90,6 +95,22 @@ class Mem0GMemoryMethod(RAGMethod):
         faiss_dir = memory_dir / "faiss"
         faiss_dir.mkdir(parents=True, exist_ok=True)
 
+        if config.graph_provider == "neo4j":
+            graph_store = {
+                "provider": "neo4j",
+                "config": {
+                    "url": config.neo4j_url,
+                    "username": config.neo4j_user,
+                    "password": config.neo4j_password,
+                },
+            }
+            if config.neo4j_database:
+                graph_store["config"]["database"] = config.neo4j_database
+        else:
+            graph_store = {
+                "provider": "kuzu",
+                "config": {"db": config.graph_db_path},
+            }
         memory_config = {
             "vector_store": {
                 "provider": "faiss",
@@ -107,10 +128,7 @@ class Mem0GMemoryMethod(RAGMethod):
                 "provider": "huggingface",
                 "config": self._embedding_config(config),
             },
-            "graph_store": {
-                "provider": "kuzu",
-                "config": {"db": config.graph_db_path},
-            },
+            "graph_store": graph_store,
             "history_db_path": str(memory_dir / "history.db"),
         }
         memory = Memory.from_config(memory_config)

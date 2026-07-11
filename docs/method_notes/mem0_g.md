@@ -164,9 +164,20 @@ python -m vllm.entrypoints.openai.api_server \
 
 ### LOCOMO 正式（5 categories, all samples）
 
+mem0_g 图实体抽取依赖 LLM tool calling，`--memory-llm-base-url` 必须指向带 `--enable-auto-tool-choice --tool-call-parser hermes` 的 vLLM 端口。
+
 ```bash
+# 7B
 .venv-mem0_g/bin/python scripts/run_mem0_g_locomo.py \
-    --config configs/experiments/mem0_g_locomo.yaml
+    --config configs/experiments/mem0_g_locomo.yaml \
+    --llm-base-url http://localhost:8006/v1 \
+    --memory-llm-base-url http://localhost:8006/v1
+
+# 14B
+.venv-mem0_g/bin/python scripts/run_mem0_g_locomo.py \
+    --config configs/experiments/mem0_g_locomo_14b.yaml \
+    --llm-base-url http://localhost:8007/v1 \
+    --memory-llm-base-url http://localhost:8007/v1
 ```
 
 ### LongMemEval Smoke（2 samples）
@@ -273,14 +284,22 @@ Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
 
 > simplify 评估统一用 7B (`--simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
 
-### 评估命令
+### LOCOMO 评估命令
 
 ```bash
+# 7B
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0_g__locomo__qwen2.5-14b-instruct__seed42__top10__20260621-1041.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0_g__locomo__qwen2.5-7b-instruct__seed42__top10__20260709-1445.jsonl \
     --benchmark locomo \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+    --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# 14B (待跑完)
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0_g__locomo__qwen2.5-14b-instruct__seed42__top10__20260709-1445.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
 ```bash
 bash scripts/eval_memory_predictions.sh \
