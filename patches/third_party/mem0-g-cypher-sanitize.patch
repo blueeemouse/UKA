@@ -1,0 +1,15 @@
+diff --git a/mem0/memory/utils.py b/mem0/memory/utils.py
+index e55cf86f..210821a1 100644
+--- a/mem0/memory/utils.py
++++ b/mem0/memory/utils.py
+@@ -256,7 +256,10 @@ def sanitize_relationship_for_cypher(relationship) -> str:
+         "}": "_rbrace_",
+         "<": "_langle_",
+         ">": "_rangle_",
++        "–": "_",
++        "—": "_",
+         "-": "_",
++        ":": "_",
+     }
+ 
+     # Apply replacements and clean up
