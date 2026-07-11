@@ -182,6 +182,14 @@ uv pip install sentence-transformers faiss-cpu --python .venv-mem0_g/bin/python
 
 `patches/third_party/mem0-g-entity-type-missing.patch`：7B 模型的 tool-call 偶尔遗漏 `entity_type` 或 `entity` 字段，使用 `.get()` 默认值替代直接 key access 以避免 KeyError。涉及 `kuzu_memory.py` 和 `memgraph_memory.py` 的 `_retrieve_nodes_from_data` 方法。
 
+`patches/third_party/mem0-g-cypher-sanitize.patch`：**Neo4j 路径专用**，包含两层修复：
+
+1. **`graph_memory.py` 关系类型反引号** — 将 `[r:{relationship}]` 改为 `` [r:`{relationship}`] ``。Neo4j 的 Cypher 语法中，未加反引号的 identifier 只允许 `[a-zA-Z][a-zA-Z0-9_]*`，而 7B/14B 弱模型提取的 entity/relation 名常含 `–`、`:`、`]` 等非法字符导致 `CypherSyntaxError`。反引号包裹后 Neo4j 接受任意字符，不再需要逐字符清洗。
+
+2. **`utils.py` char_map 扩展** — 额外补充了 `–`（U+2013）、`—`（U+2014）、`:` 的映射。反引号修复后此层变为防御性，可保留无害。
+
+两层都只影响 Neo4j 路径（`provider=neo4j`），Kuzu 路径走 `kuzu_memory.py` 的参数化查询，天然免疫此问题。
+
 ### 前置服务
 
 mem0_g 的图实体抽取依赖 LLM tool calling（详见 `third_party/mem0-g/mem0/graphs/tools.py` 的 `EXTRACT_ENTITIES_TOOL` / `RELATIONS_TOOL`，以及 `memgraph_memory.py:223-285` 的 `generate_response(..., tools=...)` 调用）。
