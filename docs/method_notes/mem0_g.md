@@ -190,6 +190,8 @@ uv pip install sentence-transformers faiss-cpu --python .venv-mem0_g/bin/python
 
 两层都只影响 Neo4j 路径（`provider=neo4j`），Kuzu 路径走 `kuzu_memory.py` 的参数化查询，天然免疫此问题。
 
+**已知残留问题**：7B 模型提取的 relationship name 可能包含反引号（`` ` ``）。Neo4j 反引号标识符内的反引号需双写转义（`` ` `` → `` `` `` ``），当前未处理。触发时会导致该 conversation 的所有 QA 报 `CypherSyntaxError`（如 `conv-48`，191/191 题全部失败）。修复方式：在 `graph_memory.py` 中将 `{relationship}` 替换前先 `.replace('`', '``')`。14B 模型暂未观测到此问题。
+
 ### 前置服务
 
 mem0_g 的图实体抽取依赖 LLM tool calling（详见 `third_party/mem0-g/mem0/graphs/tools.py` 的 `EXTRACT_ENTITIES_TOOL` / `RELATIONS_TOOL`，以及 `memgraph_memory.py:223-285` 的 `generate_response(..., tools=...)` 调用）。
@@ -309,6 +311,16 @@ mem0_g 与 mem0 共享相同的 source_ids 机制。`prepare_sample` 阶段，�
 
 **注意**：图关系（graph relations）不作为 Document 返回（仅格式化到 prompt 中），不在 `retrieved_docs` 中，因此不参与召回率计算。当前召回率仅统计向量检索结果。
 
+### 评估 Retrieval Recall
+
+```bash
+.venv/bin/python scripts/eval_retrieval_recall.py \
+    --benchmark locomo \
+    --predictions /raid5/.../predictions/{run_id}.jsonl \
+    --traces /raid5/.../traces/{run_id}.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results
+```
+
 ## 已知问题与限制
 
 1. **Kuzu `:memory:` 模式不持久**：每个 runtime 目录独立，进程退出后图数据丢失。正式运行时临时 runtime 目录在进程结束时自动清理，无影响。
@@ -347,14 +359,14 @@ bash scripts/eval_memory_predictions.sh \
     --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0_g__locomo__qwen2.5-7b-instruct__seed42__top10__20260709-1445.jsonl \
     --benchmark locomo \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
-# 14B (待跑完)
+# 14B
 bash scripts/eval_memory_predictions.sh \
     --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0_g__locomo__qwen2.5-14b-instruct__seed42__top10__20260709-1445.jsonl \
     --benchmark locomo \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
 ```bash
 bash scripts/eval_memory_predictions.sh \
