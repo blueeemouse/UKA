@@ -193,7 +193,15 @@ class AMemMemoryMethod(RAGMethod):
         self._current_sample_id = sample.sample_id or sample.qid
 
         add_count = 0
-        for turn_index, turn in enumerate(sample.conversation_turns):
+        from tqdm import tqdm
+
+        turns = list(enumerate(sample.conversation_turns))
+        for turn_index, turn in tqdm(
+            turns,
+            desc=f"Ingest {self._current_sample_id}",
+            unit="turn",
+            leave=False,
+        ):
             content = str(turn.get("content") or "").strip()
             if not content:
                 continue
