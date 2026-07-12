@@ -454,6 +454,21 @@ Step 7  汇总 → results/reports/
 
 每阶段结束都跑一次 `make report` 出对比表，确认无回归。
 
+### Phase 5 Memory 方法扩展优先级
+
+当前已接入的 memory 方法包括 `mem0`、`mem0_g`、`zep`、`memgpt_letta`、`memorybank`。对比 `/home/lhz/code/all_mem/MemoryData` 和 `/home/lhz/code/Memory-in-the-LLM-Era` 后，优先补充两边都已有、但本项目尚未实现的方法：
+
+| 优先级 | 方法 | 推荐理由 | 接入难度 |
+|--------|------|----------|----------|
+| 1 | A-MEM | 两个参考项目都实现；MemoryData 的 `AMemAdapter` 已暴露 `add_chunk`、`retrieve_items`、`retrieve_with_source_groups`，最贴近本项目 `prepare_sample` + `answer` 生命周期 | 中低 |
+| 2 | MemoChat | 两个参考项目都实现；MemoryData 的 `MemoChatAdapter` 很薄，提供 `add_chunk`、`retrieve`、`save/load`，可直接包装成 retrieved context 后交给统一 answer LLM | 中低 |
+| 3 | MemoryOS | 两个参考项目都实现；MemoryData 有 `MemoryOSAdapter`，接口清晰，但 short/mid/long-term state、heat/profile/knowledge 等状态管理更复杂 | 中 |
+| 4 | MemTree | 两个参考项目都实现；建议参考 MemoryData 的 `memtree_adapter.py`，不要直接搬 Memory-in-the-LLM-Era 的全局配置/Milvus式 runner | 中 |
+| 5 | SimpleMem / LightMem | MemoryData 独有但 adapter 质量高，可作为第二批扩展 | 中 |
+| 6 | MemOS | 两个参考项目都实现，但它是完整 Memory Operating System，依赖、配置、Qdrant/Neo4j、MemCube/scheduler 都较重，最后接 | 高 |
+
+MemoryData 的 `MemAgent` 不是原论文训练权重的复现，而是一个 prompt-only recurrent memory baseline：对长上下文分块，反复用 `UPDATE_MEMORY_TEMPLATE` 更新一段文本 memory，最后用 `FINAL_ANSWER_TEMPLATE` 答题。因此它可以跑任意 OpenAI-compatible 开源或闭源聊天模型，但这不等价于原论文训练过的 MemAgent checkpoint。若接入本项目，建议把它标注为 `memagent_recurrent_prompt` 或类似名称，避免和训练版方法混淆。
+
 ---
 
 ## 八、复现易踩坑清单（按方法）
@@ -589,4 +604,3 @@ git submodule add https://github.com/parthsarthi03/raptor third_party/raptor
 ```
 
 完成后即进入 Phase 1：写 `core/method.py` + `methods/classic/naive_rag.py` + `configs/methods/naive_rag.yaml`，跑通第一个端到端实验。
-
