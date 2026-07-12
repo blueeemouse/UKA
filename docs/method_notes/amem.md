@@ -193,6 +193,52 @@ answer_max_tokens: 128
 
 如需做严格可复现实验，可另建 deterministic 配置，将 `memory_llm_temperature` 设为 `0.0`；默认 `amem.yaml` 保持官方 A-MEM 口径。
 
+## 运行命令
+
+当前机器上 A-MEM 正式跑数沿用已有 vLLM 端口：7B 使用 `8005`，14B 使用 `8009`。A-MEM 的写入阶段 `memory_llm` 和最终 answer 阶段 `answer_llm` 使用同一个模型端口。
+
+7B：
+
+```bash
+.venv-amem/bin/python scripts/run_amem_locomo.py \
+  --config configs/experiments/amem_locomo.yaml \
+  --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --llm-base-url http://localhost:8005/v1 \
+  --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --memory-llm-base-url http://localhost:8005/v1
+
+.venv-amem/bin/python scripts/run_amem_longmemeval.py \
+  --config configs/experiments/amem_longmemeval.yaml \
+  --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --llm-base-url http://localhost:8005/v1 \
+  --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --memory-llm-base-url http://localhost:8005/v1
+```
+
+14B：
+
+```bash
+.venv-amem/bin/python scripts/run_amem_locomo.py \
+  --config configs/experiments/amem_locomo.yaml \
+  --llm-model /raid5/zhiyangli/model/Qwen2.5-14B-Instruct \
+  --llm-base-url http://localhost:8009/v1 \
+  --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-14B-Instruct \
+  --memory-llm-base-url http://localhost:8009/v1
+
+.venv-amem/bin/python scripts/run_amem_longmemeval.py \
+  --config configs/experiments/amem_longmemeval.yaml \
+  --llm-model /raid5/zhiyangli/model/Qwen2.5-14B-Instruct \
+  --llm-base-url http://localhost:8009/v1 \
+  --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-14B-Instruct \
+  --memory-llm-base-url http://localhost:8009/v1
+```
+
+## 运行中观察
+
+LOCOMO 的早期 A-MEM 7B 输出中出现过 `yesterday`、`Last year` 这类相对时间答案。它们可能来自 retrieved conversation 的原文表达，并且在完整对话语境中可以推理到 gold answer（如具体日期或年份），因此不应直接归类为代码错误。
+
+这个现象更适合归因于 answer prompt 和 LLM 能力：当前 prompt 要求 `short phrase` 和 `exact words from the context whenever possible`，但没有明确要求把相对时间归一化为评测期望的绝对日期/年份。后续分析 A-MEM LOCOMO temporal 类别时，应单独检查这类相对时间表达对 simplified F1/EM 的影响；如需 ablation，可尝试在 answer prompt 中增加“若问题需要日期/年份，基于上下文推理并输出绝对时间”的约束。
+
 ## Trace 字段
 
 A-MEM 的 `Trace.extra` 建议记录以下字段：
