@@ -9,6 +9,7 @@ from .mem0 import Mem0Config, Mem0MemoryMethod
 from .mem0_g import Mem0GConfig, Mem0GMemoryMethod
 from .memorybank import MemoryBankConfig, MemoryBankMemoryMethod
 from .zep import ZepConfig, ZepMemoryMethod
+from .memoryos import MemoryOSConfig, MemoryOSMemoryMethod
 
 __all__ = [
     "DummyMemoryMethod",
@@ -24,4 +25,6 @@ __all__ = [
     "ZepMemoryMethod",
     "MemGPTLettaConfig",
     "MemGPTLettaMemoryMethod",
+    "MemoryOSConfig",
+    "MemoryOSMemoryMethod",
 ]

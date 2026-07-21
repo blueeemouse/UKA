@@ -1,0 +1,610 @@
+# MemoryOS
+
+## 参考来源
+
+- Memory-in-the-LLM-Era: `/home/lhz/code/Memory-in-the-LLM-Era/code/Method/memoryos/main.py`
+- Memory-in-the-LLM-Era utils: `/home/lhz/code/Memory-in-the-LLM-Era/code/Method/memoryos/utils.py`
+- MemoryData adapter: `/home/lhz/code/all_mem/MemoryData/methods/memoryos/memoryos_adapter.py`
+- MemoryData runtime: `/home/lhz/code/all_mem/MemoryData/methods/memoryos/source/memoryos/runtime.py`
+- MemoryData support: `/home/lhz/code/all_mem/MemoryData/utils/memory_runtime_support.py`
+- MemoryData answer templates: `/home/lhz/code/all_mem/MemoryData/benchmark/memoryagentbench/prompts/benchmark_templates.py`
+
+## 目标
+
+先实现一个和两个参考仓库语义一致、但能接入本项目统一 `RAGMethod` / trace / source-id 体系的 MemoryOS 方法。
+
+这里的策略不是照搬某一个仓库的脚本入口，而是把两边的有效部分拆开：
+
+- 参考 Memory-in 的 prompt 和行为约束。
+- 参考 MemoryData 的 runtime 分层、状态管理和 adapter 形态。
+- 最终 answer 仍然走本项目统一的回答生成路径，避免 MemoryOS 单独分叉出一套答案链路。
+
+## 对齐策略
+
+| 方面 | 对齐对象 | 结论 | 原因 |
+|---|---|---|---|
+| 方法形态 | MemoryData adapter/runtime | 采用 `runtime + adapter` 的结构，而不是 Memory-in 的单文件 runner | 本项目的 memory 方法需要可复用、可持久化、可接 trace；adapter 形态更适合接入当前框架 |
+| 记忆写入流程 | MemoryData runtime | 按 turn 逐条 `add_chunk()`，由 short-term overflow 驱动 mid-term / long-term 更新 | 这是 MemoryOS 的核心状态机，且 MemoryData 已经把它拆成可维护的运行时逻辑 |
+| prompt 语义 | Memory-in + MemoryData | 保留 Memory-in 的任务描述风格，但内部拆分为 MemoryData 式的小 prompt | Memory-in 的脚本更接近原始展示效果，MemoryData 的拆分更适合工程实现 |
+| 内部 LLM 参数 | MemoryData runtime | 默认使用确定性调用：大部分内部步骤 `temperature=0.0`，少数汇总步骤使用 `0.3`，`max_tokens` 走步骤级配置 | 这更适合 memory state 更新，避免每次写入产生不稳定漂移 |
+| 最终答案生成 | 本项目统一 answer pipeline | 不直接复用 Memory-in 的 inline answer 生成 | 需要和其他方法保持同一 answer prompt / token / trace 口径 |
+| source-id 处理 | 本项目现有约定 | LOCOMO 用 turn id，LongMemEval 用 session id；检索结果继续写入 `retrieved_source_id_groups` | 这样才能和现有 recall / provenance 评测一致 |
+
+## Submodule 与 Provenance 决策
+
+MemoryOS 第一版不引入新的 third-party submodule。
+
+理由：
+
+- Memory-in-the-LLM-Era 的 MemoryOS 是其项目内方法代码，不是独立包。
+- MemoryData 的 MemoryOS runtime 也是 repository-adapted runtime，依赖它自己的 `utils.memory_runtime_support` 和 agent lifecycle。
+- 本项目最终仍然需要接自己的 `LLMClient`、embedding、`Document`、`Trace`、source-id recall 和 config；直接 import 外部项目反而会增加适配成本。
+
+因此本项目会原生实现一个私有 `_MemoryOSRuntime`，核心状态机和参数对齐 MemoryData runtime，但代码放在本项目 `memoryos.py` 内。
+
+### source_ids 记录方式
+
+MemoryData 的 MemoryOS provenance 是通过 sidecar 记录 normalized text 到 source ids 的映射：写入时记录文本，检索时用 `retrieval_queue[*].user_input` 反查 source ids。相关函数在 `/home/lhz/code/all_mem/MemoryData/utils/agent.py`：
+
+- `_remember_locomo_source_ids_for_text(...)`
+- `_lookup_locomo_source_id_groups_by_texts(...)`
+- `_handle_memoryos_agent(...)`
+
+本项目不复刻这个 text-sidecar 方案。原因是文本反查容易受格式化、重复文本、清洗差异影响。
+
+本项目会直接在内部 record 上携带 provenance：
+
+```text
+ShortTermMessage.source_ids
+PageRecord.source_ids
+KnowledgeEntry.source_ids optional
+```
+
+默认流程：
+
+```text
+dataset turn/session source id
+-> formatted memory chunk
+-> ShortTermMessage.source_ids
+-> evicted PageRecord.source_ids
+-> retrieval_queue[*].source_ids
+-> Document.metadata["source_ids"]
+-> Trace.extra["retrieved_source_id_groups"]
+```
+
+`page_id` 仍然保留为 MemoryOS 内部 id，只负责 page 查找、前后连接和 retrieval queue 标识；它不是外部 benchmark id。
+
+## LLM 设置规划
+
+### 1. 写入阶段
+
+MemoryOS 的写入阶段会拆成多个内部 LLM 调用，对应 MemoryData runtime：
+
+- 关键词抽取：`temperature=0.0`, `max_tokens=64`
+- 多主题摘要：`temperature=0.0`, `max_tokens=memoryos_llm_max_tokens`
+- 助手知识抽取：`temperature=0.0`, `max_tokens=256`
+- 用户画像分析：`temperature=0.0`, `max_tokens=memoryos_llm_max_tokens`
+- 画像合并：`temperature=0.0`, `max_tokens=memoryos_llm_max_tokens`
+- 连续性判断：`temperature=0.0`, `max_tokens=10`
+- meta summary 更新：`temperature=0.3`, `max_tokens=128`
+
+### 2. 回答阶段
+
+回答阶段不走 Memory-in 的 `generate_system_response_with_meta()` 函数，而是把 MemoryOS 检索出来的 `combined_texts` / `retrieval_queue` 转成本项目统一的 `Document` evidence。最终回答时，这些 evidence 仍然会合并成一个上下文 prompt 交给本项目已有的 answer LLM。
+
+原因很直接：
+
+- 保证和 mem0 / MemoChat / A-MEM 的回答口径一致。
+- 避免每个 memory 方法各自维护一套回答模板，导致方法差异里混入 answer prompt 差异。
+- 让方法比较只发生在“检索和记忆构建”层，而不是回答模板层。
+
+这里不是为了严格复现 Memory-in 的完整 runner；Memory-in 只作为方法结构和 prompt 语义参考。
+
+## 运行环境
+
+MemoryOS 不需要独立子模块或独立 venv。方法实现为纯 Python，不依赖外部 MemoryOS 包。
+
+依赖：
+
+```text
+openai, sentence_transformers, numpy, tqdm
+```
+
+上述依赖在现存的 `.venv-amem` 中已满足（A-MEM、MemoChat 共用同一环境）。
+
+Runner 复用 `run_amem_*.py` 的通用 helper（`_load_yaml`、`_make_run_id`、`_write_resolved_config` 等），因此直接用 `.venv-amem` 的 Python 即可：
+
+```bash
+.venv-amem/bin/python scripts/run_memoryos_locomo.py \
+    --config configs/experiments/memoryos_locomo.yaml
+
+.venv-amem/bin/python scripts/run_memoryos_longmemeval.py \
+    --config configs/experiments/memoryos_longmemeval.yaml
+```
+
+### LOCOMO 实验命令
+
+7B（answer 和 memory runtime 共用 `8005`）：
+
+```bash
+.venv-amem/bin/python scripts/run_memoryos_locomo.py \
+  --config configs/experiments/memoryos_locomo.yaml \
+  --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --llm-base-url http://localhost:8005/v1 \
+  --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --memory-llm-base-url http://localhost:8005/v1
+```
+
+14B（answer 和 memory runtime 共用 `8009`）：
+
+```bash
+.venv-amem/bin/python scripts/run_memoryos_locomo.py \
+  --config configs/experiments/memoryos_locomo.yaml \
+  --llm-model /raid5/zhiyangli/model/Qwen2.5-14B-Instruct \
+  --llm-base-url http://localhost:8009/v1 \
+  --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-14B-Instruct \
+  --memory-llm-base-url http://localhost:8009/v1
+```
+
+每次运行会按模型、seed、top-k 和当前时间自动生成 run id。运行完成后，使用 `scripts/eval_retrieval_recall.py` 对 trace 计算的 Recall@K 会自动优先采用 `memorydata_historical_source_id_groups`。
+
+## 核心实现
+
+### 1. runtime 组装
+
+新增 MemoryOS 方法时，先构建一个 per-sample in-memory runtime：
+
+- `memory_dir`：保留为 runtime 输出/后续持久化目录；第一版不做 save/load
+- `model/base_url/api_key`：写入阶段 chat backend
+- `embedding_model/provider/base_url/api_key/dimensions`：embedding backend
+- `retrieve_num`、`short_term_capacity`、`mid_term_capacity`、`queue_capacity`
+- `topic_similarity_threshold`、`heat_threshold`
+- `summary_chars`、`keyword_limit`
+- `segment_threshold`、`page_threshold`、`knowledge_threshold`
+- `llm_max_tokens`
+
+### 2. 核心状态机
+
+MemoryOS 的核心循环按 MemoryData runtime 实现：
+
+1. turn 进入 short-term memory。
+2. short-term 达到容量后触发 bulk evict。
+3. evicted turns 形成 `PageRecord`。
+4. 先做连续性判断和 meta-summary 更新。
+5. 再做多主题摘要，并把 page 插入/合并到 session。
+6. session 热度超过阈值后，更新 user profile / private facts / assistant knowledge。
+7. answer 阶段检索 summary / page / knowledge / profile。
+
+### 3. 检索输出
+
+`retrieve()` 需要保留 MemoryData 的语义：
+
+- `retrieval_queue`
+- `long_term_knowledge`
+- `user_profiles`
+- `assistant_knowledge`
+- `combined_texts`
+
+本项目接入时会把这些字段转成 `Document` evidence，并附带 source-id 元信息。
+
+## Short-Term Memory 与 Top-K
+
+### short-term capacity
+
+两个参考实现默认都把 short-term memory 设成容量 1：
+
+- Memory-in-the-LLM-Era 在 `main.py` 中使用 `ShortTermMemory(max_capacity=1)`。
+- MemoryData 在 agent 初始化里默认 `memoryos_short_term_capacity=1`，传给 runtime 的 `short_term_capacity`。
+
+这里的一个 short-term item 在 Memory-in 里是一个 processed QA pair：
+
+```text
+user_input + agent_response + timestamp
+```
+
+它可以理解为一个对话交换单元，而不是完整 session。MemoryData runtime 的 `add_chunk()` 接收的是一个文本 chunk，默认也是按一个输入 chunk 写入 short-term staging buffer。
+
+`evict` 在这里不是删除记忆，而是 short-term 满了以后，把最老的 short-term item 移出并整理成 mid-term `PageRecord` / session。也就是说 short-term 是 MemoryOS 的写入缓冲区，mid-term 和 long-term 才是主要可检索记忆层。
+
+### short-term 是否进入最终回答
+
+Memory-in 和 MemoryData 处理不同：
+
+| 实现 | short-term 是否进最终回答 prompt | 说明 |
+|---|---|---|
+| Memory-in | 是 | `generate_system_response_with_meta()` 会把 `short_mem.get_all()` 格式化成 recent conversation，但由于 `max_capacity=1` 且写入时满了就 evict，通常最多只有 1 个残留 item |
+| MemoryData | 否 | `retrieve()` 返回的 `combined_texts` 只包含 user profile、assistant knowledge、long-term knowledge、historical pages，不显式包含 short-term buffer |
+
+本项目默认对齐 MemoryData：short-term 作为写入 staging buffer，不额外加入最终 evidence。
+
+理由：
+
+- MemoryData 的 runtime 接口更接近本项目要复用的形态。
+- `short_term_capacity=1` 时，short-term 不是主要检索层。
+- 避免同一条刚 evict 到 mid-term 的内容又作为 short-term recent context 重复进入最终 prompt。
+
+### top-k 语义
+
+Memory-in 没有一个统一的全局 top-k 控制所有粒度记忆。它是分层/分桶上限：
+
+- short-term：当前 short-term buffer 全量加入回答 prompt。
+- mid-term：`RetrievalAndAnswer(queue_capacity=10)` 控制最多保留 10 个 matched pages。
+- mid-term session search：`search_sessions_by_summary(..., top_k=5)` 先找最多 5 个 session。
+- long-term knowledge：`search_knowledge(..., top_k=10)` 最多返回 10 条 knowledge。
+- user profile / assistant knowledge：按其回答函数逻辑加入，不和 pages 做全局 top-k 竞争。
+
+所以 Memory-in 的最终上下文不是一个统一 `top_k=10` 的 evidence list，而是多个粒度分别裁剪后再拼接。
+
+MemoryData 的做法更接近本项目统一接口：
+
+1. 先检索 mid-term pages 和 long-term knowledge。
+2. 再按固定顺序组装 `combined_texts`。
+3. 最后返回 `combined_texts[:top_k]`。
+
+MemoryData 的组装顺序是：
+
+```text
+user_profiles
+assistant_knowledge
+long_term_knowledge
+historical-memory pages
+```
+
+这意味着 MemoryData 的 top-k 是最终 evidence block 上限，但不是所有候选记忆按统一分数排序后的全局 top-k。profile / assistant knowledge / long-term knowledge 会先进入列表，historical pages 排在后面。
+
+本项目默认对齐 MemoryData：
+
+```text
+top_k = 最终 Document evidence block 上限
+MemoryOS runtime 先生成 combined_texts[:top_k]
+本项目再把这些文本转成 Document 并交给 answer LLM
+```
+
+这个选择有一个已知取舍：profile / knowledge 可能占用 top-k，挤掉一部分 historical pages。但它和 MemoryData 的实现一致，也比 Memory-in 的“每层各自裁剪后全量拼接”更符合本项目不同方法之间的统一 top-k 口径。若后续要优化性能，可以单独做统一 rerank 或分桶配额，但不作为第一版默认行为。
+
+### recall provenance 口径
+
+MemoryData 对 MemoryOS 的 LoCoMo strict recall 主要只统计 `retrieval_queue` 中的 mid-term historical pages。它的 answer context 使用 `combined_texts[:top_k]`，但 `retrieved_source_id_groups` 是通过 `retrieval_queue[*].user_input` 文本反查得到的。因此如果 `combined_texts[:top_k]` 中包含 profile / assistant knowledge / long-term knowledge，MemoryData 的 recall metadata 不一定覆盖这些实际进入回答 prompt 的 block。
+
+本项目保留两类 provenance，但默认 recall 评测优先对齐 MemoryData：
+
+```text
+memorydata_historical_source_id_groups
+= retrieval_queue 中按检索分数排序的 historical page source ids
+= MemoryData-compatible Recall@K 的输入
+
+retrieved_source_id_groups
+= 最终进入 answer prompt 的全部 Document source ids
+= prompt lineage / trace 审计用途
+```
+
+`MemoryOSMemoryMethod.answer()` 从 runtime 的 `retrieval_queue` 直接写入 `memorydata_historical_source_id_groups`。这比 MemoryData 的文本 sidecar 反查更直接：historical page 在写入时已携带原始 turn/session source id。`scripts/eval_retrieval_recall.py` 检测到该字段时会优先使用它计算 Recall@K，不需要按方法名增加特殊分支；其他旧 trace 仍回退到 `retrieved_docs.metadata.source_ids`。
+
+`retrieved_source_id_groups` 保留最终 prompt 的全部 provenance。historical page 的 source ids 是直接证据；profile、assistant knowledge、long-term knowledge 的 source ids 是派生记忆的血缘，表示生成时参考过的 pages，并不保证该 block 明确表达每一个对应 turn 的事实。因此该字段适合 trace 审计和后续的 prompt-lineage 分析，不作为 MemoryData-compatible strict recall 的输入。
+
+## 辅助函数规划
+
+建议在方法实现里至少拆出这些 helper：
+
+- `build_memoryos_runtime(...)`：初始化 runtime 和配置
+- `format_memoryos_turn(...)`：统一 turn 文本、时间戳、source id 结构
+- `ingest_memoryos_turns(...)`：逐 turn 写入，负责进度显示和 source map
+- `normalize_memoryos_retrieval(...)`：把 runtime 返回结果转成 `Document` 列表
+- `collect_memoryos_source_ids(...)`：从 retrieval queue / knowledge / profile 中抽取 provenance
+- `save_memoryos_state(...)` / `load_memoryos_state(...)`：状态持久化和恢复
+- `build_memoryos_trace_extra(...)`：写入 token / latency / retrieval 统计
+
+## 需要落到代码里的文件
+
+- `src/ragbench/methods/memory/memoryos.py`
+- `configs/methods/memoryos.yaml`
+- `configs/experiments/memoryos_locomo.yaml`
+- `configs/experiments/memoryos_longmemeval.yaml`
+- `scripts/run_memoryos_locomo.py`
+- `scripts/run_memoryos_longmemeval.py`
+
+## 实现顺序
+
+1. 先补方法类和 config。
+2. 再接 sample 级 runtime、持久化和 source-id tracking。
+3. 然后补 answer/evidence 组装。
+4. 最后补 trace 统计和文档里的对齐说明。
+
+## 不采用的部分
+
+- 不直接复用 Memory-in 的 CLI runner。
+- 不把 MemoryOS 的回答模板写成独立的终局逻辑。
+- 不把 Memory-in `generate_system_response_with_meta()` 那套方法专用回答函数作为默认 answer 路径。最终回答 prompt 仍然会合并检索 evidence；区别只是 prompt 模板、token/latency 统计和 trace 结构走本项目统一实现。内部写入阶段仍然使用 MemoryData runtime 中拆分好的小 prompt。
+
+## 已知差异
+
+以下与 MemoryData runtime 存在差异：
+
+| 项 | MemoryData 行为 | 本项目 | 原因 |
+|---|---|---|---|
+| `_fit_prompt_to_budget` | ChatBackend 对每次 LLM 调用做 token 级 head+tail 截断，budget ≈ context_window − reserve − system − 32（Qwen 模型 context_window=32768，实际 budget ≈ 32K tokens） | 不截断 | LOCOMO 内部 prompt 远不到 32K，Memory-in 也没有此机制 |
+| `save/load` | runtime 支持 JSON state 持久化 | 不实现 | 本项目 memory benchmark 每个 sample 调 `prepare_sample()` 重建 sample-local state，不跨 sample 复用 MemoryOS 状态 |
+
+## 改进记录
+
+### 2026-07-21
+
+- **新增 `_compute_time_decay`**: 对齐 MemoryData `compute_time_decay` 和 Memory-in `compute_time_decay`。`R_recency = exp(-delta / tau)`, `tau=3600`（1小时）。在 `_search_sessions` 检索匹配 session 时更新 `session.R_recency`，使 heat scoring 中的时间衰减真正生效。`_update_profile` 重置时恢复 `R_recency = 1.0` 不变。
+- **改进 `_summary`**: 对齐 MemoryData `build_summary`，改为句子边界感知截断：优先在 `. ` 句号位置截断，找不到合理句号边界时使用 `"..."` 后缀。原版直接字符截断可能从单词中间断开。`_summary` 仍作为 LLM 调用失败时的 fallback 使用。
+
+## 结论
+
+MemoryOS 的实现优先级上，核心不是“把某个仓库整段搬过来”，而是：
+
+1. 用 MemoryData 的 runtime 语义保证状态机正确。
+2. 用 Memory-in 的 prompt 语义保证行为接近原实现。
+3. 用本项目统一的 answer / trace / source-id 体系保证 benchmark 可比。
+
+## 代码对齐索引
+
+### dataclass 来源
+
+本项目 `src/ragbench/methods/memory/memoryos.py` 中的内部 dataclass 主要对齐 MemoryData runtime：
+
+```text
+/home/lhz/code/all_mem/MemoryData/methods/memoryos/source/memoryos/runtime.py:38-88
+```
+
+对应关系：
+
+| 本项目 | MemoryData | 差异 |
+|---|---|---|
+| `_ShortTermMessage` | `ShortTermMessage` | 增加 `source_ids` |
+| `_PageRecord` | `PageRecord` | 增加 `source_ids`；保留 `preloaded` 以贴近 MemoryData 字段结构 |
+| `_SessionRecord` | `SessionRecord` | 字段基本一致 |
+| `_KnowledgeEntry` | `KnowledgeEntry` | 增加 `source_ids` |
+| `_UserProfileRecord` | `UserProfileRecord` | 增加 `source_ids` |
+
+MemoryData 原代码摘录：
+
+```python
+@dataclass
+class ShortTermMessage:
+    message_id: str
+    user_input: str
+    agent_response: str
+    timestamp: str
+
+@dataclass
+class PageRecord:
+    page_id: str
+    user_input: str
+    agent_response: str
+    timestamp: str
+    page_embedding: list[float]
+    page_keywords: list[str]
+    preloaded: bool = False
+    analyzed: bool = False
+    pre_page: Optional[str] = None
+    next_page: Optional[str] = None
+    meta_info: Optional[str] = None
+
+@dataclass
+class SessionRecord:
+    id: str
+    summary: str
+    summary_keywords: list[str]
+    summary_embedding: list[float]
+    details: list[PageRecord] = field(default_factory=list)
+    L_interaction: int = 0
+    R_recency: float = 1.0
+    N_visit: int = 0
+    H_segment: float = 0.0
+    timestamp: str = ""
+    access_count: int = 0
+    last_visit_time: str = ""
+
+@dataclass
+class KnowledgeEntry:
+    knowledge: str
+    timestamp: str
+    knowledge_embedding: list[float]
+
+@dataclass
+class UserProfileRecord:
+    data: str
+    last_updated: str
+```
+
+本项目增加 `source_ids` 是为了让 provenance 跟随 memory item，不复刻 MemoryData 的 text sidecar。
+
+`preloaded` 字段说明：它在两个参考仓库中都只是被设置为 `False`（MemoryData `runtime.py:54` 声明；Memory-in `mid_term_memory.py:88,158` 和 `dynamic_update.py:141` 创建 page 时置 False），没有任何代码读取它做分支判断，属于从上游沿用下来的保留字段，功能上是惰性的。本项目保留它只是为了字段结构与参考实现一致，对方法行为无影响。
+
+### answer prompt 来源
+
+最终 answer prompt 对齐 MemoryData 的 benchmark answer template，而不是 Memory-in 的方法专用回答函数，也不是本项目 A-MEM/MemoChat 的 prompt。
+
+MemoryData 的 answer prompt 选择链路（`/home/lhz/code/all_mem/MemoryData/utils/agent.py:737-756`）：
+
+```python
+memory_answer_template = (
+    prompt_override
+    or self.agent_config.get("memory_answer_prompt")
+    or get_template(self.sub_dataset, 'memory_answer', self.agent_name)
+)
+llm_messages = [
+    {"role": "system", "content": get_template(self.sub_dataset, 'system', self.agent_name)},
+    {"role": "user", "content": memory_answer_template.format(
+        memories=memories_text or "(No retrieved memories found.)",
+        question=question,
+    ) + "\n\nCurrent Time: " + time.strftime("%Y-%m-%d %H:%M:%S")},
+]
+```
+
+`get_template(sub_dataset, 'memory_answer', agent_name)` 只按数据集取模板（`benchmark_templates.py:329-330`），与 agent_name 无关。`hybrid_memoryos.yaml` 没有设置 `memoryos_memory_answer_prompt` override，因此使用默认模板。`locomo_qa` 和 `longmemeval` 的模板文本完全相同（`benchmark_templates.py:92-101`）：
+
+```text
+The retrieved memories below are chat history between you and a user. Based on that history, answer the question as concisely as you can, using a single phrase if possible.
+
+Retrieved memories:
+{memories}
+
+{question}
+
+Answer:
+```
+
+system message 是全局 `SYSTEM_MESSAGE`（`benchmark_templates.py:2`）：
+
+```text
+You are a helpful assistant that can read the context and memorize it for future retrieval.
+```
+
+answer 请求参数来自 agent config（`utils/agent.py:700-708`：`request_kwargs["temperature"] = self.temperature; request_kwargs["max_tokens"] = self.max_tokens`），`hybrid_memoryos.yaml` 里 `temperature: 0.7`。本项目保留统一 answer LLM 的 `temperature: 0.0` / `answer_max_tokens: 128`，这是刻意的评测口径差异，不照搬 0.7。
+
+Memory-in 的最终回答函数是方法专用的 `generate_system_response_with_meta()`（`main.py:78-140`），把 short-term、retrieval queue、profile、knowledge、speaker 角色和 answer instruction 一次性拼成 system+user prompt，并用 `temperature=0.7, max_tokens=2000` 调用。第一版不采用它，因为：
+
+- 它依赖 LOCOMO 的 speaker_a/speaker_b 角色扮演，不适配 LongMemEval。
+- MemoryData 的 runtime 也没有复用该函数，而是走 dataset 级 memory_answer template。
+- 本项目希望 answer 模板、token/latency、trace 结构保持统一。
+
+因此本项目 MemoryOS 默认：
+
+| 项 | 值 | 来源 |
+|---|---|---|
+| `prompt_template` | MemoryData `MEMORY_ANSWER_TEMPLATES["locomo_qa"/"longmemeval"]` | `benchmark_templates.py:92-101` |
+| `answer_system_prompt` | MemoryData `SYSTEM_MESSAGE` | `benchmark_templates.py:2` |
+| `append_current_time` | `false` | MemoryData 在 `agent.py:753-755` 追加 wall-clock `Current Time`，但该时间不是 LOCOMO / LongMemEval 的 question time，可能误导相对时间问题；本项目保留开关但默认关闭 |
+| answer `temperature` | `0.0` | 本项目统一 answer LLM 口径（非参考实现行为） |
+| `answer_max_tokens` | `128` | 本项目统一 answer LLM 口径 |
+
+`STOPWORDS` 不是 MemoryOS 论文/仓库核心参数。它来自 MemoryData `utils/memory_runtime_support.py:21-26`，用于 `extract_keywords()` 的 fallback keyword extraction。MemoryData 对应 fallback 来源是：
+
+```text
+/home/lhz/code/all_mem/MemoryData/methods/memoryos/source/memoryos/runtime.py:190-211
+```
+
+MemoryData 原逻辑：
+
+```python
+try:
+    output = self._chat_generate(...)
+    keywords = [item.strip() for item in output.split(",") if item.strip()]
+    if keywords:
+        return keywords[:3]
+except Exception:
+    pass
+return extract_keywords(text, min(self.keyword_limit, 3))
+```
+
+MemoryData `extract_keywords()` 的完整实现是 regex tokenization、stopword filtering、`Counter.most_common(limit)`：
+
+```python
+def extract_keywords(text: str, limit: int) -> list[str]:
+    tokens = re.findall(r"[A-Za-z0-9_]{3,}", text.lower())
+    filtered = [token for token in tokens if token not in STOPWORDS]
+    if not filtered:
+        return []
+    counts = Counter(filtered)
+    return [token for token, _ in counts.most_common(limit)]
+```
+
+本项目没有 import MemoryData，因此 `_fallback_keywords()` 原生实现同一逻辑；不是只做 stopword removal。
+
+### LLM prompt 来源
+
+写入阶段的内部 prompt 对齐 MemoryData runtime，同时 MemoryData 本身来自 Memory-in 对应函数。关键对应如下：
+
+| 本项目函数 | prompt 来源 | 参考位置 |
+|---|---|---|
+| `_extract_keywords` | MemoryData `_llm_extract_keywords` | `runtime.py:190-211` |
+| `_multi_summary` | MemoryData `_generate_multi_summary` / Memory-in `gpt_generate_multi_summary` | `runtime.py:213-270`, `utils.py:169-196` |
+| `_is_continuing` | MemoryData `_is_conversation_continuing` / Memory-in `DynamicUpdate._is_conversation_continuing` | `runtime.py:382-403`, `dynamic_update.py:13-47` |
+| `_meta_info` | MemoryData `_generate_meta_info` / Memory-in `DynamicUpdate._generate_meta_info` | `runtime.py:405-430`, `dynamic_update.py:49-88` |
+| `_update_profile` | MemoryData `_personality_analysis` + `_update_user_profile_from_top_segment`; Memory-in `gpt_personality_analysis` | `runtime.py:302-351`, `runtime.py:594-633`, `utils.py:300-352` |
+| `_analyze_assistant_knowledge` | MemoryData `_analyze_assistant_knowledge`; Memory-in `analyze_assistant_knowledge` | `runtime.py:272-300`, `utils.py:101-155` |
+| `_merge_profiles` | MemoryData `_update_profile`; Memory-in `gpt_update_profile` | `runtime.py:353-380`, `utils.py:354-403` |
+
+Prompt 摘录：
+
+```python
+# keyword extraction
+"Please extract the keywords of the conversation topic from the following dialogue, separated by commas, and do not exceed three:\n"
+system="You are a keyword extraction expert. Please extract the keywords of the conversation topic."
+temperature=0.0
+max_tokens=64
+```
+
+```python
+# multi-summary
+"Please analyze the following dialogue and generate multiple subtopic summaries (if applicable), with a maximum of two themes."
+"Each summary should include the subtopic name, keywords (separated by commas), and the summary text, formatted as a JSON array."
+system="You are an expert in analyzing dialogue topics. No more than two topics."
+temperature=0.0
+max_tokens=memory_llm_max_tokens
+```
+
+```python
+# continuity
+"Determine if these two conversation pages are continuous (true continuation without topic shift).\nReturn ONLY \"true\" or \"false\"."
+system="You are a conversation continuity detector. Return ONLY 'true' or 'false'."
+temperature=0.0
+max_tokens=10
+```
+
+```python
+# meta summary
+"Update the conversation meta-summary by incorporating the new dialogue while maintaining continuity."
+system="You are a conversation meta-summary updater. Preserve relevant context and integrate the new dialogue in 1-2 sentences."
+temperature=0.3
+max_tokens=128
+```
+
+```python
+# profile/user-data
+"# Personality and User Data Analysis Task\nAnalyze the conversation and output in EXACTLY this format:"
+"【User Profile】"
+"【User Data】"
+system="You are a personality and user data analysis engine. Extract only observable traits and data with direct evidence."
+temperature=0.0
+max_tokens=memory_llm_max_tokens
+```
+
+### 函数作用与来源
+
+| 本项目函数 | 作用 | 主要参考 |
+|---|---|---|
+| `_dedupe` | source ids / keywords 去重保序 | 本项目 provenance 工具函数风格；MemoryData 使用 `dedupe_preserve_order` |
+| `_cosine` | 对已归一化 embedding 计算 dot-product cosine | MemoryData runtime 中多处 `sum(left * right for ...)` |
+| `_normalize` | L2 normalize embedding | MemoryData `normalize_embedding`; Memory-in `normalize_vector` |
+| `_fallback_keywords` | LLM keyword extraction 失败时兜底 | MemoryData `memory_runtime_support.py:111-117` `extract_keywords`（regex tokenization + STOPWORDS filter + `Counter.most_common`），本项目原生等价实现 |
+| `_summary` | fallback summary 截断，优先在句号边界截断 | MemoryData `build_summary`（sentence-boundary-aware）；本项目原生实现 |
+| `_compute_time_decay` | session 检索时更新 `R_recency`：`exp(-delta / tau)`, `tau=3600` | MemoryData `compute_time_decay`; Memory-in `compute_time_decay` |
+| `_load_json_from_output` | 从 LLM 输出中解析 JSON array/object | MemoryData `load_json_from_model_output`; 本项目原生实现 |
+| `_segment_heat` | 计算 session heat | MemoryData `compute_segment_heat`, Memory-in `compute_segment_heat` |
+| `_MemoryOSRuntime.__init__` | 初始化 OpenAI-compatible chat、SentenceTransformer、short/mid/long state | MemoryData `MemoryOS.__init__` |
+| `_timestamp_now` | 当前 UTC timestamp | MemoryData `_timestamp_now` |
+| `_next_timestamp` | 无 timestamp 时构造确定性 timestamp | MemoryData `_next_timestamp` |
+| `_next_message_id` | 生成内部 message id | MemoryData `_next_message_id` |
+| `_next_page_id` | 生成内部 page id | MemoryData `_next_page_id`; Memory-in `generate_id("page")` |
+| `_next_session_id` | 生成内部 session id | MemoryData `_next_session_id`; Memory-in `generate_id("session")` |
+| `_embed` | 文本 embedding + normalize | MemoryData `_embed_text`; Memory-in `get_embedding` + `normalize_vector` |
+| `_chat` | 普通 chat completion 调用并统计 memory LLM tokens | MemoryData `ChatBackend.generate` 语义；本项目直接用 OpenAI-compatible client |
+| `_extract_keywords` | LLM 抽 topic keywords，失败 fallback | MemoryData `_llm_extract_keywords` |
+| `_multi_summary` | LLM 生成最多两个 subtopic summary | MemoryData `_generate_multi_summary`; Memory-in `gpt_generate_multi_summary` |
+| `_get_page` | 按 page id 查 page | MemoryData `_get_page_by_id`; Memory-in `MidTermMemory.get_page_by_id` |
+| `_is_continuing` | 判断相邻 page 是否话题连续 | MemoryData `_is_conversation_continuing`; Memory-in `DynamicUpdate._is_conversation_continuing` |
+| `_meta_info` | 更新 conversation chain meta summary | MemoryData `_generate_meta_info`; Memory-in `DynamicUpdate._generate_meta_info` |
+| `_update_connected_pages` | 沿 page 链传播新 meta_info 到所有已连接 page | MemoryData `_update_connected_pages`; Memory-in `DynamicUpdate._update_connected_pages` |
+| `_insert_pages` | 将 evicted pages 合并到已有 session 或新建 session | MemoryData `_insert_pages_into_session`; Memory-in `MidTermMemory.insert_pages_into_session` |
+| `_add_knowledge` | 添加 long-term / assistant knowledge，并携带 source ids | MemoryData `_add_knowledge_entry`; 本项目增加 provenance |
+| `_merge_profiles` | LLM 合并新旧 user profile | MemoryData `_update_profile`; Memory-in `gpt_update_profile` |
+| `_analyze_assistant_knowledge` | 从触发 profile update 的 pages 中抽取关于 assistant/speaker_b 的身份或知识事实 | MemoryData `_analyze_assistant_knowledge`; Memory-in `analyze_assistant_knowledge` |
+| `_update_profile` | heat 超阈值后抽取/更新 user profile 和 long-term facts | MemoryData `_update_user_profile_from_top_segment` + `_personality_analysis`; Memory-in `update_user_profile_from_top_segment` + `gpt_personality_analysis` |
+| `_evict_short_term` | short-term 满后转成 pages、做 continuity/meta/summary/session insert | MemoryData `_bulk_evict_and_update_mid_term`; Memory-in `DynamicUpdate.bulk_evict_and_update_mid_term` |
+| `add_chunk` | MemoryData 风格写入入口，触发 evict 和 profile update | MemoryData `add_chunk` |
+| `_search_knowledge` | 检索 long-term knowledge | MemoryData `_search_knowledge`; Memory-in `LongTermMemory.search_knowledge` |
+| `_search_sessions` | 检索 mid-term sessions 和 page hits | MemoryData `_search_sessions_by_summary`; Memory-in `MidTermMemory.search_sessions_by_summary` |
+| `retrieve` | 组装 profile / assistant knowledge / long-term knowledge / historical pages，并执行 top-k 截断 | MemoryData `retrieve`; Memory-in `RetrievalAndAnswer.retrieve` 只覆盖 pages + long-term knowledge |
+| `memory_count` | trace 统计用 memory item 数 | 本项目 trace 统计需求 |
+| `MemoryOSMemoryMethod.__init__` | 保存 config / answer LLM | 本项目 `RAGMethod` 方法类模式 |
+| `_source_ids_for_turn` | LOCOMO turn-level / LongMemEval session-level source id 生成 | 本项目 A-MEM/MemoChat provenance 约定 |
+| `_format_turn` | 将 benchmark turn 转成 memory chunk | 参考 A-MEM/MemoChat turn formatting；MemoryData `add_chunk(content)` 接 clean chunk |
+| `prepare_sample` | sample 级初始化 runtime 并逐 turn ingest | 本项目 memory 方法 lifecycle；MemoryData `add_chunk` 写入语义 |
+| `_docs_from_retrieval` | 将 MemoryOS entries 转成本项目 `Document` | 本项目 `Document` / `Trace` 结构 |
+| `answer` | retrieve -> Document evidence -> 统一 answer LLM -> Trace | 本项目统一 memory benchmark answer pipeline |
