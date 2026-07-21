@@ -95,6 +95,88 @@ def add_memory(self, content, time=None):
 
 MemoryData 的 `agent_chunk_size` 属于 MemoryData benchmark/AgentWrapper 层面的 context chunking，不是 A-MEM core 的必需参数。本项目第一版不主动按 `chunk_size` 切分；如后续需要复现 MemoryData chunk-level 行为，再增加 `ingest_granularity: turn|chunk` 配置。
 
+## Turn 格式化
+
+本项目 loader 提供给每个 memory 方法的 `conversation_turns` 是统一的结构化 dict（speaker, content, timestamp, turn_id, session_id）。各方法自行决定暴露哪些字段给下游 LLM。
+
+`_format_turn` 输出 `f"{speaker}: {content}"`，对齐 MemoryData 的 `benchmark/locomo/loader.py:_format_turn_text`。
+
+| | MemoryData | Memory-in A-MEM | 本项目 |
+|---|---|---|---|
+| 写入格式 | `speaker: text` | `Speaker X says: text` | `speaker: content` |
+| source_ids | 不暴露，通过 `parse_locomo_source_ids` 事后解析 | 不暴露 | 不暴露，走 `_note_source_map` |
+
+source_ids 仅用于 recall 评估，通过 `_note_source_map`（note_id → source_ids 映射）独立追踪，不注入 LLM 可见文本。
+
+## Memory LLM Backend
+
+官方 A-MEM 的 `OpenAIController` 使用 `client.responses.create()` 且不接受 `base_url` 参数，无法直连本地 vLLM。两个参考仓库都修改了 vendored copy（改为 `chat.completions.create` 并增加 `base_url`）。
+
+本项目保持 `third_party/a-mem/memory_layer.py` 原样不动，在 `_create_memory_system` 中通过 `_OpenAICompatibleJSONController` 替换 `memory_system.llm_controller.llm`，改用 `client.chat.completions.create()` + JSON `response_format`，兼容本地 vLLM。
+
+## Answer Prompt
+
+`DEFAULT_ANSWER_PROMPT` 来自 Memory-in `simple_qa.py:196-199`，字面一致：
+
+```
+Based on the context: {memories}, write an answer in the form of a short phrase
+for the following question. Answer with exact words from the context whenever possible.
+Question: {question}
+Short answer:
+```
+
+MemoryData 不使用此 prompt，而是自定义 system + user messages（`a_mem_adapter.py:280-293`）。本项目跟随 Memory-in 的 prompt，但 answer LLM 使用 benchmark 统一入口（`self.answer_llm.complete()`），而非复用 memory LLM。Memory-in 的 answer 阶段额外有 LLM keyword 提取步骤（`generate_query_llm`），我们跳过这一步，直接用 question 文本 search——与 MemoryData 的做法一致。
+
+## 检索与 Link Expansion
+
+两个参考仓库的 A-MEM 检索阶段都**无条件展开 root memory 的 links**，没有开关。
+
+MemoryData（`a_mem_adapter.py:240-252`）:
+
+```python
+for neighbor in root_memory.links or []:
+    grouped_memories.append(neighbor_memory)
+    if neighbor_count >= self.retrieve_k:  # per-root limit = retrieve_k
+        break
+```
+
+Memory-in（`memory_layer.py:1602-1607`）:
+
+```python
+neighborhood = all_memories[i].links
+for neighbor in neighborhood:
+    memory_str += "talk start time:" + ...
+```
+
+本项目跟随参考仓库，默认展开（`expand_linked_neighbors: true`），每个 root memory 的 neighbor 上限为 `max_linked_neighbors=10`（语义等同 MemoryData 的 per-root `retrieve_k` 上限）。
+
+由于展开后最终 answer 上下文可能超过 `top_k`，`Trace.extra` 中区分 `n_retrieved`（root search 数量）和 `n_context_memories`（含展开后的总数）。
+
+## 上下文格式化
+
+`_format_memory_note` 对齐 MemoryData 的 `_format_memory_note`（`a_mem_adapter.py:339-347`），五个字段扁平拼接：
+
+```
+talk start time:{timestamp}memory content: {content}memory context: {context}memory keywords: {keywords}memory tags: {tags}
+```
+
+Memory-in 的 `find_related_memories_raw` 使用相同格式。本项目完全对齐。
+
+## 函数对齐总览
+
+| 函数 | 来源 | 状态 |
+|---|---|---|
+| `_format_turn` | 对齐 MemoryData `_format_turn_text` | ✅ |
+| `_import_memory_layer` | sys.path 模式，同 MemoryData | ✅ |
+| `_create_memory_system` | 创建 AgenticMemorySystem + 替换 LLM 控制器 | ✅（自定义 adapter，不改 vendored copy） |
+| `_OpenAICompatibleJSONController` | 自定义，替代官方 OpenAIController | ✅（功能等价 MemoryData/Memory-in 改后的 vendored copy） |
+| `prepare_sample` | 逐 turn `add_note()`，同两个参考 | ✅ |
+| `_source_ids_for_turn` | 自定义，benchmark recall 需要 | ✅ |
+| `_retrieve_context` | root search + link expansion，同 MemoryData | ✅ |
+| `_format_memory_note` | 对齐 MemoryData | ✅ |
+| `answer` | Memory-in 的 DEFAULT_ANSWER_PROMPT + benchmark 统一 answer_llm | ✅ |
+| `_source_ids_for_memory` | 自定义，recall 追踪 | ✅ |
+
 ## Recall Source Tracking
 
 每个 A-MEM note 必须保留其来源 metadata：
@@ -132,40 +214,28 @@ neighbor_memory, indices = self.find_related_memories(note.content, k=5)
 
 如果 LLM 判断需要连接，会更新 `MemoryNote.links`。
 
-Memory-in-the-LLM-Era 的 answer 阶段不展开 links。它调用 `find_related_memories_raw(query, k)`，返回 dense retriever 的 top-k memories 后直接拼入 answer context。
+Memory-in-the-LLM-Era 的 `find_related_memories_raw` 在 answer 检索时**也展开 links**（`memory_layer.py:1602-1607`），不是只返回 root top-k。
 
-MemoryData 在 answer 检索阶段只做一次 root search，然后额外展开 root note 的 links：
+MemoryData 同样在 answer 检索阶段做 root search 后展开 root note 的 links。
 
 ```python
 indices = self.memory_system.retriever.search(question, self.retrieve_k)
-
 for index in indices:
     root_memory = all_memories[index]
-    grouped_memories = [root_memory]
-
     for neighbor in root_memory.links or []:
         grouped_memories.append(neighbor_memory)
+        if neighbor_count >= self.retrieve_k:
+            break
 ```
 
-MemoryData 的行为因此是：
-
-```text
-root notes = retriever.search(question, top_k)
-context notes = root notes + each root note.links
-```
-
-这不是第二次 dense retrieval；neighbor notes 来自 A-MEM 在写入/evolution 阶段维护的 `MemoryNote.links`。最终送给 answer LLM 的 note 数可能超过 `top_k`。
-
-本项目第一版默认跟随 Memory-in-the-LLM-Era：
+两个参考仓库都无条件展开，没有开关。本项目默认跟随：
 
 ```yaml
-expand_linked_neighbors: false
+expand_linked_neighbors: true        # 默认展开，对齐两个参考仓库
+max_linked_neighbors: 10             # 每个 root 最多展开的 neighbor 数
 ```
 
-如果后续需要参考 MemoryData 的 link expansion 行为，可显式开启：
-
-```yaml
-expand_linked_neighbors: true
+由于展开后最终 answer 上下文可能超过 `top_k`，`Trace.extra` 中区分 `n_retrieved` 和 `n_context_memories`。
 ```
 
 ## Memory LLM 配置
@@ -266,6 +336,32 @@ A-MEM 的 `Trace.extra` 建议记录以下字段：
 | 官方源码 | `third_party/a-mem` submodule |
 | 检索 | dense |
 | ingestion | turn-level |
-| answer context | root retrieved notes；默认不展开 linked neighbor notes |
+| answer context | root retrieved notes；**默认展开 linked neighbor notes** |
+| link neighbor 上限 | per-root 10 个（`max_linked_neighbors`） |
+| answer prompt | Memory-in 的 `DEFAULT_ANSWER_PROMPT` |
+| answer LLM | benchmark 统一 answer_llm |
+| 上下文格式化 | 对齐 MemoryData `_format_memory_note`（扁平拼接） |
 | embedding | 沿用本项目 memory 方法配置，默认 `all-MiniLM-L6-v2` |
-| LLM | 沿用本项目 memory 方法配置，不复刻 MemoryData 的 Qwen3-8B 设置 |
+| LLM backend | 不改 vendored copy，通过 `_OpenAICompatibleJSONController` 适配 vLLM |
+
+## 评估命令
+
+### Answer 评估
+
+```bash
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/{run_id}.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8006/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+### Retrieval Recall
+
+```bash
+.venv/bin/python scripts/eval_retrieval_recall.py \
+    --benchmark locomo \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/{run_id}.jsonl \
+    --traces /raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/{run_id}.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results
+```

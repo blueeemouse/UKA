@@ -36,8 +36,8 @@ class AMemConfig:
     temperature: float = 0.0
     prompt_template: str = DEFAULT_ANSWER_PROMPT
     reset_on_init: bool = True
-    expand_linked_neighbors: bool = False
-    max_linked_neighbors_per_root: int | None = None
+    expand_linked_neighbors: bool = True
+    max_linked_neighbors: int = 10
     suppress_amem_stdout: bool = True
 
 
@@ -179,12 +179,10 @@ class AMemMemoryMethod(RAGMethod):
                 seen.add(source_id)
         return deduped
 
-    def _format_turn_for_memory(self, turn: dict[str, Any], source_ids: list[str]) -> str:
+    def _format_turn(self, turn: dict[str, Any]) -> str:
         speaker = str(turn.get("speaker") or turn.get("role") or "Unknown")
-        timestamp = str(turn.get("timestamp") or "unknown time")
         content = str(turn.get("content") or "").strip()
-        source_marker = ",".join(source_ids)
-        return f"[source_ids: {source_marker}] {speaker} at {timestamp}: {content}"
+        return f"{speaker}: {content}"
 
     def prepare_sample(self, sample: Sample) -> None:
         t0 = time.perf_counter()
@@ -206,7 +204,7 @@ class AMemMemoryMethod(RAGMethod):
             if not content:
                 continue
             source_ids = self._source_ids_for_turn(sample, turn, turn_index)
-            memory_text = self._format_turn_for_memory(turn, source_ids)
+            memory_text = self._format_turn(turn)
             output_buffer = StringIO()
             stdout_context = redirect_stdout(output_buffer) if self.config.suppress_amem_stdout else nullcontext()
             stderr_context = redirect_stderr(output_buffer) if self.config.suppress_amem_stdout else nullcontext()
@@ -249,17 +247,13 @@ class AMemMemoryMethod(RAGMethod):
         return {str(key): value for key, value in memories.items()}
 
     def _format_memory_note(self, memory: Any) -> str:
-        parts = [str(getattr(memory, "content", "") or "").strip()]
-        context = str(getattr(memory, "context", "") or "").strip()
-        if context:
-            parts.append(f"Context: {context}")
-        keywords = getattr(memory, "keywords", None) or []
-        if keywords:
-            parts.append("Keywords: " + ", ".join(str(item) for item in keywords))
-        tags = getattr(memory, "tags", None) or []
-        if tags:
-            parts.append("Tags: " + ", ".join(str(item) for item in tags))
-        return "\n".join(part for part in parts if part)
+        return (
+            "talk start time:" + str(getattr(memory, "timestamp", "") or "")
+            + "memory content: " + str(getattr(memory, "content", "") or "").strip()
+            + "memory context: " + str(getattr(memory, "context", "") or "").strip()
+            + "memory keywords: " + str(getattr(memory, "keywords", None) or [])
+            + "memory tags: " + str(getattr(memory, "tags", None) or [])
+        )
 
     def _source_ids_for_memory(self, memory: Any) -> list[str]:
         note_id = str(getattr(memory, "id", "") or "")
@@ -301,9 +295,8 @@ class AMemMemoryMethod(RAGMethod):
 
             linked_count = 0
             for neighbor in getattr(root_memory, "links", None) or []:
-                if self.config.max_linked_neighbors_per_root is not None:
-                    if linked_count >= self.config.max_linked_neighbors_per_root:
-                        break
+                if linked_count >= self.config.max_linked_neighbors:
+                    break
                 neighbor_memory = None
                 if isinstance(neighbor, int):
                     if 0 <= neighbor < len(all_memories):
