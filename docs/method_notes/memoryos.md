@@ -282,6 +282,54 @@ retrieved_source_id_groups
 
 `retrieved_source_id_groups` 保留最终 prompt 的全部 provenance。historical page 的 source ids 是直接证据；profile、assistant knowledge、long-term knowledge 的 source ids 是派生记忆的血缘，表示生成时参考过的 pages，并不保证该 block 明确表达每一个对应 turn 的事实。因此该字段适合 trace 审计和后续的 prompt-lineage 分析，不作为 MemoryData-compatible strict recall 的输入。
 
+### LOCOMO 运行观察：page queue 的高重合度
+
+7B/14B LOCOMO 运行中，1540 个问题里有 1530 个问题的 10-page historical queue 完全一致；其余 10 个问题主要只在 queue 尾部发生差异。这个现象不是因为检索完全不依赖 LLM，而是由当前分数和排序链路共同造成的：
+
+1. query 和 session summary 先做 embedding 相似度；query/session keywords 的 overlap 再加到 session score 上，见 `memoryos.py:541-552`。
+2. `segment_threshold=0.1`，与 MemoryData `hybrid_memoryos.yaml:36`、runtime `runtime.py:683-685`，以及 Memory-in runner `main.py:312-316` 的设置一致。对语义相关 session 来说，embedding score 本身通常已经足以通过这个 threshold；keyword overlap 还会进一步提高 score。
+3. session 通过后，所有 matched pages 被合并到全局候选，最终 page 排序只使用 page embedding cosine，见 `memoryos.py:554-575`。session score 和 keyword overlap 不再参与 page 的最终排序。
+4. page embedding 来自写入时的 formatted raw turn，不是 LLM 生成的 page 文本；LLM 主要影响 session gate、summary、keywords 和 long-term knowledge 的构造。
+
+因此，在 7B/14B 使用相同 embedding 模型、相同 query 文本和相同 page 文本时，只要高分 page 所属的 session 都通过 `0.1` gate，最终 queue 就会高度一致。当前结果中差异集中在第 5--10 名，符合这一机制。该现象是实验观察，不代表 page retrieval 完全固定。
+
+### 全局 top-k 的层级挤压
+
+当前 `retrieve()` 按以下顺序构造 `entries`：
+
+```text
+user profile
+assistant knowledge
+long-term knowledge
+historical pages
+```
+
+对应代码是 `memoryos.py:579-603`，最终统一执行 `entries[:top_k]`，见 `memoryos.py:604`。MemoryData runtime 使用同样的顺序和截断：`runtime.py:724-755` 组装，`runtime.py:790` 执行 `combined_texts[:top_k]`。
+
+因此在 `top_k=10`、存在 1 个 profile 且 long-term search 返回 9--10 个 unique facts 时，answer prompt 通常变成：
+
+```text
+1 user profile + 9 long-term knowledge + 0 historical pages
+```
+
+本次 LOCOMO trace 的实测结果也符合这一点：7B 的 15400 个 answer-context blocks 中只有 3 个 historical pages，14B 中只有 33 个。与此同时，`retrieval_queue` 仍然保留每题 10 个 historical pages，因此 MemoryData-compatible Recall@K 与最终 answer context 的直接 page evidence 之间存在结构性解耦。
+
+这保持了 MemoryData runtime 的行为，但全局 top-k 是否应该让 profile/knowledge 挤掉 pages，仍是一个待单独 ablation 的方法设计问题。候选方案可以是分桶配额或统一 rerank，但不应覆盖当前 MemoryData-aligned baseline。
+
+### Runtime timestamp 与 answer metadata
+
+MemoryData 中有两类不同 timestamp：
+
+- `SessionRecord.timestamp`：参与 session recency/heat 计算，见 `runtime.py:697`。
+- `PageRecord.timestamp`：写入 page 的 timestamp；本项目传入 benchmark session time，MemoryData adapter 默认使用 synthetic timestamp。
+- `KnowledgeEntry.timestamp` 和 `UserProfileRecord.last_updated`：主要作为 long-term block 的展示 metadata，见 `runtime.py:725-738`，不参与 knowledge cosine 排序。
+
+本项目 `_add_knowledge()` 同样用 `_timestamp_now()` 设置 knowledge timestamp，见 `memoryos.py:394-398`。这对 runtime bookkeeping 本身没有问题，但如果把 `[long-term-knowledge | ts=...]` 原样放进 answer prompt，wall-clock creation time 会被模型误读为 event time。
+
+MemoryData 的 answer agent 会在 runtime 输出后做 retrieved-context cleanup，见 `utils/agent.py:832-885`。需要注意，不能机械复制其中 `if line.startswith(metadata_prefixes): continue` 的行为，因为对单行 `[long-term-knowledge | ts=...] fact` 它会连 fact 一起丢掉。本项目的 cleanup 只移除 metadata prefix、保留 fact payload；同时保留 historical page 的 source event time，不把事件时间一并删除。
+
+当前实现已在 `MemoryOSMemoryMethod._docs_from_retrieval()` 前对 answer evidence 做定向 cleanup：`user-profile` 移除 `updated=...`，`assistant-knowledge` / `long-term-knowledge` 移除 `ts=...`，但保留 `[Fact N]` 和事实正文；`historical-memory` 原样保留，因此数据集 event `Time:` 不会被误删。这只改变送入 answer LLM 的 Document 文本，不改变 runtime 检索、source ids 或 MemoryData-compatible `retrieval_queue` recall。
+
 ## 辅助函数规划
 
 建议在方法实现里至少拆出这些 helper：

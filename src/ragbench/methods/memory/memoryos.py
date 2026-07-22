@@ -198,6 +198,19 @@ def _segment_heat(session: _SessionRecord) -> float:
     return 0.8 * session.N_visit + 0.8 * session.L_interaction + 0.0001 * session.R_recency
 
 
+def _clean_answer_memory_text(text: str, block_type: str) -> str:
+    if block_type == "user-profile":
+        return re.sub(r"^\[user-profile\s*\|\s*updated=[^\]]+\]\s*", "", text, count=1)
+    if block_type in {"assistant-knowledge", "long-term-knowledge"}:
+        return re.sub(
+            r"^\[(?:assistant-knowledge|long-term-knowledge)\s*\|\s*ts=[^\]]+\]\s*",
+            "",
+            text,
+            count=1,
+        )
+    return text
+
+
 class _MemoryOSRuntime:
     def __init__(self, config: MemoryOSConfig):
         from openai import OpenAI
@@ -665,16 +678,17 @@ class MemoryOSMemoryMethod(RAGMethod):
     def _docs_from_retrieval(self, retrieval: dict[str, Any]) -> list[Document]:
         docs = []
         for index, entry in enumerate(retrieval.get("entries") or []):
+            block_type = str(entry.get("block_type") or "memoryos")
             source_ids = _dedupe([str(item) for item in entry.get("source_ids", [])])
             docs.append(
                 Document(
                     doc_id=str(entry.get("page_id") or f"memoryos_{index}"),
-                    text=str(entry.get("text") or ""),
-                    title=str(entry.get("block_type") or "memoryos"),
+                    text=_clean_answer_memory_text(str(entry.get("text") or ""), block_type),
+                    title=block_type,
                     score=entry.get("score"),
                     metadata={
                         "source": "memoryos",
-                        "block_type": entry.get("block_type"),
+                        "block_type": block_type,
                         "sample_id": self._current_sample_id,
                         "source_ids": source_ids,
                     },
