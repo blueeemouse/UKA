@@ -133,6 +133,7 @@ def main() -> int:
         output_dir=args.output_dir,
         run_id=run_id,
         save_traces=not args.no_traces,
+        judge_llm=llm,
     )
 
     print("\n=== Metrics ===")

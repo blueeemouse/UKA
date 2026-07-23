@@ -1,4 +1,4 @@
-"""Build and evaluate Microsoft GraphRAG on HotpotQA or TriviaQA samples."""
+"""Build and evaluate Microsoft GraphRAG on HotpotQA, TriviaQA, or GraphRAG-Bench."""
 
 from __future__ import annotations
 
@@ -26,7 +26,27 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from ragbench.core.types import Sample
+from ragbench.data.loaders.bamboogle import (
+    DEFAULT_PARQUET as DEFAULT_BAMBOOGLE_PARQUET,
+    load_bamboogle,
+)
+from ragbench.data.loaders.frames import (
+    DEFAULT_ROOT as DEFAULT_FRAMES_ROOT,
+    load_frames,
+)
+from ragbench.data.loaders.graphrag_bench import (
+    DEFAULT_ROOT as DEFAULT_GRAPHRAG_BENCH_ROOT,
+    load_graphrag_bench,
+)
+from ragbench.data.loaders.multihoprag import (
+    DEFAULT_ROOT as DEFAULT_MULTIHOPRAG_ROOT,
+    load_multihoprag,
+)
 from ragbench.data.loaders.hotpotqa import load_hotpotqa
+from ragbench.data.loaders.two_wiki_multihop import (
+    DEFAULT_ROOT as DEFAULT_2WIKI_ROOT,
+    load_2wiki_multihop,
+)
 from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.metrics.em_f1 import aggregate, best_score
 
@@ -34,6 +54,12 @@ from ragbench.metrics.em_f1 import aggregate, best_score
 DEFAULTS = {
     "hotpotqa_parquet": "/raid5/zhiyangli/benchmark/HotpotQA/distractor/validation-00000-of-00001.parquet",
     "triviaqa_parquet": "/raid5/zhiyangli/benchmark/trivia_qa/rc/validation-00000-of-00004.parquet",
+    "bamboogle_parquet": str(DEFAULT_BAMBOOGLE_PARQUET),
+    "graphrag_bench_root": str(DEFAULT_GRAPHRAG_BENCH_ROOT),
+    "multihoprag_root": str(DEFAULT_MULTIHOPRAG_ROOT),
+    "two_wiki_root": str(DEFAULT_2WIKI_ROOT),
+    "frames_root": str(DEFAULT_FRAMES_ROOT),
+    "frames_article_cache": str(DEFAULT_FRAMES_ROOT / "wiki_articles.jsonl"),
     "llm_base_url": "http://localhost:8001/v1",
     "llm_model": "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct",
     "embed_base_url": "http://localhost:8003/v1",
@@ -72,8 +98,33 @@ def _as_list(value: Any) -> list[Any]:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", choices=["hotpotqa", "triviaqa"], required=True)
+    parser.add_argument(
+        "--dataset",
+        choices=[
+            "hotpotqa",
+            "triviaqa",
+            "bamboogle",
+            "frames",
+            "graphrag-bench-medical",
+            "graphrag-bench-novel",
+            "graphrag_bench_medical",
+            "graphrag_bench_novel",
+            "2wikimultihopqa",
+            "2wiki",
+            "two_wiki_multihopqa",
+            "2wiki-multihopqa",
+            "multihoprag",
+        ],
+        required=True,
+    )
     parser.add_argument("--parquet", default=None)
+    parser.add_argument("--graphrag-bench-root", default=DEFAULTS["graphrag_bench_root"])
+    parser.add_argument("--multihoprag-root", default=DEFAULTS["multihoprag_root"])
+    parser.add_argument("--two-wiki-root", default=DEFAULTS["two_wiki_root"])
+    parser.add_argument("--split", default="dev", help="Dataset split for split-based benchmark loaders.")
+    parser.add_argument("--frames-root", default=DEFAULTS["frames_root"])
+    parser.add_argument("--frames-article-cache", default=DEFAULTS["frames_article_cache"])
+    parser.add_argument("--skip-missing-articles", action="store_true")
     parser.add_argument("--n", type=int, default=DEFAULTS["n"])
     parser.add_argument("--max-search-results", type=int, default=DEFAULTS["max_search_results"])
     parser.add_argument("--llm-base-url", default=DEFAULTS["llm_base_url"])
@@ -110,9 +161,72 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def _graphrag_bench_subset(dataset: str) -> str | None:
+    normalized = dataset.replace("_", "-")
+    prefix = "graphrag-bench-"
+    if normalized.startswith(prefix):
+        return normalized[len(prefix) :]
+    return None
+
+
+def _is_2wiki(dataset: str) -> bool:
+    return dataset.replace("_", "-") in {"2wikimultihopqa", "2wiki", "2wiki-multihopqa", "two-wiki-multihopqa"}
+
+
+def _is_multihoprag(dataset: str) -> bool:
+    return dataset.replace("_", "-") in {"multihoprag", "multihop-rag"}
+
+
 def _load_samples(args: argparse.Namespace) -> tuple[list[Sample], str]:
     n_samples = None if args.n < 0 else args.n
+    subset = _graphrag_bench_subset(args.dataset)
+    if subset is not None:
+        return (
+            load_graphrag_bench(
+                args.graphrag_bench_root,
+                subset=subset,
+                n_samples=n_samples,
+            ),
+            str(Path(args.graphrag_bench_root) / "Datasets" / "Questions" / f"{subset}_questions.json"),
+        )
+
+    if _is_2wiki(args.dataset):
+        return (
+            load_2wiki_multihop(
+                args.two_wiki_root,
+                split=args.split,
+                n_samples=n_samples,
+            ),
+            str(Path(args.two_wiki_root) / f"{args.split}.parquet"),
+        )
+
+    if args.dataset == "frames":
+        return (
+            load_frames(
+                args.frames_root,
+                n_samples=n_samples,
+                article_cache=args.frames_article_cache,
+                skip_missing_articles=args.skip_missing_articles,
+            ),
+            str(Path(args.frames_root) / "test.tsv"),
+        )
+
+    if _is_multihoprag(args.dataset):
+        return (
+            load_multihoprag(
+                args.multihoprag_root,
+                n_samples=n_samples,
+                max_chars=args.chunk_size * 3,
+                overlap_chars=args.chunk_overlap * 3,
+            ),
+            str(Path(args.multihoprag_root) / "MultiHopRAG.json"),
+        )
+
     parquet = args.parquet
+    if args.dataset == "bamboogle":
+        parquet = parquet or DEFAULTS["bamboogle_parquet"]
+        return load_bamboogle(parquet, n_samples=n_samples), parquet
+
     if parquet is None:
         parquet = DEFAULTS["hotpotqa_parquet"] if args.dataset == "hotpotqa" else DEFAULTS["triviaqa_parquet"]
     if args.dataset == "hotpotqa":
@@ -130,6 +244,12 @@ def _safe_name(text: str, fallback: str) -> str:
 
 def _sample_documents(samples: list[Sample], dataset: str) -> list[dict[str, Any]]:
     seen: set[str] = set()
+    dedupe = (
+        dataset in {"hotpotqa", "frames"}
+        or _is_2wiki(dataset)
+        or _is_multihoprag(dataset)
+        or _graphrag_bench_subset(dataset) is not None
+    )
     records: list[dict[str, Any]] = []
     for sample in samples:
         for i, doc in enumerate(sample.context_docs):
@@ -137,7 +257,7 @@ def _sample_documents(samples: list[Sample], dataset: str) -> list[dict[str, Any
             if not text:
                 continue
             key = f"{doc.title or doc.doc_id}\n{text}"
-            if dataset == "hotpotqa" and key in seen:
+            if dedupe and key in seen:
                 continue
             seen.add(key)
             title = str(doc.title or doc.doc_id or f"{sample.qid}_{i}")
@@ -303,6 +423,9 @@ def _settings(args: argparse.Namespace) -> dict[str, Any]:
             "generate_text_embeddings",
         ]
         settings["embed_text"]["names"] = ["text_unit_text", "entity_description"]
+    if args.dataset == "bamboogle":
+        settings["prune_graph"]["min_node_freq"] = 1
+        settings["prune_graph"]["min_node_degree"] = 0
     return settings
 
 
@@ -425,6 +548,13 @@ class GraphRAGContext:
         selected_titles: set[str] | None = None,
     ) -> dict[str, Any]:
         units = self.text_units_by_qid.get(qid, [])
+        if not units and selected_titles:
+            all_units = self.text_units.to_dict("records")
+            units = [
+                unit
+                for unit in all_units
+                if any(title in str(unit.get("text", "")).lower() for title in selected_titles)
+            ]
         if selected_titles:
             units = [
                 unit
@@ -631,6 +761,90 @@ def _is_yes_no_question(question: str) -> bool:
     }
 
 
+def _metric_tokens(text: str) -> list[str]:
+    text = re.sub(r"[^\w\s]", " ", text.lower(), flags=re.UNICODE)
+    return re.sub(r"\s+", " ", text).strip().split()
+
+
+def _lcs_len(a: list[str], b: list[str]) -> int:
+    if not a or not b:
+        return 0
+    prev = [0] * (len(b) + 1)
+    for x in a:
+        cur = [0] * (len(b) + 1)
+        for j, y in enumerate(b, start=1):
+            if x == y:
+                cur[j] = prev[j - 1] + 1
+            else:
+                cur[j] = max(prev[j], cur[j - 1])
+        prev = cur
+    return prev[-1]
+
+
+def _long_form_scores(prediction: str, gold: str) -> dict[str, float]:
+    pred_toks = _metric_tokens(prediction)
+    gold_toks = _metric_tokens(gold)
+    if not pred_toks or not gold_toks:
+        value = float(pred_toks == gold_toks)
+        return {
+            "rouge_l": value,
+            "token_precision": value,
+            "token_recall": value,
+            "pred_tokens": float(len(pred_toks)),
+            "gold_tokens": float(len(gold_toks)),
+        }
+
+    lcs = _lcs_len(pred_toks, gold_toks)
+    precision = lcs / len(pred_toks)
+    recall = lcs / len(gold_toks)
+    rouge_l = 0.0 if precision + recall == 0 else (2 * precision * recall) / (precision + recall)
+    return {
+        "rouge_l": rouge_l,
+        "token_precision": precision,
+        "token_recall": recall,
+        "pred_tokens": float(len(pred_toks)),
+        "gold_tokens": float(len(gold_toks)),
+    }
+
+
+def _mean(values: list[float]) -> float:
+    return sum(values) / len(values) if values else 0.0
+
+
+def _long_form_metrics_from_predictions(pred_path: Path) -> dict[str, Any]:
+    buckets: dict[str, dict[str, list[float]]] = {
+        "overall": {
+            "rouge_l": [],
+            "token_precision": [],
+            "token_recall": [],
+            "pred_tokens": [],
+            "gold_tokens": [],
+        }
+    }
+    with pred_path.open("r", encoding="utf-8") as fin:
+        for line in fin:
+            row = json.loads(line)
+            golds = row.get("gold_answers") or [""]
+            scores = _long_form_scores(row.get("prediction", ""), str(golds[0]))
+            q_type = row.get("type") or "unknown"
+            if q_type not in buckets:
+                buckets[q_type] = {k: [] for k in buckets["overall"]}
+            for key, value in scores.items():
+                buckets["overall"][key].append(value)
+                buckets[q_type][key].append(value)
+
+    long_form = {
+        bucket: {key: _mean(values) for key, values in bucket_scores.items()}
+        for bucket, bucket_scores in buckets.items()
+    }
+    return {
+        "long_form": long_form["overall"],
+        "long_form_by_type": {
+            bucket: values for bucket, values in long_form.items() if bucket != "overall"
+        },
+    }
+
+
 def _query_hybrid(
     workspace: Path,
     args: argparse.Namespace,
@@ -641,15 +855,22 @@ def _query_hybrid(
     from openai import OpenAI
 
     context, meta = _format_hybrid_context(sample, graph_context, args)
-    answer_format = (
-        "This is a yes/no question. Return exactly yes or no."
-        if _is_yes_no_question(sample.question)
-        else (
-            "This is not a yes/no question. Return the requested entity, title, "
-            "date, number, or phrase. Do not return yes, no, or a distractor that "
-            "matches only one part of the question."
+    if _graphrag_bench_subset(args.dataset) is not None:
+        answer_format = (
+            "Return a grounded answer using the relevant evidence. For factual questions, "
+            "answer concisely; for summarization, reasoning, or generation questions, use "
+            "one compact paragraph."
         )
-    )
+    else:
+        answer_format = (
+            "This is a yes/no question. Return exactly yes or no."
+            if _is_yes_no_question(sample.question)
+            else (
+                "This is not a yes/no question. Return the requested entity, title, "
+                "date, number, or phrase. Do not return yes, no, or a distractor that "
+                "matches only one part of the question."
+            )
+        )
     client = OpenAI(api_key="EMPTY", base_url=args.llm_base_url)
     t0 = time.perf_counter()
     response = client.chat.completions.create(
@@ -804,6 +1025,8 @@ def run_queries(workspace: Path, samples: list[Sample], args: argparse.Namespace
             "workspace": str(workspace),
         }
     )
+    if _graphrag_bench_subset(args.dataset) is not None:
+        metrics.update(_long_form_metrics_from_predictions(pred_path))
     metric_path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     return metrics
 
