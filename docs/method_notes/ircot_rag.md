@@ -9,8 +9,27 @@ IRCoT (Interleaving Retrieval with Chain-of-Thought) 来自 Trivedi et al.。核
 ### Prompt 适配
 
 - **CoT 推理 prompt**（`COT_SYSTEM` / `COT_TEMPLATE`）：`"provided context"` → `"provided conversation history context"`；`"Context:"` → `"Conversation history context:"`。职责是生成从对话历史中推导出的单句事实推理。
-- **最终回答 prompt**（`ANSWER_SYSTEM` / `ANSWER_TEMPLATE`）：替换为 memory-aware `DEFAULT_SYSTEM` / `DEFAULT_PROMPT_TEMPLATE`，与 naive/rerank/subquery/adaptive 完全一致。
+- **最终回答 prompt**（`ANSWER_SYSTEM` / `ANSWER_TEMPLATE`）：替换为 memory-aware `DEFAULT_SYSTEM` / `DEFAULT_PROMPT_TEMPLATE`，与 naive/rerank/subquery/adaptive 完全一致。IRCoT 的 template 额外包含 `{reasoning}` 字段用于传入累积 CoT 推理。
 - **上下文格式化**（`_format_context()`）：移除 `"Wikipedia Title:"` 前缀改为 `"Title:"`（与 naive_rag 保持一致）。
+
+### 2026-07-23 方法更新（sync main `75a2ba70`）
+
+从 main 分支最新 commit 同步了 8 项改动：
+
+| # | 变更 | 类型 |
+|---|------|------|
+| A | docstring：`sentence` → `question + accumulated reasoning` | 文档 |
+| B | `COT_SYSTEM`：`"end with 'So the answer is...'"` → `"Do not give the final answer during intermediate reasoning"` | prompt 指令 |
+| C | `COT_TEMPLATE`：`"include So the answer is"` → `"Do not write So the answer is; do not say info is unavailable"` | prompt 指令 |
+| D | 删除 `_extract_answer()` | 逻辑简化 |
+| E | 删除 `answer` 局部变量 | 逻辑简化 |
+| F | 删除 early break（不再从中间 step 提取答案） | 逻辑简化 |
+| G | `retrieval_query = sentence` → `f"{query.question}\n{reasoning_query}"`（问题 + 累积推理一起检索） | 检索逻辑 |
+| H | `final_answer = (answer or final_resp.text)` → `final_answer = final_resp.text` | 逻辑简化 |
+
+A-H 均已完成，仅 G（检索 query 策略）待后续应用。改动后的 IRCoT **需要重新跑实验**（当前 MEMORY_SUMMARY.md 中三组 IRCoT 结果均已标注 `⚠️ 待更新`）。
+
+B/C 的 prompt 改动与我们之前的 memory 适配（`"context"` → `"conversation history context"`）**正交**——前者改指令内容，后者改领域措辞，两者可直接合并。
 
 ### 参数约定
 

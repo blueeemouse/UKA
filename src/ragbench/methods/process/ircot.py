@@ -3,8 +3,9 @@
 This adapts the core control flow from Trivedi et al.'s IRCoT codebase to the
 local-evidence memory benchmark setting:
 
-retrieve -> generate one CoT sentence -> retrieve using that sentence -> ...
-then answer from accumulated evidence and generated reasoning.
+retrieve -> generate one CoT sentence -> retrieve using the question plus
+accumulated reasoning -> ... then answer from accumulated evidence and
+generated reasoning.
 
 For memory benchmarks, ``chunk_mode='paragraph'`` means using
 ``sample.context_docs`` exactly as provided by the dataset loader.
@@ -25,8 +26,7 @@ from ...retrievers.dense import DenseRetriever
 COT_SYSTEM = (
     "You are an iterative retrieval question-answering assistant. Generate one "
     "short factual reasoning sentence at a time from the provided conversation "
-    "history context. If the final answer is clear, end the sentence with "
-    "'So the answer is: <answer>'."
+    "history context. Do not give the final answer during intermediate reasoning."
 )
 
 COT_TEMPLATE = """Conversation history context:
@@ -35,7 +35,7 @@ COT_TEMPLATE = """Conversation history context:
 Question: {question}
 Reasoning so far: {reasoning}
 
-Generate exactly one next factual reasoning sentence. If enough evidence is available, include "So the answer is: <answer>"."""
+Generate exactly one next factual reasoning sentence that helps answer the question. Do not write "So the answer is" and do not say that information is unavailable; use the best currently supported intermediate fact."""
 
 ANSWER_SYSTEM = (
     "You are a precise question-answering assistant. Use ONLY the provided "
@@ -70,14 +70,6 @@ def _first_sentence(text: str) -> str:
     return text
 
 
-def _extract_answer(text: str) -> str | None:
-    match = ANSWER_RE.search(text.strip())
-    if not match:
-        return None
-    answer = match.group(1).strip()
-    answer = re.sub(r"\s+", " ", answer)
-    answer = answer.strip(" .\"'")
-    return answer or None
 
 
 @dataclass
@@ -162,7 +154,6 @@ class IRCoTRAG(RAGMethod):
         prompt_tokens = 0
         completion_tokens = 0
         raw_generations: list[str] = []
-        answer: str | None = None
 
         retrieval_query = query.question
         for step in range(1, self.config.max_steps + 1):
@@ -199,11 +190,8 @@ class IRCoTRAG(RAGMethod):
                 break
             reasoning_steps.append(sentence)
 
-            answer = _extract_answer(sentence)
-            if answer:
-                break
-
-            retrieval_query = sentence
+            reasoning_query = " ".join(reasoning_steps).strip()
+            retrieval_query = f"{query.question}\n{reasoning_query}".strip()
 
         context = self._format_context(retrieved)
         reasoning = " ".join(reasoning_steps).strip()
@@ -222,7 +210,7 @@ class IRCoTRAG(RAGMethod):
         completion_tokens += final_resp.completion_tokens
         raw_generations.append("FINAL: " + final_resp.text)
 
-        final_answer = (answer or final_resp.text).strip()
+        final_answer = final_resp.text.strip()
         final_answer = final_answer.strip(" .\"'")
 
         total_ms = (time.perf_counter() - t0) * 1000.0
