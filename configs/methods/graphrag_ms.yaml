@@ -3,7 +3,7 @@ description: Microsoft GraphRAG migrated from main with one sample-local index a
 class: ragbench.methods.structure.graphrag_ms:MicrosoftGraphRAG
 config:
   method_name: graphrag_ms
-  workspace_root: /raid5/zhiyangli/LLM-KnowledgeArena-Workspaces/graphrag
+  workspace_root: /raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces
   prompt_dir: /raid5/zhiyangli/CompareMethod/MS-GraphRAG/prompts
   index_method: fast
   skip_community_reports: true

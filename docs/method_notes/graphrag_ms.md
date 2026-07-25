@@ -146,7 +146,7 @@ GraphRAG index 按 sample 隔离，不把不同 conversation 合并到一个 ind
 目录结构为：
 
 ~~~
-/raid5/zhiyangli/LLM-KnowledgeArena-Workspaces/graphrag/
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces/
   {dataset}/
     {run_id}/
       run_manifest.json
@@ -182,7 +182,7 @@ LOCOMO 一个 sample 下的多个 QA 复用同一个 index。LongMemEval 通常�
 
 main worktree 当前已经存在 HotpotQA/TriviaQA 的历史 workspace，但它们不直接作为
 LOCOMO/LongMemEval 的 index 使用。当前分支默认使用
-/raid5/zhiyangli/LLM-KnowledgeArena-Workspaces/graphrag 根目录，并通过 dataset、
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces 根目录，并通过 dataset、
 run_id 和 sample_id 避免覆盖历史内容。
 
 sync_ms_input 只会把 input 复制到外部 MS-GraphRAG/input，不是 GraphRAG 算法的一部分。
@@ -259,7 +259,7 @@ PYTHONUNBUFFERED=1 .venv-graphrag/bin/python \
   --llm-base-url http://localhost:8005/v1 \
   --embed-base-url http://localhost:7999/v1 \
   --run-id graphrag_ms__longmemeval__qwen25-7b__llm8005__full \
-  --workspace-root /raid5/zhiyangli/LLM-KnowledgeArena-Workspaces/graphrag \
+  --workspace-root /raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces \
   --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
   --index-timeout 600
 ~~~
