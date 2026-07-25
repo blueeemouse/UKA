@@ -51,7 +51,7 @@ _STOPWORDS = {
 @dataclass
 class GraphRAGConfig:
     method_name: str = "graphrag_ms"
-    workspace_root: str = "workspaces/graphrag"
+    workspace_root: str = "/raid5/zhiyangli/LLM-KnowledgeArena-Workspaces/graphrag"
     dataset_name: str = "memory"
     run_id: str = "manual"
     prompt_dir: str = DEFAULT_PROMPT_DIR

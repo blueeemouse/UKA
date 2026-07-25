@@ -146,7 +146,7 @@ GraphRAG index 按 sample 隔离，不把不同 conversation 合并到一个 ind
 目录结构为：
 
 ~~~
-workspaces/graphrag/
+/raid5/zhiyangli/LLM-KnowledgeArena-Workspaces/graphrag/
   {dataset}/
     {run_id}/
       run_manifest.json
@@ -181,8 +181,9 @@ LOCOMO 一个 sample 下的多个 QA 复用同一个 index。LongMemEval 通常�
 结果审计。
 
 main worktree 当前已经存在 HotpotQA/TriviaQA 的历史 workspace，但它们不直接作为
-LOCOMO/LongMemEval 的 index 使用。当前分支后续应使用自己的 workspaces/graphrag
-根目录，并通过 dataset、run_id 和 sample_id 避免覆盖历史内容。
+LOCOMO/LongMemEval 的 index 使用。当前分支默认使用
+/raid5/zhiyangli/LLM-KnowledgeArena-Workspaces/graphrag 根目录，并通过 dataset、
+run_id 和 sample_id 避免覆盖历史内容。
 
 sync_ms_input 只会把 input 复制到外部 MS-GraphRAG/input，不是 GraphRAG 算法的一部分。
 由于该路径是共享目录，当前 sample-local 迁移默认关闭，不调用该同步函数。
