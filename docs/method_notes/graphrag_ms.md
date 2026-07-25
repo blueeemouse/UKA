@@ -246,8 +246,23 @@ scripts/run_graphrag_ms_longmemeval.py
 实际索引构建仍依赖 main 中相同的 LiteLLM/OpenAI chat endpoint 和 embedding
 endpoint。当前机器已有本地 all-MiniLM 服务在
 http://localhost:7999/v1；方法配置默认使用它，若切换到 main 的 8003 服务可通过
---embed-base-url 覆盖。上述命令会把索引写到当前项目 workspace，不会调用 main 的
+--embed-base-url 覆盖。上述命令会把索引写到配置指定的 workspace，不会调用 main 的
 sync_ms_input，也不会覆盖外部共享 MS-GraphRAG workspace。
+
+LongMemEval 全量运行命令：
+
+~~~
+cd /home/lhz/code/LLM-KnowledgeArena
+PYTHONUNBUFFERED=1 .venv-graphrag/bin/python \
+  scripts/run_graphrag_ms_memory.py \
+  --config configs/experiments/graphrag_ms_longmemeval.yaml \
+  --llm-base-url http://localhost:8005/v1 \
+  --embed-base-url http://localhost:7999/v1 \
+  --run-id graphrag_ms__longmemeval__qwen25-7b__llm8005__full \
+  --workspace-root /raid5/zhiyangli/LLM-KnowledgeArena-Workspaces/graphrag \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --index-timeout 600
+~~~
 
 计划在 Trace.extra 中记录：
 
