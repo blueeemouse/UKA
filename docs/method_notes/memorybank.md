@@ -19,6 +19,39 @@ LOCOMO Runner:   scripts/run_memorybank_locomo.py
 LongMemEval Runner: scripts/run_memorybank_longmemeval.py
 ```
 
+## LongMemEval Full 评估命令
+
+当前重新跑出的 LongMemEval full prediction 使用以下 run：
+
+- 7B: `memorybank__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260709-0341`
+- 14B: `memorybank__longmemeval__qwen2.5-14b-instruct__seed42__top10__20260709-0341`
+
+评估在 `eval` tmux session 的专用窗口中执行。answer simplification 统一使用 7B endpoint `http://localhost:8007/v1`；评估前设置 offline 环境变量，避免 embedding/semantic 模型访问 HuggingFace 网络：
+
+```bash
+export TRANSFORMERS_OFFLINE=1
+export HF_HUB_OFFLINE=1
+```
+
+7B：
+
+```bash
+CUDA_VISIBLE_DEVICES=7 bash scripts/eval_memory_predictions.sh \
+  --benchmark longmemeval \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memorybank__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260709-0341.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --simplify --simplify-base-url http://localhost:8007/v1 \
+  --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct && \
+CUDA_VISIBLE_DEVICES=7 .venv-amem/bin/python scripts/eval_retrieval_recall.py \
+  --benchmark longmemeval \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memorybank__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260709-0341.jsonl \
+  --traces /raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/memorybank__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260709-0341.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --data-path /raid5/zhiyangli/benchmark/LongMemEval/data/longmemeval_s_cleaned.json
+```
+
+14B 使用相同命令结构，将模型名和 prediction/trace 文件名中的 `qwen2.5-7b-instruct` 替换为 `qwen2.5-14b-instruct`。
+
 ## 第三方方法源码
 
 无 submodule 依赖。本 adapter 是纯 Python 适配代码，不引入第三方仓库。
@@ -319,6 +352,16 @@ trace:
 
 **LongMemEval**：source_ids 是 `{session_id}:{turn_index}`，提取 session_id 后与 gold `answer_session_ids` 对齐。
 
+### 评估 Retrieval Recall
+
+```bash
+.venv/bin/python scripts/eval_retrieval_recall.py \
+    --benchmark locomo \
+    --predictions /raid5/.../predictions/{run_id}.jsonl \
+    --traces /raid5/.../traces/{run_id}.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results
+```
+
 ### 不需要改动的部分
 
 - **dataloader**：`conversation_turns[i].turn_id` 已是 dia_id（LoCoMo）或 `{session_id}:{turn_index}`（LongMemEval）。
@@ -403,11 +446,17 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena
 
-# 运行
+# 7B 运行
 .venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
     --config configs/experiments/memorybank_longmemeval.yaml \
     --llm-base-url http://localhost:8005/v1 \
     --memory-llm-base-url http://localhost:8005/v1
+
+# 14B 运行
+.venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
+    --config configs/experiments/memorybank_longmemeval_14b.yaml \
+    --llm-base-url http://localhost:8009/v1 \
+    --memory-llm-base-url http://localhost:8009/v1
 
 # 评估
 RID=memorybank__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260612-1639
@@ -462,12 +511,20 @@ Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
 > simplify 评估统一用 7B (`--simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
 > 完整串行脚本见 `run_14b_experiments.sh`。
 
-### 评估命令
+### LOCOMO 评估命令
 
 ```bash
+# 7B
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memorybank__locomo__qwen2.5-14b-instruct__seed42__top10__20260621-0648.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memorybank__locomo__qwen2.5-7b-instruct__seed42__top10__20260708-1814.jsonl \
     --benchmark locomo \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+    --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# 14B
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memorybank__locomo__qwen2.5-14b-instruct__seed42__top10__20260708-1814.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```

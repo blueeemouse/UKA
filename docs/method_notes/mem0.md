@@ -640,6 +640,16 @@ gold = supporting_doc_ids  # ["answer_280352e9"]
 recall@k = |前 k 组覆盖的 session_ids ∩ gold| / |gold|
 ```
 
+### 评估 Retrieval Recall
+
+```bash
+.venv/bin/python scripts/eval_retrieval_recall.py \
+    --benchmark locomo \
+    --predictions /raid5/.../predictions/{run_id}.jsonl \
+    --traces /raid5/.../traces/{run_id}.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results
+```
+
 ### 不需要改动的部分
 
 - **dataloader**：`conversation_turns[i].turn_id` 已是 dia_id（LoCoMo）或 `{session_id}:{turn_index}`（LongMemEval）。
@@ -708,20 +718,36 @@ configs/methods/mem0.yaml
 7. 正式实验前补齐 token usage 或明确记录缺失原因
 ```
 
-## 14B 实验
+## 7B / 14B 实验
 
-Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
+### LOCOMO 运行命令
 
 ```bash
-.venv-mem0/bin/python scripts/run_mem0_locomo.py --config configs/experiments/mem0_locomo_14b.yaml
+# 7B
+.venv-mem0/bin/python scripts/run_mem0_locomo.py \
+    --config configs/experiments/mem0_locomo.yaml \
+    --llm-base-url http://localhost:8005/v1 \
+    --memory-llm-base-url http://localhost:8005/v1
+
+# 14B
+.venv-mem0/bin/python scripts/run_mem0_locomo.py \
+    --config configs/experiments/mem0_locomo_14b.yaml \
+    --llm-base-url http://localhost:8009/v1 \
+    --memory-llm-base-url http://localhost:8009/v1
 ```
 
-> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
-> 完整串行脚本见 `run_14b_experiments.sh`。
+> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
 
 ### LongMemEval sample100 运行命令
 
 ```bash
+# 7B
+.venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
+    --config configs/experiments/mem0_longmemeval_sample100.yaml \
+    --llm-base-url http://localhost:8005/v1 \
+    --memory-llm-base-url http://localhost:8005/v1
+
+# 14B
 .venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
     --config configs/experiments/mem0_longmemeval_sample100_14b.yaml \
     --llm-base-url http://localhost:8009/v1 \
@@ -733,6 +759,13 @@ Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
 ### LongMemEval full 运行命令
 
 ```bash
+# 7B
+.venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
+    --config configs/experiments/mem0_longmemeval.yaml \
+    --llm-base-url http://localhost:8005/v1 \
+    --memory-llm-base-url http://localhost:8005/v1
+
+# 14B
 .venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
     --config configs/experiments/mem0_longmemeval_14b.yaml \
     --llm-base-url http://localhost:8009/v1 \
@@ -741,14 +774,22 @@ Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
 
 > simplify 评估统一用 7B。
 
-### 评估命令
+### LOCOMO 评估命令
 
 ```bash
+# 7B
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0__locomo__qwen2.5-14b-instruct__seed42__top10__20260621-0726.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0__locomo__qwen2.5-7b-instruct__seed42__top10__20260708-1132.jsonl \
     --benchmark locomo \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+    --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# 14B
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0__locomo__qwen2.5-14b-instruct__seed42__top10__20260708-1132.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
 ```bash
 bash scripts/eval_memory_predictions.sh \

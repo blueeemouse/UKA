@@ -303,7 +303,44 @@ answer_max_tokens: 128
   --memory-llm-base-url http://localhost:8009/v1
 ```
 
+## 评估命令
+
+LOCOMO prediction 跑完后，在 `eval` tmux session 中使用 7B answer simplification LLM 的 `8007` endpoint。评估时先设置 HuggingFace offline 环境变量，避免 sentence-transformers 访问网络；本地 embedding/semantic 模型已缓存。
+
+```bash
+export TRANSFORMERS_OFFLINE=1
+export HF_HUB_OFFLINE=1
+```
+
+7B LOCOMO：
+
+```bash
+CUDA_VISIBLE_DEVICES=7 bash scripts/eval_memory_predictions.sh \
+  --benchmark locomo \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/amem__locomo__qwen2.5-7b-instruct__seed42__top10__20260721-0411.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --simplify --simplify-base-url http://localhost:8007/v1 \
+  --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct && \
+CUDA_VISIBLE_DEVICES=7 .venv-amem/bin/python scripts/eval_retrieval_recall.py \
+  --benchmark locomo \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/amem__locomo__qwen2.5-7b-instruct__seed42__top10__20260721-0411.jsonl \
+  --traces /raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/amem__locomo__qwen2.5-7b-instruct__seed42__top10__20260721-0411.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --data-path /raid5/zhiyangli/benchmark/locomo/data/locomo10.json
+```
+
+14B LOCOMO 使用同样的 7B simplification endpoint，将 prediction/trace 路径替换为 `qwen2.5-14b-instruct__seed42__top10__20260721-0412`。
+
 ## 运行中观察
+
+### 2026-07-21：代码对齐后的重跑
+
+- **7B**：`amem__locomo__qwen2.5-7b-instruct__seed42__top10__20260721-0411`（exp:amem-7b，端口 8005）
+- **14B**：`amem__locomo__qwen2.5-14b-instruct__seed42__top10__20260721-0412`（exp:11，端口 8009）
+
+主要变更：`_format_turn` 去掉 `[source_ids: ...]` 前缀、`_format_memory_note` 对齐 MemoryData 扁平格式、`expand_linked_neighbors` 默认 `true`。
+
+### 早期观察
 
 LOCOMO 的早期 A-MEM 7B 输出中出现过 `yesterday`、`Last year` 这类相对时间答案。它们可能来自 retrieved conversation 的原文表达，并且在完整对话语境中可以推理到 gold answer（如具体日期或年份），因此不应直接归类为代码错误。
 
@@ -319,7 +356,7 @@ A-MEM 的 `Trace.extra` 建议记录以下字段：
 | `memory_add_count` | `prepare_sample()` 阶段调用 `add_note()` 的次数；用于确认 ingestion 粒度和估算写入阶段 LLM 调用量 |
 | `n_retrieved` | 本次 query 通过 dense root search 返回的 root note 数量，通常不超过 `top_k` |
 | `n_context_memories` | 最终放入 answer prompt 的 note 数量；默认等于 `n_retrieved`，仅当 `expand_linked_neighbors=true` 时可能超过 `top_k` |
-| `expand_linked_neighbors` | 是否参考 MemoryData 展开 root notes 的 linked neighbors；第一版默认 `false` |
+| `expand_linked_neighbors` | 是否展开 root notes 的 linked neighbors；默认 `true` |
 | `retriever_type` | A-MEM 检索模式；第一版默认 `dense` |
 | `search_latency_ms` | root search + link expansion 的耗时 |
 | `llm_latency_ms` | 最终 answer LLM 耗时 |

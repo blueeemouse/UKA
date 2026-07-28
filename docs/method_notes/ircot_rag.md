@@ -27,7 +27,7 @@ IRCoT (Interleaving Retrieval with Chain-of-Thought) 来自 Trivedi et al.。核
 | G | `retrieval_query = sentence` → `f"{query.question}\n{reasoning_query}"`（问题 + 累积推理一起检索） | 检索逻辑 |
 | H | `final_answer = (answer or final_resp.text)` → `final_answer = final_resp.text` | 逻辑简化 |
 
-A-H 均已完成，仅 G（检索 query 策略）待后续应用。改动后的 IRCoT **需要重新跑实验**（当前 MEMORY_SUMMARY.md 中三组 IRCoT 结果均已标注 `⚠️ 待更新`）。
+A-H 均已完成。改动后的 IRCoT **需要重新跑实验**（当前 MEMORY_SUMMARY.md 中三组 IRCoT 结果均已标注 `⚠️ 待更新`）。
 
 B/C 的 prompt 改动与我们之前的 memory 适配（`"context"` → `"conversation history context"`）**正交**——前者改指令内容，后者改领域措辞，两者可直接合并。
 
@@ -44,7 +44,19 @@ B/C 的 prompt 改动与我们之前的 memory 适配（`"context"` → `"conver
 
 ### 运行命令
 
+> 2026-07-23 方法更新后需重新运行。
+
 ```bash
+# 7B LOCOMO (port 8006)
+source .venv/bin/activate && python scripts/run_ircot_rag_locomo.py \
+  --config configs/experiments/ircot_rag_locomo.yaml \
+  --llm-base-url http://localhost:8006/v1
+
+# 14B LOCOMO (port 8009)
+source .venv/bin/activate && python scripts/run_ircot_rag_locomo.py \
+  --config configs/experiments/ircot_rag_locomo_14b.yaml \
+  --llm-base-url http://localhost:8009/v1
+
 # LME sample100
 source .venv/bin/activate && python scripts/run_ircot_rag_longmemeval.py \
   --config configs/experiments/ircot_rag_longmemeval_sample100.yaml
@@ -52,13 +64,49 @@ source .venv/bin/activate && python scripts/run_ircot_rag_longmemeval.py \
 # LME full
 source .venv/bin/activate && python scripts/run_ircot_rag_longmemeval.py \
   --config configs/experiments/ircot_rag_longmemeval.yaml
-
-# LOCOMO
-source .venv/bin/activate && python scripts/run_ircot_rag_locomo.py \
-  --config configs/experiments/ircot_rag_locomo.yaml
 ```
 
 ### 评估命令
+
+#### 2026-07-23 方法更新后的当前评估
+
+以下四组结果均使用 Qwen2.5-7B-Instruct 在 `http://localhost:8006/v1` 执行 simplify；四个命令在 `eval` tmux 会话的独立窗口中直接运行。
+
+评估脚本未显式传入 `--semantic-model` 时，默认仍使用 `/raid5/zhiyangli/model/Qwen3-Embedding-0.6B`。这是评估阶段计算 semantic similarity 的本地模型，不是 simplify LLM，也不是检索阶段的 embedding 配置。下面的当前命令统一依赖脚本默认值。
+
+```bash
+# 7B LOCOMO
+bash scripts/eval_memory_predictions.sh \
+    --benchmark locomo \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__locomo__qwen2.5-7b-instruct__seed42__top10__20260723-0638.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8006/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# 7B LME full
+bash scripts/eval_memory_predictions.sh \
+    --benchmark longmemeval \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260723-0725.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8006/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# 14B LOCOMO
+bash scripts/eval_memory_predictions.sh \
+    --benchmark locomo \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__locomo__qwen2.5-14b-instruct__seed42__top10__20260723-0637.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8006/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# 14B LME full
+bash scripts/eval_memory_predictions.sh \
+    --benchmark longmemeval \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__longmemeval__qwen2.5-14b-instruct__seed42__top10__20260723-0725.jsonl \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8006/v1 \
+    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
 
 ```bash
 # LME sample100

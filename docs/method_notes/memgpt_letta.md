@@ -34,6 +34,8 @@ memgpt_letta
 
 MemGPT / Letta 的 memory 体系中，`archival memory` 是 agent 绑定的长期外部记忆层，可通过工具或 API 显式 insert/search。它适合保存大量对话历史，不直接塞进当前 prompt。
 
+**插入粒度**为 session batch：每个 session 的所有 turn 拼成一条文本，一次 `POST` 写入一条 archival memory entry，Letta 内部再自动 chunking。Memory-in 的 `load_conversation_into_archival_memory`（`letta_workflow.py:419`）采用同样粒度，MemoryData 的 `insert` 模式为逐条 turn 插入。
+
 Letta API 中对应接口为：
 
 ```text
@@ -484,7 +486,9 @@ agent_loop 模式下**不计算检索召回率**，原因如下：
 
 **已知的 1 份 agent_loop 结果**（14B LoCoMo retry2，278/1540 traces 未跑完）确认 `archival_memory_search` 调用次数为 0，印证了模型能力瓶颈。
 
-**后续计划**：等待 72B（Qwen2.5-72B-Instruct）复现时重新评估 agent_loop 召回率。如果 72B 能正确调用 `archival_memory_search`，届时需要额外 patch 以捕获 agent_loop 内部的 passage id 并将其关联到 adapter 中构建的 `_session_turn_ids_map`。
+此外，`_extract_agent_answer` 在解析 `send_message` tool call 的 arguments 时只提取 `"message"` key，而 MemoryData 的 `_extract_letta_response_text` 同时尝试 `"message"`、`"content"`、`"assistant_message"` 三个 key（见 `agent.py:2822`）。当前 7B/14B 不跑 agent_loop 模式，暂不阻塞。
+
+**后续计划**：等待 72B（Qwen2.5-72B-Instruct）复现时重新评估 agent_loop 召回率。如果 72B 能正确调用 `archival_memory_search`，届时需要额外 patch 以捕获 agent_loop 内部的 passage id 并将其关联到 adapter 中构建的 `_session_turn_ids_map`。同时需要把 `_extract_agent_answer` 的 arguments key 解析改为兼容 `message`/`content`/`assistant_message` 三个 key。
 
 `retrieval_prompt` 和 `workflow` 模式不受影响——框架显式调用 Letta search API，passage 结果经过 `_result_to_doc`，source_ids 正常工作。
 

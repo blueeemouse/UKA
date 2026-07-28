@@ -124,15 +124,15 @@ Runner 复用 `run_amem_*.py` 的通用 helper（`_load_yaml`、`_make_run_id`�
 
 ### LOCOMO 实验命令
 
-7B（answer 和 memory runtime 共用 `8005`）：
+7B（answer 和 memory runtime 共用 `8006`）：
 
 ```bash
 .venv-amem/bin/python scripts/run_memoryos_locomo.py \
   --config configs/experiments/memoryos_locomo.yaml \
   --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
-  --llm-base-url http://localhost:8005/v1 \
+  --llm-base-url http://localhost:8006/v1 \
   --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
-  --memory-llm-base-url http://localhost:8005/v1
+  --memory-llm-base-url http://localhost:8006/v1
 ```
 
 14B（answer 和 memory runtime 共用 `8009`）：
@@ -147,6 +147,36 @@ Runner 复用 `run_amem_*.py` 的通用 helper（`_load_yaml`、`_make_run_id`�
 ```
 
 每次运行会按模型、seed、top-k 和当前时间自动生成 run id。运行完成后，使用 `scripts/eval_retrieval_recall.py` 对 trace 计算的 Recall@K 会自动优先采用 `memorydata_historical_source_id_groups`。
+
+### LongMemEval 实验命令
+
+7B（answer 和 memory runtime 共用 `8006`）：
+
+```bash
+.venv-amem/bin/python scripts/run_memoryos_longmemeval.py \
+  --config configs/experiments/memoryos_longmemeval.yaml \
+  --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --llm-base-url http://localhost:8006/v1 \
+  --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --memory-llm-base-url http://localhost:8006/v1
+```
+
+14B（answer 和 memory runtime 共用 `8009`）：
+
+```bash
+.venv-amem/bin/python scripts/run_memoryos_longmemeval.py \
+  --config configs/experiments/memoryos_longmemeval.yaml \
+  --llm-model /raid5/zhiyangli/model/Qwen2.5-14B-Instruct \
+  --llm-base-url http://localhost:8009/v1 \
+  --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-14B-Instruct \
+  --memory-llm-base-url http://localhost:8009/v1
+```
+
+#### 全量 LME 运行时间估计
+
+LongMemEval 全量 500 samples，每 sample 约 500 turns。MemoryOS 对每个 turn 执行 keyword extraction / summary / profile update 等多轮 LLM 调用，单个 sample 约需 2 小时（7B）或 2.1 小时（14B）。估计全量运行约 **40 天**（7B）和 **42 天**（14B）。若需快速验证，建议加 `--n-samples 100` 先跑 sample100。
+
+（以上估计基于 2026-07-26 实际进度：7B 运行 2 天完成 22/500 samples，14B 运行 2 天完成 23/500 samples。）
 
 ## 核心实现
 

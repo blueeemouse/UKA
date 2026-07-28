@@ -329,6 +329,24 @@ docker run -p 6379:6379 falkordb/falkordb
 uv pip install --python .venv-zep/bin/python -e third_party/graphiti[falkordb]
 ```
 
+### LOCOMO 评估命令
+
+```bash
+# 7B
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/zep__locomo__qwen2.5-7b-instruct__seed42__top10__20260710-1920.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+# 14B
+bash scripts/eval_memory_predictions.sh \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/zep__locomo__qwen2.5-14b-instruct__seed42__top10__20260710-1920.jsonl \
+    --benchmark locomo \
+    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+    --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
 ### 评估 Retrieval Recall
 
 ```bash
@@ -364,19 +382,26 @@ uv pip install --python .venv-zep/bin/python -e third_party/graphiti[falkordb]
 3. **Community building O(N²) 时间（已优化）**：
    - `skip_community: true`（默认），直接跳过 `build_communities`（参考 MemoryData 的做法）
 
-### 实测数据（LongMemEval sample100, 1 sample）
+### 实测数据（修复后，Neo4j + Qwen2.5-7B, 3 样本）
 
-| 配置 | 耗时 |
-|------|------|
-| per-turn add_episode + communities | ~10 min (586s) |
-| per-session add_episode_bulk + communities | ~10+ min（超时） |
-| per-session add_episode_bulk + skip communities | ~3 min (182s) |
-| per-sample add_episode_bulk（所有 session 合并） | 超时（prompt 过长） |
+| 样本 | prep 时间 |
+|------|-----------|
+| 001be529 | 588s (~10min) |
+| 0100672e | 368s (~6min) |
+| 01493427 | 521s (~9min) |
+| **平均** | **493s (~8.2min)** |
+
+prep 时间包括 add_episode（LLM entity/edge extraction）和 embedding。search + answer 每个 query 只需 0.6-10.4s。
 
 ### 预期全量耗时
 
-- LongMemEval sample100（100 samples × ~52 turns × 5 sessions）：~17-25 小时
-- LOCOMO（10 samples × ~419 turns × 19 sessions）：方法内 LLM 调用量极大，不实用
+| 实验 | 样本数 | 预估耗时 |
+|------|--------|----------|
+| LOCOMO | 10 | ~1.5-2.5 小时（turn 数更多） |
+| LME sample100 | 100 | ~13.7 小时 |
+| LME 全量 | ~2083 | ~285 小时（~12 天） |
+
+瓶颈仍然是每个 episode 的 LLM entity extraction，在 7B 模型上每次 10-30s。
 
 ### 根因
 

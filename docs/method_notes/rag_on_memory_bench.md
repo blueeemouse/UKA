@@ -144,6 +144,13 @@ RAG 基础环境至少需要：
 
 默认使用 `http://localhost:8006/v1` 作为 answer LLM endpoint；如运行时服务端口变化，可用 CLI 的 `--llm-base-url` 临时覆盖。
 
+### 当前 vLLM / tmux 状态（2026-07-23）
+
+- 主 7B 服务：`Qwen2.5-7B-Instruct`，端口 `8006`，GPU `4`；新的实验和评估默认使用此端点。
+- 遗留 7B 服务：端口 `8007`，位于 `vllm4` tmux session；除非命令明确要求，否则不使用此端点。
+- 其它旧 vLLM 服务均已停止。
+- 评估任务放在 `eval` tmux session；实验任务仍须串行，评估任务完成后再更新结果汇总。
+
 已用 `.venv` 完成 LOCOMO 和 LongMemEval 极小样本 smoke run，确认 embedding 加载、检索、LLM 回答、predictions/traces/metrics 写出流程可用。
 
 ## 实验运行纪律
@@ -205,9 +212,10 @@ bash scripts/eval_memory_predictions.sh \
   --benchmark <locomo|longmemeval> \
   --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RUN_ID.jsonl \
   --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
   --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+
+`--semantic-model` 不写时使用脚本默认的 `/raid5/zhiyangli/model/Qwen3-Embedding-0.6B`；只有需要替换 semantic evaluator 时才显式指定。
 
 评估报告输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/$RUN_ID.memory_eval.{json,md}`，包含 raw 和 simplified 两组指标。
 
