@@ -284,6 +284,37 @@ source .venv-eval/bin/activate
 .venv-letta       # MemGPT / Letta 及数据库 client 依赖
 ```
 
+### Microsoft GraphRAG 环境
+
+main worktree 使用独立的 Python 3.11 GraphRAG 环境。本项目已将该环境的只读 `pip freeze` 导出保存为：
+
+```text
+envs/graphrag-main-freeze.txt
+```
+
+当前项目自己的复现环境位于 `.venv-graphrag`，不修改外部 conda 环境。创建和安装命令如下：
+
+```bash
+UV_CACHE_DIR=/tmp/codex-uv-cache-graphrag \
+  uv venv .venv-graphrag --python 3.11
+
+UV_CACHE_DIR=/tmp/codex-uv-cache-graphrag \
+  uv pip install --python .venv-graphrag/bin/python \
+  -r envs/graphrag-main-freeze.txt
+```
+
+已验证的关键版本：
+
+```text
+Python 3.11.15
+graphrag 3.1.0
+litellm 1.86.2
+lancedb 0.24.3
+pyarrow 22.0.0
+```
+
+GraphRAG 的运行 profile 参照 main 的实际实验：`index-method=fast`、`skip-community-reports=true`、`query-method=hybrid`。workspace 和 sample-local index 的目录规范由 GraphRAG 方法接入文档维护。
+
 ## 可选 Lock 文件
 
 当前依赖定义的来源是 `pyproject.toml`。现在仍处于环境准备和实验规划阶段，依赖后续可能继续调整，因此暂时不强制生成 lock 文件。

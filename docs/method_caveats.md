@@ -12,6 +12,7 @@
 | zep | 1 次 | `group_id=sample_id` | ~10 edges + 10 nodes + 5 episodes + 3 communities |
 | letta (`retrieval_prompt`) | 1 次 | 全局 archival memory | 1 × `top_k`（默认 10） |
 | letta (`agent_loop`) | 隐式 | Agent 内部决定 | 不在 Trace 中暴露 |
+| a_mem | 1 次 | 全局 A-MEM memory notes | 1 × `top_k` root notes（默认 10）；可选 link expansion |
 
 **原因**：mem0 的 user-level 隔离强制分 speaker 检索；其他方法将所有记忆存为 flat list，一次检索即可。
 
@@ -28,6 +29,7 @@
 | memorybank | 无需 `infer`，直接用 LLM 生成 session summary + personality | 每 session 调用 LLM summarization + 每 conversation 调用 personality extraction |
 | zep | 无 | Zep 内部维护 graph 结构 |
 | letta | 无 | Letta agent loop 内部自行决定 |
+| a_mem | `add_note()` 创建 `MemoryNote` 并抽取 context/keywords/tags | 写入时会检索近邻并调用 LLM 判断是否 evolve/update/link |
 
 **影响**：`infer=True` 时 mem0 每条 message 调一次 LLM；`infer=False` 时跳过，直接用原始文本作为记忆内容。正式实验应统一使用 `infer=True`。
 
@@ -48,6 +50,7 @@
 - **memorybank**: 统一 `{context_str}` 包含所有检索到的记忆 doc
 - **letta (`retrieval_prompt`)**: 统一排列检索到的 passage
 - **zep**: 包含边-节点-社区-剧集四部分
+- **a_mem**: 默认参考 Memory-in-the-LLM-Era，只使用 top-k root memory notes；可选参考 MemoryData 展开 `links`
 
 **注意**：prompt 差异不属于"公平性"问题，而是方法特性。比较时需关注的是各方法是否能有效利用其检索到的信息回答。
 
@@ -78,3 +81,7 @@ Smoke 测试用于在正式跑全量前确认链路通顺，但**1-2 个 sample 
 
 
 这个开tool-call的，建议使用llm之前先check一下它支不支持tool-call。最好是，我们需要的时候才开，不需要的时候不开
+
+## 7. A-MEM 接入约定
+
+A-MEM 第一版默认使用 dense retriever、turn-level ingestion，并在 answer 阶段只使用 top-k root retrieved notes。MemoryData 的 link expansion 行为作为可选配置保留，详细约定见 `docs/method_notes/amem.md`。

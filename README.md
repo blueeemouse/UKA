@@ -456,12 +456,12 @@ Step 7  汇总 → results/reports/
 
 ### Phase 5 Memory 方法扩展优先级
 
-当前已接入的 memory 方法包括 `mem0`、`mem0_g`、`zep`、`memgpt_letta`、`memorybank`。对比 `/home/lhz/code/all_mem/MemoryData` 和 `/home/lhz/code/Memory-in-the-LLM-Era` 后，优先补充两边都已有、但本项目尚未实现的方法：
+当前已接入的 memory 方法包括 `mem0`、`mem0_g`、`zep`、`memgpt_letta`、`memorybank`、`amem`、`memochat`。对比 `/home/lhz/code/all_mem/MemoryData` 和 `/home/lhz/code/Memory-in-the-LLM-Era` 后，优先补充两边都已有、但本项目尚未实现的方法：
 
 | 优先级 | 方法 | 推荐理由 | 接入难度 |
 |--------|------|----------|----------|
-| 1 | A-MEM | 两个参考项目都实现；MemoryData 的 `AMemAdapter` 已暴露 `add_chunk`、`retrieve_items`、`retrieve_with_source_groups`，最贴近本项目 `prepare_sample` + `answer` 生命周期 | 中低 |
-| 2 | MemoChat | 两个参考项目都实现；MemoryData 的 `MemoChatAdapter` 很薄，提供 `add_chunk`、`retrieve`、`save/load`，可直接包装成 retrieved context 后交给统一 answer LLM | 中低 |
+| 1 | A-MEM | 已接入；两个参考项目都实现；MemoryData 的 `AMemAdapter` 已暴露 `add_chunk`、`retrieve_items`、`retrieve_with_source_groups`，最贴近本项目 `prepare_sample` + `answer` 生命周期 | 中低 |
+| 2 | MemoChat | 已接入；两个参考项目都实现；MemoryData 的 `MemoChatAdapter` 很薄，提供 `add_chunk`、`retrieve`、`save/load`，可直接包装成 retrieved context 后交给统一 answer LLM | 中低 |
 | 3 | MemoryOS | 两个参考项目都实现；MemoryData 有 `MemoryOSAdapter`，接口清晰，但 short/mid/long-term state、heat/profile/knowledge 等状态管理更复杂 | 中 |
 | 4 | MemTree | 两个参考项目都实现；建议参考 MemoryData 的 `memtree_adapter.py`，不要直接搬 Memory-in-the-LLM-Era 的全局配置/Milvus式 runner | 中 |
 | 5 | SimpleMem / LightMem | MemoryData 独有但 adapter 质量高，可作为第二批扩展 | 中 |
