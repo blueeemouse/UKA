@@ -16,6 +16,6 @@ config:
   answer_max_tokens: 128
   temperature: 0.0
   reset_on_init: true
-  expand_linked_neighbors: false
-  max_linked_neighbors_per_root:
+  expand_linked_neighbors: true
+  max_linked_neighbors: 10
   suppress_amem_stdout: true

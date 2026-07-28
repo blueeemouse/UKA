@@ -15,3 +15,6 @@
 [submodule "third_party/a-mem"]
 	path = third_party/a-mem
 	url = https://github.com/WujiangXu/AgenticMemory
+[submodule "third_party/raptor"]
+	path = third_party/raptor
+	url = https://github.com/parthsarthi03/raptor.git

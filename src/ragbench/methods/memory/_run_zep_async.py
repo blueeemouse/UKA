@@ -160,6 +160,8 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
     community_s = time.perf_counter() - community_t0 if community_t0 else 0.0
     prep_s = time.perf_counter() - t0
 
+    sample_prompt_tokens = 0
+    sample_completion_tokens = 0
     for qa in sample.qa_items:
         q = qa.get("question", "")
         if not q:
@@ -214,6 +216,10 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
         pred_file.flush()
         trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": tok, "latency_ms": lat, "extra": extra}, ensure_ascii=False) + "\n")
         trace_file.flush()
+        sample_prompt_tokens += tok.get("prompt_tokens", 0)
+        sample_completion_tokens += tok.get("completion_tokens", 0)
+
+    return sample_prompt_tokens, sample_completion_tokens
 
 
 def create_graphiti(method_config: dict[str, Any]):
@@ -272,12 +278,15 @@ async def async_run(samples, method_config: dict[str, Any], output_dir: Path, ru
 
     t0 = time.perf_counter()
     nq, errs = 0, 0
+    prompt_tokens_total, completion_tokens_total = 0, 0
     with (output_dir / "predictions" / f"{run_id}.jsonl").open("w") as pf, (output_dir / "traces" / f"{run_id}.jsonl").open("w") as tf:
         for i, s in enumerate(samples):
             sid = s.sample_id or s.qid
             print(f"[{i+1}/{len(samples)}] {sid}...", end=" ", flush=True)
             try:
-                await process_sample(s, g, ac, pf, tf, llm_model, skip_community=method_config.get("skip_community", False))
+                pt, ct = await process_sample(s, g, ac, pf, tf, llm_model, skip_community=method_config.get("skip_community", False))
+                prompt_tokens_total += pt
+                completion_tokens_total += ct
                 nq += len(s.qa_items)
                 print("done")
             except Exception as e:
@@ -287,4 +296,16 @@ async def async_run(samples, method_config: dict[str, Any], output_dir: Path, ru
 
     wall = time.perf_counter() - t0
     await g.close()
-    return {"n_questions": nq, "errors": errs, "wall_clock_s": wall}
+    metrics = {
+        "run_id": run_id,
+        "n_samples": len(samples),
+        "n_questions": nq,
+        "errors": errs,
+        "wall_clock_s": wall,
+        "prompt_tokens_total": prompt_tokens_total,
+        "completion_tokens_total": completion_tokens_total,
+    }
+    import json as _json
+    with (output_dir / "metrics" / f"{run_id}.json").open("w") as mf:
+        _json.dump(metrics, mf, indent=2, ensure_ascii=False)
+    return metrics
