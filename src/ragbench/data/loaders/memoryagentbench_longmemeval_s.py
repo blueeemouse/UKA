@@ -20,12 +20,15 @@ def _sample_from_record(record: dict[str, Any], index: int) -> Sample:
         if not content:
             continue
         metadata = {
-            "dataset": "memoryagentbench_longmemeval_s",
             "sample_id": sample_id,
             "role": role,
             "session_id": turn.get("session_id"),
             "timestamp": turn.get("timestamp"),
             **dict(turn.get("metadata") or {}),
+            # Keep internal method semantics aligned with LongMemEval. The
+            # experiment-level dataset_name is `mab_lme`, so output/run IDs
+            # remain distinct from official LongMemEval runs.
+            "dataset": "longmemeval",
         }
         context_docs.append(
             Document(
@@ -58,7 +61,6 @@ def _sample_from_record(record: dict[str, Any], index: int) -> Sample:
         answers=first_answers,
         context_docs=context_docs,
         metadata={
-            "dataset": "memoryagentbench_longmemeval_s",
             "sample_id": sample_id,
             "source": record.get("source"),
             # Memory adapters use the generic speaker_a/speaker_b fields.
@@ -67,6 +69,8 @@ def _sample_from_record(record: dict[str, Any], index: int) -> Sample:
             "speaker_a": "user",
             "speaker_b": "assistant",
             **dict(record.get("metadata") or {}),
+            "dataset": "longmemeval",
+            "mab_lme_compat": True,
         },
         sample_id=sample_id,
         qa_items=qa_items,

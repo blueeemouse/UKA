@@ -1,5 +1,22 @@
 # RAPTOR
 
+## MAB LME（7B 正式运行）
+
+```bash
+.venv-raptor/bin/python scripts/run_raptor_longmemeval.py \
+    --config configs/experiments/raptor_mab_lme.yaml
+```
+
+端口：8006。结果输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`，不手动指定 `run_id`。
+
+### MAB-LME 评测
+
+```bash
+export TRANSFORMERS_OFFLINE=1
+export HF_HUB_OFFLINE=1
+bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/raptor__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260728-1041.jsonl --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
 ## 状态
 
 本文档记录 RAPTOR 迁移到当前 memory benchmark 框架的实现口径和第一版实现。

@@ -79,6 +79,8 @@ envs/*/include/
 *.log
 *.tmp
 .cache/
+.omo/
+workspaces/
 
 /RAG_Survey_and_Evaluation_Design.md
 skills/

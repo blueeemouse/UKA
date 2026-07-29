@@ -1,5 +1,22 @@
 # MemoChat Memory-in Style
 
+## MAB LME（7B 正式运行）
+
+```bash
+.venv-amem/bin/python scripts/run_memochat_memoryin_longmemeval.py \
+    --config configs/experiments/memochat_memoryin_mab_lme.yaml
+```
+
+端口：8010，与其它快速方法串行复用。结果输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`，不手动指定 `run_id`。
+
+### MAB-LME 评测
+
+```bash
+export TRANSFORMERS_OFFLINE=1
+export HF_HUB_OFFLINE=1
+bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memochat_memoryin__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260728-1414.jsonl --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --simplify --simplify-base-url http://localhost:8010/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
 ## 目的
 
 `memochat_memoryin` 是独立 variant，不修改现有 `memochat`。它用于测试 Memory-in-the-LLM-Era 风格的 answer context 是否能缓解 MemoryData-style `combined_texts[:top_k]` 截掉 dialogs 的问题。

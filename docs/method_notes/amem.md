@@ -1,5 +1,22 @@
 # A-MEM Method Note
 
+## MAB LME（7B 正式运行）
+
+```bash
+.venv-amem/bin/python scripts/run_amem_longmemeval.py \
+    --config configs/experiments/amem_mab_lme.yaml
+```
+
+端口：8008。结果输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`，不手动指定 `run_id`。
+
+### MAB-LME 评测
+
+```bash
+export TRANSFORMERS_OFFLINE=1
+export HF_HUB_OFFLINE=1
+bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/amem__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260728-1041.jsonl --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
 本文档记录本项目接入 A-MEM 时的设计约定。A-MEM 第一版以 Memory-in-the-LLM-Era 的实现为主参考：turn-level ingestion、dense retriever、`AgenticMemorySystem.add_note()` 生命周期、answer 阶段只使用 top-k retrieved notes 都按它的代码理解。MemoryData 只作为 adapter 化与 recall/source tracking 的辅助参考，不追求 MemoryData 实验配置或数值复现。
 
 ## 参考实现

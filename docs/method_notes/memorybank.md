@@ -1,5 +1,22 @@
 # MemoryBank 方法接入笔记
 
+## MAB LME（7B 正式运行）
+
+```bash
+.venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
+    --config configs/experiments/memorybank_mab_lme.yaml
+```
+
+端口：8010，与其它快速方法串行复用。结果输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`，不手动指定 `run_id`。
+
+### MAB-LME 评测
+
+```bash
+export TRANSFORMERS_OFFLINE=1
+export HF_HUB_OFFLINE=1
+bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memorybank__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260728-1151.jsonl --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
 ## 参考实现
 
 - 论文: [MemoryBank: Enhancing Large Language Models with Long-Term Memory (arXiv 2305.10250)](https://arxiv.org/abs/2305.10250)

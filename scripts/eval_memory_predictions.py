@@ -46,6 +46,10 @@ BENCHMARK_CONFIGS = {
             "single-session-preference",
         },
     },
+    "mab_lme": {
+        "display_name": "MemoryAgentBench LongMemEval-S",
+        "categories": {"longmemeval_s"},
+    },
 }
 
 

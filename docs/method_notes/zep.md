@@ -1,5 +1,14 @@
 # Zep (Graphiti) 方法笔记
 
+## MAB LME（7B 正式运行）
+
+```bash
+.venv-zep/bin/python scripts/run_zep_longmemeval.py \
+    --config configs/experiments/zep_mab_lme.yaml
+```
+
+端口：8007；另需 embedding 服务 7999 及独立 Neo4j 实例 `bolt://localhost:7689`。结果输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`，不手动指定 `run_id`。
+
 ## 概述
 
 Zep 使用 Graphiti 构建**时序知识图谱**（temporal knowledge graph）来管理对话记忆。每个对话轮次作为一个 `episode` 被添加到图中，由 LLM 自动提取实体（entity nodes）和关系（entity edges），并按时间管理事实的有效期。

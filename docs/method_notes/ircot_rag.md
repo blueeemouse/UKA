@@ -1,5 +1,22 @@
 # IRCoT RAG
 
+## MAB LME（7B 正式运行）
+
+```bash
+.venv/bin/python scripts/run_ircot_rag_longmemeval.py \
+    --config configs/experiments/ircot_rag_mab_lme.yaml
+```
+
+端口：8010，与其它快速方法串行复用。结果输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`，不手动指定 `run_id`。
+
+### MAB-LME 评测
+
+```bash
+export TRANSFORMERS_OFFLINE=1
+export HF_HUB_OFFLINE=1
+bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260728-1049.jsonl --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --simplify --simplify-base-url http://localhost:8010/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
 IRCoT (Interleaving Retrieval with Chain-of-Thought) 来自 Trivedi et al.。核心思路：检索不是一次性的，而是与推理交替进行——每步检索后用检索到的上下文生成一句推理，然后用这句推理作为下一次检索的 query，如此循环直到得出答案。
 
 ## Memory Benchmark 迁移适配

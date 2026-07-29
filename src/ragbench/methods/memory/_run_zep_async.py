@@ -54,6 +54,13 @@ def parse_ts(ts: str | None):
     raise ValueError(f"unrecognized timestamp format: {ts!r}")
 
 
+def parse_mab_lme_ts(ts: str | None):
+    """Parse the timestamp spelling used only by MAB's LongMemEval-S data."""
+    if ts and ts.startswith("Chat Time: "):
+        ts = ts[len("Chat Time: ") :]
+    return parse_ts(ts)
+
+
 def search_ctx(results) -> str:
     sec = []
     for label, attr, n in [("Edges", "edges", 5), ("Nodes", "nodes", 5), ("Episodes", "episodes", None), ("Communities", "communities", 3)]:
@@ -126,6 +133,10 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
     sample_id = sample.sample_id or sample.qid
     speaker_a = str(sample.metadata.get("speaker_a", "Speaker A"))
     speaker_b = str(sample.metadata.get("speaker_b", "Speaker B"))
+    mab_lme_compat = bool(sample.metadata.get("mab_lme_compat", False))
+    # The flag is set only by the MAB loader. Keep the existing
+    # LOCOMO/LongMemEval parsing path unchanged.
+    timestamp_parser = parse_mab_lme_ts if mab_lme_compat else parse_ts
     t0 = time.perf_counter()
 
     from graphiti_core.nodes import EpisodeType
@@ -146,7 +157,7 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
                 episode_body=body,
                 source=EpisodeType.message,
                 source_description=f"conversation between {speaker_a} and {speaker_b}",
-                reference_time=parse_ts(turn.get("timestamp")),
+                reference_time=timestamp_parser(turn.get("timestamp")),
                 group_id=sample_id,
             )
             add_call_count += 1
@@ -212,7 +223,11 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
         }
         if episode_source_id_groups:
             extra["episode_source_id_groups"] = episode_source_id_groups
-        pred_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "question": q, "gold_answers": [qa.get("answer", "")], "supporting_doc_ids": qa.get("supporting_doc_ids", []), "prediction": pred, "category": qa.get("category"), "error": err}, ensure_ascii=False) + "\n")
+        if mab_lme_compat:
+            gold_answers = list(qa.get("answers") or [])
+        else:
+            gold_answers = [qa.get("answer", "")]
+        pred_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "question": q, "gold_answers": gold_answers, "supporting_doc_ids": qa.get("supporting_doc_ids", []), "prediction": pred, "category": qa.get("category"), "error": err}, ensure_ascii=False) + "\n")
         pred_file.flush()
         trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": tok, "latency_ms": lat, "extra": extra}, ensure_ascii=False) + "\n")
         trace_file.flush()

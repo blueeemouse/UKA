@@ -1,5 +1,18 @@
 # Mem0G (mem0 + Kuzu 图记忆) 方法笔记
 
+## MAB LME（7B 正式运行）
+
+```bash
+.venv-mem0_g/bin/python scripts/run_mem0_g_longmemeval.py \
+    --config configs/experiments/mem0_g_mab_lme.yaml
+```
+
+端口：8005；必须使用开启 native tool-call 的 vLLM。MAB LME 使用独立 Neo4j 实例 `bolt://localhost:7690`。结果输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`，不手动指定 `run_id`。
+
+### Neo4j entity_type 兼容性说明
+
+这是 `third_party/mem0-g` 当前 Neo4j graph backend 的上游实现问题，不是本框架为 MAB-LME 添加的逻辑。实体抽取工具 schema 已将 `entity_type` 声明为必填，但 7B vLLM tool-call 输出偶尔仍会返回缺少该字段的实体。Neo4j backend 使用 `item["entity_type"]`，没有像 Kuzu/Memgraph backend 那样使用 `item.get("entity_type", "unknown")` fallback，因此会产生 `KeyError: 'entity_type'`，并使本轮实体抽取在异常实体处提前截断。该问题通常不会直接终止整个实验，但可能导致图中只写入部分实体/关系。当前未直接修改 submodule；正式结果中应记录该 warning，并检查 graph extraction 统计。
+
 本文记录 Mem0G 方法（mem0 向量记忆 + Kuzu 图记忆）的接入方案、架构、配置和运行命令。通用方法和 benchmark 设计见 `docs/method_notes/method_integration_guide.md`。
 
 ## 方案概述

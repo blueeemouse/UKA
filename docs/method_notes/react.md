@@ -1,5 +1,22 @@
 # ReAct
 
+## MAB LME（7B 正式运行）
+
+```bash
+.venv/bin/python scripts/run_react_longmemeval.py \
+    --config configs/experiments/react_mab_lme.yaml
+```
+
+端口：8010，与其它快速方法串行复用。这里使用 ReAct 自身的文本 action 协议，不依赖 vLLM native tool-call。结果输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`，不手动指定 `run_id`。
+
+### MAB-LME 评测
+
+```bash
+export TRANSFORMERS_OFFLINE=1
+export HF_HUB_OFFLINE=1
+bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/react__mab_lme__qwen2.5-7b-instruct__seed42__steps6__20260728-1144.jsonl --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
 ReAct agent that alternates Thought/Action/Observation steps over each sample's
 local evidence pool. Uses lexical keyword scoring to select and inspect
 context documents via Search and Lookup tools.

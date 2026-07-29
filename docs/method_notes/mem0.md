@@ -1,5 +1,22 @@
 # Mem0 方法复现笔记
 
+## MAB LME（7B 正式运行）
+
+```bash
+.venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
+    --config configs/experiments/mem0_mab_lme.yaml
+```
+
+端口：8004。结果输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`，不手动指定 `run_id`。
+
+### MAB-LME 评测
+
+```bash
+export TRANSFORMERS_OFFLINE=1
+export HF_HUB_OFFLINE=1
+bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260728-1041.jsonl --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
 本文记录 Mem0 在本框架中的接入方案、参考实现差异、实现边界和待验证点。Benchmark 数据 schema、runner 与评估指标的通用设计见 `docs/benchmark_notes/memory_benchmarks_plan.md`。
 
 ## 接入边界
