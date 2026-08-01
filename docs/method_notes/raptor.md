@@ -693,3 +693,11 @@ tree 构建发生在 `prepare_sample()`，最终回答发生在 `answer()`。正
 4. 验证 `answer_max_tokens` 和 `retrieval_max_tokens` 没有混用；
 5. 跑 LOCOMO、LongMemEval 各一个小样本，确认 predictions/traces/metrics 格式；
 6. 再进行正式 7B/14B 实验。
+
+## Llama 3 70B-Instruct LOCOMO（正式运行）
+
+本次 MAB 多 query 经验同样适用：不启用 query-dependent preselect，避免用单一问题过滤 conversation 的 tree 输入。
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-raptor/bin/python scripts/run_raptor_locomo.py --config configs/experiments/raptor_locomo_llama3_70b_instruct.yaml
+```

@@ -608,3 +608,11 @@ bash scripts/eval_memory_predictions.sh \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+
+## Llama 3 70B-Instruct LOCOMO（正式运行）
+
+使用隔离的 Letta REST server `8284`、PostgreSQL `5433` 和 embedding API `7999`；配置固定为 `retrieval_prompt`。
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-letta/bin/python scripts/run_memgpt_letta_locomo.py --config configs/experiments/memgpt_letta_locomo_llama3_70b_instruct.yaml
+```

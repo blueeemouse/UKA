@@ -355,3 +355,11 @@ LongMemEval sample：检查一问一 index 的耗时和失败恢复
 
 native local/global/basic 查询先不作为第一版默认入口；等 hybrid adapter 稳定后，
 再评估是否需要补齐它们的原生 Trace 和 token usage 采集。
+
+## Llama 3 70B-Instruct LOCOMO（正式运行）
+
+使用已启动的 embedding API `7999`；不在本进程加载本地 embedding 模型。
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-graphrag/bin/python scripts/run_graphrag_ms_memory.py --config configs/experiments/graphrag_ms_locomo_llama3_70b_instruct.yaml
+```

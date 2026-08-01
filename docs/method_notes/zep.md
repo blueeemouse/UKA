@@ -455,3 +455,11 @@ src/ragbench/methods/memory/_run_zep_async.py
 .venv-zep/bin/python scripts/run_zep_longmemeval.py \
     --config configs/experiments/zep_longmemeval_sample100.yaml
 ```
+
+## Llama 3 70B-Instruct LOCOMO（正式运行）
+
+使用 embedding API `7999` 和隔离 Neo4j `bolt://localhost:7691`。
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-zep/bin/python scripts/run_zep_locomo.py --config configs/experiments/zep_locomo_llama3_70b_instruct.yaml
+```

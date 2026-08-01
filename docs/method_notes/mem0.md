@@ -581,6 +581,12 @@ bash scripts/eval_memory_predictions.sh \
     --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
 
+## Llama 3 70B-Instruct LOCOMO（正式运行）
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-mem0/bin/python scripts/run_mem0_locomo.py --config configs/experiments/mem0_locomo_llama3_70b_instruct.yaml
+```
+
 ## 检索召回率支持（source_ids 传递）
 
 ### 问题

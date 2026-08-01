@@ -545,3 +545,9 @@ bash scripts/eval_memory_predictions.sh \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+
+## Llama 3 70B-Instruct LOCOMO（正式运行）
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-mem0/bin/python scripts/run_memorybank_locomo.py --config configs/experiments/memorybank_locomo_llama3_70b_instruct.yaml
+```

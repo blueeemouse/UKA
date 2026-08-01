@@ -419,3 +419,9 @@ bash scripts/eval_memory_predictions.sh \
     --traces /raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/{run_id}.jsonl \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results
 ```
+
+## Llama 3 70B-Instruct LOCOMO（正式运行）
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-amem/bin/python scripts/run_amem_locomo.py --config configs/experiments/amem_locomo_llama3_70b_instruct.yaml
+```

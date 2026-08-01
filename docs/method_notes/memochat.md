@@ -413,3 +413,11 @@ raw 中 'The' 偶然命中 gold 的 'The sunday ...'，得到非零 F1（0.111�
 - `extra.memochat_related_topics`: LLM/fallback 选中的 topic。
 - `extra.memochat_related_summaries`: 选中 topic 的 summary。
 - `extra.retrieval_mode`: `llm_topic_selection` 或 `fallback_hash_keyword`。
+
+## Llama 3 70B-Instruct LOCOMO（正式运行）
+
+运行 MemoChat 主方法；不包含单独的 Memory-in 变体。
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-amem/bin/python scripts/run_memochat_locomo.py --config configs/experiments/memochat_locomo_llama3_70b_instruct.yaml
+```

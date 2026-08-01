@@ -146,3 +146,9 @@ export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 && bash scripts/eval_memory_predi
 |---|---:|---:|---:|---:|
 | Qwen2.5-7B-Instruct | 0.426 | 0.278 | 0.511 | 0.748 |
 | Qwen2.5-14B-Instruct | 0.436 | 0.274 | 0.499 | 0.734 |
+
+## Llama 3 70B-Instruct LOCOMO（正式运行）
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_rat_locomo.py --config configs/experiments/rat_locomo_llama3_70b_instruct.yaml
+```

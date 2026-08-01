@@ -1,5 +1,28 @@
 # Naive RAG 方法笔记
 
+## Llama 3 70B-Instruct（8 GPU）LoCoMo
+
+启动 answer LLM（占用 GPU 0--7；instruction checkpoint 自带 chat template，**不要**传入
+base-model 的外部 `--chat-template`）：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+./start_llm_llama3_70b_instruct_8gpu.sh
+```
+
+正式 LoCoMo 运行。vLLM 已占满八张 GPU，因此 embedding 明确使用 CPU；不指定 `run_id`，结果写入
+统一的 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+source .venv/bin/activate
+python scripts/run_naive_rag_locomo.py \
+    --config configs/experiments/naive_rag_locomo_llama3_70b_instruct.yaml \
+    --device cpu
+```
+
+已完成正式 run：`naive_rag__locomo__meta-llama-3-70b-instruct__seed42__top10__20260730-1330`。
+
 ## MAB LME（7B 正式运行）
 
 ```bash

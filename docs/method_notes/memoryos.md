@@ -703,3 +703,9 @@ max_tokens=memory_llm_max_tokens
 | `prepare_sample` | sample 级初始化 runtime 并逐 turn ingest | 本项目 memory 方法 lifecycle；MemoryData `add_chunk` 写入语义 |
 | `_docs_from_retrieval` | 将 MemoryOS entries 转成本项目 `Document` | 本项目 `Document` / `Trace` 结构 |
 | `answer` | retrieve -> Document evidence -> 统一 answer LLM -> Trace | 本项目统一 memory benchmark answer pipeline |
+
+## Llama 3 70B-Instruct LOCOMO（正式运行）
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-amem/bin/python scripts/run_memoryos_locomo.py --config configs/experiments/memoryos_locomo_llama3_70b_instruct.yaml
+```

@@ -228,3 +228,11 @@ bash scripts/eval_memory_predictions.sh \
   --traces /raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/react__longmemeval__qwen2.5-14b-instruct__seed42__steps6__20260725-0338.jsonl \
   --data-path /raid5/zhiyangli/benchmark/LongMemEval/data/longmemeval_s_cleaned.json
 ```
+
+## Llama 3 70B-Instruct LOCOMO（正式运行）
+
+ReAct 使用 lexical retrieval，不依赖 embedding 服务。
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_react_locomo.py --config configs/experiments/react_locomo_llama3_70b_instruct.yaml
+```
