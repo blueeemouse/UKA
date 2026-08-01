@@ -1,5 +1,29 @@
 # Microsoft GraphRAG
 
+## MAB LME（7B 正式运行）
+
+```bash
+PYTHONUNBUFFERED=1 .venv-graphrag/bin/python scripts/run_graphrag_ms_memory.py \
+  --config configs/experiments/graphrag_ms_mab_lme.yaml
+```
+
+端口：LLM `8004`，专用 embedding `7998`。每个 MAB conversation 建立一个 sample-local GraphRAG index，
+之后复用该 index 回答该 conversation 的全部 query。
+
+### MAB LME 评测
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+RID=graphrag_ms__mab_lme__qwen2.5-7b-instruct__seed42__20260729-0856
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1
+
+bash scripts/eval_memory_predictions.sh \
+  --benchmark mab_lme \
+  --predictions "$R/predictions/$RID.jsonl" \
+  --simplify \
+  --simplify-base-url http://localhost:8006/v1
+```
+
 ## 当前状态
 
 本文档记录将 main worktree 中的 Microsoft GraphRAG 实现迁移到当前 memory

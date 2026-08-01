@@ -1,5 +1,48 @@
 # MemGPT / Letta 方法复现笔记
 
+## MAB LME（7B 正式运行）
+
+```bash
+.venv-letta/bin/python scripts/run_memgpt_letta_longmemeval.py \
+  --config configs/experiments/memgpt_letta_mab_lme.yaml
+```
+
+使用 `retrieval_prompt` 模式；LLM 端口为 `8005`，Letta REST server 为 `8283`，embedding
+服务为 `7999`。每个 MAB conversation 创建一个独立 agent，并回答该 context 的全部 query。
+
+### 2026-07-29：MAB LME 的 32k 上下文边界
+
+本次 7B 正式运行（300 QA）有 44 条 `RetryError(... BadRequestError)`。失败发生在
+`retrieval_prompt` 的最终 `answer_llm` 调用，而非 Letta agent 创建、archival memory 写入或
+检索：其余 256 条 QA 均正常完成。高置信度原因是最终 prompt 超出 8005 上 32k 模型服务的
+可用上下文预算：成功请求的 prompt 已最高达 32,606 tokens，而 `answer_max_tokens=128`，几乎
+贴近 `memory_llm_context_window=32,768`。top-10 passages 会被直接拼接，当前 adapter 只限制
+单条 archival memory 的长度，未限制拼接后最终 answer prompt 的总 token 数；不同 query 命中
+的 passage 长度不同，因此只有部分 query 触发 400。
+
+此前 LOCOMO 的 Letta retrieval-prompt 正式运行（7B 和 14B，各 1,540 QA）均为 0 error，说明
+这是 MAB LME 较长检索上下文暴露出的边界，而非通用 Letta/数据库故障。vLLM 当次的原始 400
+响应正文未保留，故“上下文超限”基于 prompt token 分布和失败模式判断，尚非服务端逐字报错。
+后续若重跑 MAB，应仅在该 benchmark 的配置/adapter 边界增加总 prompt token budget（或降低
+`top_k`），避免改动 Letta third-party 源码及既有 LOCOMO 设置。
+
+### MAB LME 评测
+
+评估会将全部 300 QA 纳入分数；其中 44 条请求错误目前作为空 prediction 计零分，汇报时须同时
+标明有效回答覆盖率 `256/300`。
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+RID=memgpt_letta__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260729-0912
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1
+
+bash scripts/eval_memory_predictions.sh \
+  --benchmark mab_lme \
+  --predictions "$R/predictions/$RID.jsonl" \
+  --simplify \
+  --simplify-base-url http://localhost:8006/v1
+```
+
 本文记录 `memgpt_letta` 在本框架中的接入方案、实现边界、运行依赖和 trace 口径。通用方法接入规范见 `docs/method_notes/method_integration_guide.md`。
 
 ## 接入边界

@@ -12,9 +12,15 @@
 ### MAB-LME 评测
 
 ```bash
-export TRANSFORMERS_OFFLINE=1
-export HF_HUB_OFFLINE=1
-bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/raptor__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260728-1041.jsonl --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+RID=raptor__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260729-0516
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1
+
+bash scripts/eval_memory_predictions.sh \
+  --benchmark mab_lme \
+  --predictions "$R/predictions/$RID.jsonl" \
+  --simplify \
+  --simplify-base-url http://localhost:8006/v1
 ```
 
 ## 状态
