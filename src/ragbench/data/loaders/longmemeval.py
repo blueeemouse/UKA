@@ -178,13 +178,13 @@ def load_longmemeval(path: str | Path, n_samples: int | None = None) -> list[Sam
     """Load raw LongMemEval samples as question-level ``Sample`` objects."""
 
     input_path = Path(path)
-    # Several historical LongMemEval runners call this function directly
-    # instead of resolving the loader named by the dataset YAML. Dispatch the
-    # MAB JSONL shape here so those runners can consume the context-level
-    # MemoryAgentBench subset without changing their official-LME behavior.
+    # Historical runners call this loader directly.  Preserve compatibility
+    # with the context-level MAB JSONL shape, while leaving official
+    # LongMemEval JSON arrays (whose first non-empty character is ``[``) on
+    # the normal ``json.load`` path below.
     with input_path.open("r", encoding="utf-8") as probe_file:
         first_line = next((line for line in probe_file if line.strip()), "")
-    if first_line:
+    if first_line.lstrip().startswith("{"):
         first_record = json.loads(first_line)
         if isinstance(first_record, dict) and {
             "conversation_turns",
