@@ -155,3 +155,11 @@ bash scripts/eval_memory_predictions.sh \
 ```bash
 CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_rerank_rag_locomo.py --config configs/experiments/rerank_rag_locomo_llama3_70b_instruct.yaml
 ```
+
+## Llama 3 70B-Instruct MAB LME（正式运行）
+
+70B vLLM 占用全部 GPU，因此 cross-encoder reranker 使用 CPU；模型和 top-k 参数不变。
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_rerank_rag_longmemeval.py --config configs/experiments/rerank_rag_mab_lme_llama3_70b_instruct.yaml
+```

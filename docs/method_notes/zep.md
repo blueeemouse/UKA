@@ -192,6 +192,28 @@ docker run -d --name neo4j-zep-14b \
     neo4j:5
 ```
 
+### 70B 重跑：将数据库显式放在 `/raid5/lhz`
+
+Docker 默认 anonymous volume 位于根分区 `/var/lib/docker`；一次 70B LOCOMO 运行曾因此耗尽 `/`，导致
+Neo4j 返回 `DatabaseUnavailable`。70B 重跑必须使用 `/raid5/lhz` bind mount。下面命令只删除同名旧**容器**，
+不删除 `neo4j:5` 镜像：
+
+```bash
+docker rm -f -v neo4j-zep-70b 2>/dev/null || true
+mkdir -p /raid5/lhz/neo4j-zep-70b/{data,logs}
+
+docker run -d --name neo4j-zep-70b \
+    -p 7691:7687 -p 7478:7474 \
+    -e NEO4J_AUTH=neo4j/neo4jneo4j \
+    -e NEO4J_dbms_transaction_timeout=300s \
+    -e NEO4J_db_transaction_timeout=300s \
+    -v /raid5/lhz/neo4j-zep-70b/data:/data \
+    -v /raid5/lhz/neo4j-zep-70b/logs:/logs \
+    neo4j:5
+```
+
+对应实验配置使用 `neo4j_uri: bolt://localhost:7691`。
+
 ```yaml
 # 7B
 neo4j_enabled: true

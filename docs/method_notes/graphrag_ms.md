@@ -387,3 +387,11 @@ native local/global/basic 查询先不作为第一版默认入口；等 hybrid a
 ```bash
 CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-graphrag/bin/python scripts/run_graphrag_ms_memory.py --config configs/experiments/graphrag_ms_locomo_llama3_70b_instruct.yaml
 ```
+
+## Llama 3 70B-Instruct MAB LME（正式运行）
+
+使用共享 embedding API `7999`；`run_graphrag_ms_longmemeval.py` 是同一通用 runner 的 MAB 入口。
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-graphrag/bin/python scripts/run_graphrag_ms_longmemeval.py --config configs/experiments/graphrag_ms_mab_lme_llama3_70b_instruct.yaml
+```

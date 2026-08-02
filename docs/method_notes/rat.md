@@ -152,3 +152,9 @@ export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 && bash scripts/eval_memory_predi
 ```bash
 CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_rat_locomo.py --config configs/experiments/rat_locomo_llama3_70b_instruct.yaml
 ```
+
+## Llama 3 70B-Instruct MAB LME（正式运行）
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_rat_longmemeval.py --config configs/experiments/rat_mab_lme_llama3_70b_instruct.yaml
+```

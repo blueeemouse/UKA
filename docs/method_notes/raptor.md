@@ -707,3 +707,11 @@ tree 构建发生在 `prepare_sample()`，最终回答发生在 `answer()`。正
 ```bash
 CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-raptor/bin/python scripts/run_raptor_locomo.py --config configs/experiments/raptor_locomo_llama3_70b_instruct.yaml
 ```
+
+## Llama 3 70B-Instruct MAB LME（正式运行）
+
+多 query context 不启用 query-dependent preselect。
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-raptor/bin/python scripts/run_raptor_longmemeval.py --config configs/experiments/raptor_mab_lme_llama3_70b_instruct.yaml
+```

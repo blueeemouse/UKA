@@ -236,3 +236,9 @@ ReAct 使用 lexical retrieval，不依赖 embedding 服务。
 ```bash
 CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_react_locomo.py --config configs/experiments/react_locomo_llama3_70b_instruct.yaml
 ```
+
+## Llama 3 70B-Instruct MAB LME（正式运行）
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_react_longmemeval.py --config configs/experiments/react_mab_lme_llama3_70b_instruct.yaml
+```
