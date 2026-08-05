@@ -223,9 +223,10 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
         }
         if episode_source_id_groups:
             extra["episode_source_id_groups"] = episode_source_id_groups
-        if mab_lme_compat:
-            gold_answers = list(qa.get("answers") or [])
-        else:
+        # All framework loaders normalize reference answers to ``answers``.
+        # Keep a legacy fallback only for externally supplied, unnormalized data.
+        gold_answers = list(qa.get("answers") or [])
+        if not gold_answers and qa.get("answer") is not None:
             gold_answers = [qa.get("answer", "")]
         pred_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "question": q, "gold_answers": gold_answers, "supporting_doc_ids": qa.get("supporting_doc_ids", []), "prediction": pred, "category": qa.get("category"), "error": err}, ensure_ascii=False) + "\n")
         pred_file.flush()
