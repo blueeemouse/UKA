@@ -587,6 +587,12 @@ bash scripts/eval_memory_predictions.sh \
 CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-mem0/bin/python scripts/run_mem0_locomo.py --config configs/experiments/mem0_locomo_llama3_70b_instruct.yaml
 ```
 
+## Llama 3 70B-Instruct MAB-LME（正式运行）
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-mem0/bin/python scripts/run_mem0_longmemeval.py --config configs/experiments/mem0_mab_lme_llama3_70b_instruct.yaml
+```
+
 ## 检索召回率支持（source_ids 传递）
 
 ### 问题
@@ -820,4 +826,11 @@ bash scripts/eval_memory_predictions.sh \
     --benchmark longmemeval \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+## Llama 3 70B-Instruct 结果评估
+
+对任一 70B LOCOMO 或 MAB-LME run，填写实际的 `RID` 与 `BENCHMARK`（`locomo` 或 `mab_lme`）后运行：
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R"
 ```

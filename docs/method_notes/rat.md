@@ -158,3 +158,22 @@ CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_rat_loco
 ```bash
 CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_rat_longmemeval.py --config configs/experiments/rat_mab_lme_llama3_70b_instruct.yaml
 ```
+
+### 70B MAB-LME 运行异常（2026-08-03）
+
+本次 run `rat__mab_lme__meta-llama-3-70b-instruct__seed42__top10__20260801-2020`
+生成了 300 条预测，但其中 23 条为空；对应记录均为
+`RetryError(... raised BadRequestError)`。失败分散在五个 context，说明不是某一个
+conversation 文件损坏。
+
+当前 runner 只保存了 tenacity 的外层异常，没有保留 vLLM HTTP 400 的 response body；因此不能
+确认是否为 answer prompt 超出 8k context window，或是其他请求参数问题。该 run 的分数不可作为
+正式比较结果。后续应以一个失败 QA 做最小复现，并记录底层 `BadRequestError` 的原始 message/body，
+再决定是否需要通用的 answer-context budget 处理。
+## Llama 3 70B-Instruct 结果评估
+
+对任一 70B LOCOMO 或 MAB-LME run，填写实际的 `RID` 与 `BENCHMARK`（`locomo` 或 `mab_lme`）后运行：
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R"
+```

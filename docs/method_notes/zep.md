@@ -486,3 +486,10 @@ src/ragbench/methods/memory/_run_zep_async.py
 ```bash
 CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-zep/bin/python scripts/run_zep_locomo.py --config configs/experiments/zep_locomo_llama3_70b_instruct.yaml
 ```
+## Llama 3 70B-Instruct 结果评估
+
+当前已有的 70B LOCOMO artifacts 均在诊断/无效状态；若重跑得到有效 `RID`，填写实际的 `RID` 后运行：
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/$RID.jsonl" --output-dir "$R"
+```
