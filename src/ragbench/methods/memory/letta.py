@@ -78,6 +78,10 @@ class MemGPTLettaConfig:
     temperature: float = 0.0
     tool_return_max_chars: int = 2000
     max_archival_tokens: int = 8192
+    # Memory-in waits briefly after all archival inserts so the embedding index
+    # is searchable before the first QA. Keep the generic default at zero to
+    # preserve existing retrieval_prompt behavior; workflow configs opt in.
+    archival_insert_sleep_s: float = 0.0
     prompt_template: str = DEFAULT_ANSWER_PROMPT
     workflow_recall_enabled: bool = True
     workflow_fallback_enabled: bool = True
@@ -302,6 +306,9 @@ class MemGPTLettaMemoryMethod(RAGMethod):
             self._request("POST", f"/v1/agents/{agent_id}/archival-memory", json=payload)
             insert_count += 1
 
+        if self.config.archival_insert_sleep_s > 0:
+            time.sleep(self.config.archival_insert_sleep_s)
+
         insert_ms = (time.perf_counter() - insert_t0) * 1000.0
         prepare_ms = (time.perf_counter() - t0) * 1000.0
 
@@ -381,6 +388,18 @@ class MemGPTLettaMemoryMethod(RAGMethod):
             score = f", score={doc.score:.4f}" if doc.score is not None else ""
             lines.append(f"[{index}] ({timestamp}{score})\n{doc.text}")
         return "\n\n".join(lines) if lines else "No specific memory found."
+
+    @staticmethod
+    def _workflow_memory_text(docs: list[Document]) -> str:
+        """Match Memory-in: answer from passage text, not retrieval metadata."""
+        texts = [doc.text for doc in docs if doc.text]
+        return "\n\n".join(texts) if texts else "No specific memory found."
+
+    @staticmethod
+    def _first_sentence(text: str) -> str:
+        """Match Memory-in's concise-answer post-processing."""
+        normalized = re.sub(r"^(Answer|A):\s*", "", str(text or "").strip(), flags=re.IGNORECASE)
+        return re.split(r"[。.!?\n]", normalized, maxsplit=1)[0].strip()
 
     def answer(self, query: Query) -> tuple[Answer, Trace]:
         if self.config.answer_mode == "agent_loop":
@@ -574,12 +593,14 @@ class MemGPTLettaMemoryMethod(RAGMethod):
         if decision == "search_archival":
             results, search_latency = self._search_passages(query.question)
             retrieved_docs = [self._result_to_doc(r) for r in results]
-        elif decision == "search_recall":
+        elif decision == "search_recall" and self.config.workflow_recall_enabled:
             retrieved_docs, search_latency = self._workflow_search_recall(query.question)
+        elif decision == "search_recall":
+            search_source = "recall_disabled"
 
         # 3. Answer — uses same prompt for archival and recall (like memory-in)
         answer_prompt = self.config.prompt_template.format(
-            memories=self._format_memories(retrieved_docs) if retrieved_docs else "No specific memory found.",
+            memories=self._workflow_memory_text(retrieved_docs),
             question=query.question,
         )
         answer_text, answer_tokens, answer_latency = self._call_llm(answer_prompt, max_tokens=self.config.answer_max_tokens)
@@ -595,7 +616,7 @@ class MemGPTLettaMemoryMethod(RAGMethod):
             retrieved_docs = [self._result_to_doc(r) for r in results]
             search_latency += fl
             fallback_prompt = self.config.prompt_template.format(
-                memories=self._format_memories(retrieved_docs),
+                memories=self._workflow_memory_text(retrieved_docs),
                 question=query.question,
             )
             answer_text, ftok, al = self._call_llm(fallback_prompt, max_tokens=self.config.answer_max_tokens)
@@ -605,6 +626,7 @@ class MemGPTLettaMemoryMethod(RAGMethod):
         # 5. Curator
         curator_text, curator_tokens, curator_latency = self._workflow_curator(query.question, answer_text)
         add_tokens(curator_tokens)
+        output_text = self._first_sentence(answer_text)
 
         total_latency = (time.perf_counter() - t_start) * 1000.0
         total_tok = accumulated_tokens["prompt_tokens"] + accumulated_tokens["completion_tokens"]
@@ -644,4 +666,4 @@ class MemGPTLettaMemoryMethod(RAGMethod):
                 **self._last_prepare_stats,
             },
         )
-        return Answer(text=answer_text.strip()), trace
+        return Answer(text=output_text), trace

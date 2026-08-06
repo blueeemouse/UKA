@@ -5,6 +5,7 @@ method:
   overrides:
     answer_mode: workflow
     method_name: memgpt_letta_wf
+    archival_insert_sleep_s: 1.0
 dataset:
   ref: configs/datasets/locomo.yaml
 llm:

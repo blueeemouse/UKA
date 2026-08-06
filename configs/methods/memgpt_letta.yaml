@@ -12,6 +12,7 @@ config:
   delete_agent_on_finish: true
   request_timeout_s: 120.0
   tool_return_max_chars: 2000
+  archival_insert_sleep_s: 0.0
   memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
   memory_llm_base_url: http://localhost:8000/v1
   memory_llm_endpoint_type: openai
