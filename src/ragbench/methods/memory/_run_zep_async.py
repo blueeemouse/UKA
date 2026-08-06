@@ -252,9 +252,24 @@ def create_graphiti(method_config: dict[str, Any]):
     emb_url = str(method_config.get("memory_embedding_base_url", "http://localhost:7999/v1")).rstrip("/")
     emb_dim = int(method_config.get("memory_embedding_dim", 384))
     mem_temp = float(method_config.get("memory_llm_temperature", 0.0))
+    # Graphiti defaults to 16K completion tokens. Keep that default for
+    # existing experiments, while allowing models with smaller context windows
+    # (such as the 8K-context Llama-3-70B endpoint) to cap every internal
+    # extraction/repair call through the experiment YAML.
+    mem_max_tokens = int(method_config.get("memory_llm_max_tokens", 16384))
+    if mem_max_tokens <= 0:
+        raise ValueError("memory_llm_max_tokens must be positive")
 
-    lc = LLMConfig(api_key="EMPTY", model=llm_model, base_url=llm_base, temperature=mem_temp)
-    llm = RobustOpenAIGenericClient(config=lc)
+    lc = LLMConfig(
+        api_key="EMPTY",
+        model=llm_model,
+        base_url=llm_base,
+        temperature=mem_temp,
+        max_tokens=mem_max_tokens,
+    )
+    # OpenAIGenericClient has its own 16K constructor default which overrides
+    # LLMConfig.max_tokens unless it is passed explicitly as well.
+    llm = RobustOpenAIGenericClient(config=lc, max_tokens=mem_max_tokens)
     emb = OpenAIEmbedder(config=OpenAIEmbedderConfig(embedding_model=emb_model, api_key="EMPTY", base_url=emb_url, embedding_dim=emb_dim))
     ce = OpenAIRerankerClient(config=lc)
 

@@ -465,6 +465,7 @@ src/ragbench/methods/memory/_run_zep_async.py
 
 - 框架 sync bridge 的 `loop.run_until_complete()` 在长时间运行后可能有 pending future 问题，建议用纯 async runner（`scripts/run_zep_locomo.py` / `run_zep_longmemeval.py`）
 - 退出时 redislite 的 `RuntimeWarning: coroutine shutdown was never awaited` 无害
+- **70B Llama-3 LOCOMO 旧运行无效（已定位）**：`zep__locomo__meta-llama-3-70b-instruct__seed42__top10__20260801-1708` 的 1,986 条 trace 均为 `add_episode_call_count=0`、无检索/answer prompt。根因不是 JSON decode：Graphiti 默认将每次内部抽取调用的 `max_tokens` 设为 16,384；8010 的 Llama-3-70B-Instruct 服务总 context window 为 8,192，连首条 episode（约 2,176 input tokens）也因预留 16K output 而被 vLLM 以 400 拒绝。`memory_llm_max_tokens` 默认保持 16,384 以复现旧配置；70B LoCoMo YAML 显式设为 1,024。隔离 smoke 已验证前 8 个 turn 可以完成 ingest、检索并回答 `LGBTQ support group.`。`RobustOpenAIGenericClient` 的 JSON repair 仍较 MemoryData `zep_local` 少 `NodeResolutions` / `EntitySummary` 的 schema normalization 与 fallback，后续正式重跑时仍应留意该独立风险。该 runner 同时已改为优先读取框架统一的 `qa["answers"]`（保留旧 `qa["answer"]` fallback）。
 
 ## 运行命令
 
