@@ -21,6 +21,7 @@ from sentence_transformers import SentenceTransformer
 
 _sentence_model_name: str | None = None
 _sentence_model: SentenceTransformer | None = None
+_bert_scorer: Any | None = None
 
 
 def check_nltk_resources() -> None:
@@ -118,14 +119,22 @@ def semantic_metrics(prediction: str, gold: str, model_name_or_path: str) -> dic
 
 
 def bert_score_metrics(prediction: str, gold: str) -> dict[str, float]:
-    from bert_score import score as bert_score
-
     prediction = str(prediction or "")
     gold = str(gold or "")
     if not prediction.strip() or not gold.strip():
         return {"bert_f1": 0.0}
-    _, _, f1 = bert_score([gold], [prediction], lang="en", rescale_with_baseline=True, verbose=False)
+    _, _, f1 = load_bert_scorer().score([gold], [prediction], verbose=False)
     return {"bert_f1": float(f1.item()) if f1 is not None else 0.0}
+
+
+def load_bert_scorer() -> Any:
+    """Load BERTScore's default English scorer once per evaluation process."""
+    global _bert_scorer
+    if _bert_scorer is None:
+        from bert_score import BERTScorer
+
+        _bert_scorer = BERTScorer(lang="en", rescale_with_baseline=True)
+    return _bert_scorer
 
 
 def score_prediction(
