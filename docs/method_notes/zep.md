@@ -503,6 +503,21 @@ Graphiti submodule，也不改变 `null` 默认值下的 7B / 原始 Graphiti �
 36--803 tokens，而 previous-10 增加 3,475--4,710 tokens；去掉 previous context 后 90/90 都能为 1024-token
 completion 留出空间。因此优先约束 previous context，而非截断这次要抽取的 current turn。
 
+### 已知限制：MAB-LME 的 Graphiti node dedup 仍可超出 8K
+
+2026-08-13 的真实 70B MAB 诊断表明，上述 adapter 侧处理能避免主 extraction 的 previous-episode
+超窗，但不能约束 `Graphiti.add_episode()` 内部后续的 `dedupe_nodes.nodes` 请求。该 prompt 会把 current
+episode、previous episodes、刚抽取的实体以及从图中检索到的候选实体一并装入；Graphiti 源码没有按目标模型
+context window 做统一预算。将 `extraction_input_budget_tokens` 从正式配置的 7000 进一步下调至 5000 的
+临时诊断中，三个原本失败的 turns 仍分别产生
+7,420、8,587、7,838 **input tokens**（对应的 user message 为约 29.7K、33.1K、30.0K 字符）；前两项再加
+1024-token completion reservation 或输入本身已超过 Llama-3-70B-Instruct 的 8,192-token 服务窗口，因而被
+vLLM 400 拒绝并使该 episode skip。
+
+我们没有进一步裁剪 Graphiti 的实体候选或修改 third-party dedup 语义：这会改变方法核心的图去重行为，而不再是
+通用的调用适配。因此 Llama-3-70B-Instruct 上的 Zep MAB-LME 仅保留为故障诊断，不视为有效正式结果。此限制是
+Graphiti/Zep 实现未适配小 context window 的工程问题；7B 配置仍为预算 `null`，不受该 70B 专用改动影响。
+
 与 Letta 和另一个 Zep benchmark run 串行执行：
 
 ```bash
