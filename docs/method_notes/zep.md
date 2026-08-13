@@ -51,6 +51,7 @@ Zep 使用 Graphiti 构建**时序知识图谱**（temporal knowledge graph）�
 | `reset_on_init` | true | 初始化时重建 index |
 | `use_bulk` | true | 批量 vs 逐条 add_episode |
 | `skip_community` | true | 跳过 `build_communities`（省 O(N²) LLM 调用，参考 MemoryData 做法） |
+| `extraction_input_budget_tokens` | `null` | 可选的 Graphiti **主 extraction 输入**上限；保留 current episode 原文，仅裁减 previous-message context |
 | `answer_max_tokens` | 128 | 最终 answer LLM 最大 token |
 | `temperature` | 0.0 | **Answer LLM** 温度 |
 | `prompt_template` | DEFAULT_ANSWER_PROMPT | Answer prompt 模板 |
@@ -486,10 +487,35 @@ src/ragbench/methods/memory/_run_zep_async.py
 ```bash
 CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-zep/bin/python scripts/run_zep_locomo.py --config configs/experiments/zep_locomo_llama3_70b_instruct.yaml
 ```
+
+## Llama 3 70B-Instruct MAB-LME（正式运行）
+
+与 LoCoMo 复用 embedding API `7999` 和隔离 Neo4j `bolt://localhost:7691`；Neo4j 容器
+`neo4j-zep-70b` 必须运行，且其 data/log bind mount 保持在 `/raid5/lhz/neo4j-zep-70b`。70B Llama
+服务的总 context 为 8192，因此该配置将 Graphiti 的 `memory_llm_max_tokens` 限为 1024，并将
+`extraction_input_budget_tokens=7000`。后者只控制 Graphiti 的主 entity/edge extraction prompt：对
+默认按时间取到的最多 10 条 previous episodes，从最近者开始累积到 7000-token 输入预算；current turn
+始终原样保留。该行为通过 `add_episode(previous_episode_uuids=...)` 在我们的 async adapter 中实现，不修改
+Graphiti submodule，也不改变 `null` 默认值下的 7B / 原始 Graphiti 行为。trace 的
+`extra.ingestion_previous_context_budget` 会汇总候选、实际送入、丢弃的 previous context 数量及实际 token 数。
+
+离线归因显示，90 条 70B MAB 主 extraction 超窗候选的固定 prompt 为 2,926 tokens、current turn 仅增加
+36--803 tokens，而 previous-10 增加 3,475--4,710 tokens；去掉 previous context 后 90/90 都能为 1024-token
+completion 留出空间。因此优先约束 previous context，而非截断这次要抽取的 current turn。
+
+与 Letta 和另一个 Zep benchmark run 串行执行：
+
+```bash
+CUDA_VISIBLE_DEVICES='' TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-zep/bin/python scripts/run_zep_longmemeval.py --config configs/experiments/zep_mab_lme_llama3_70b_instruct.yaml
+```
 ## Llama 3 70B-Instruct 结果评估
 
 当前已有的 70B LOCOMO artifacts 均在诊断/无效状态；若重跑得到有效 `RID`，填写实际的 `RID` 后运行：
 
 ```bash
-R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/$RID.jsonl" --output-dir "$R"
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark locomo --categories 1,2,3,4 --predictions "$R/predictions/$RID.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+
+### 2026-08-10：70B 归档 run 的 simplified 重评估
+
+选择修复后且非空的 LoCoMo（C1--C4）RID `zep__locomo__meta-llama-3-70b-instruct__seed42__top10__20260806-1146` 和 MAB-LME RID `zep__mab_lme__meta-llama-3-70b-instruct__seed42__top10__20260806-2337`。后者仍有 Graphiti extraction 超 8K 的已知缺陷，因此 simplified 分数仅作故障归档。两者使用 8009 Qwen2.5-7B-Instruct；LoCoMo 必须加 `--categories 1,2,3,4`。

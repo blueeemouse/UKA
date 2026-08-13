@@ -26,6 +26,11 @@ ANSWER_USER_PROMPT = """# CONTEXT
 
 Answer briefly and directly based only on the context. The answer should be less than 5-6 words."""
 
+# Graphiti currently uses RELEVANT_SCHEMA_LIMIT=10 when add_episode() is not
+# given explicit previous_episode_uuids. Keep the same candidate set in this
+# adapter-level budgeter without requiring Graphiti to be importable in tests.
+_GRAPHITI_DEFAULT_PREVIOUS_EPISODE_LIMIT = 10
+
 
 def fmt_episode(turn: dict) -> str:
     return f"\n{turn.get('speaker', '')}: {turn.get('content', '')}"
@@ -129,7 +134,88 @@ def extract_docs(results) -> list[dict]:
     return docs
 
 
-async def process_sample(sample, graphiti, answer_client, pred_file, trace_file, llm_model, skip_community=False, answer_max_tokens=128):
+class _ExtractionPreviousContextBudget:
+    """Bound Graphiti's previous-message context without altering the current turn."""
+
+    def __init__(self, *, model: str, input_budget_tokens: int):
+        if input_budget_tokens <= 0:
+            raise ValueError("extraction_input_budget_tokens must be positive or null")
+        from transformers import AutoTokenizer
+
+        self.input_budget_tokens = input_budget_tokens
+        self.tokenizer = AutoTokenizer.from_pretrained(model, local_files_only=True)
+
+    def _request_tokens(self, episode_body: str, reference_time, previous_episodes) -> int:
+        from graphiti_core.prompts.extract_nodes_and_edges import extract_message
+        from graphiti_core.utils.maintenance.node_operations import _build_entity_types_context
+
+        context = {
+            "episode_content": episode_body,
+            "episode_timestamp": reference_time.isoformat(),
+            "previous_episodes": [
+                {
+                    "content": episode.content,
+                    "timestamp": episode.valid_at.isoformat() if episode.valid_at else None,
+                }
+                for episode in previous_episodes
+            ],
+            "custom_extraction_instructions": "",
+            "entity_types": _build_entity_types_context(None),
+            "source_description": "",
+        }
+        messages = [message.model_dump() for message in extract_message(context)]
+        encoded = self.tokenizer.apply_chat_template(
+            messages, tokenize=True, add_generation_prompt=True
+        )
+        token_ids = encoded.get("input_ids") if hasattr(encoded, "get") else encoded
+        if hasattr(token_ids, "tolist"):
+            token_ids = token_ids.tolist()
+        if token_ids and isinstance(token_ids[0], list):
+            token_ids = token_ids[0]
+        return len(token_ids)
+
+    async def select_previous_episode_uuids(
+        self, *, graphiti, episode_body: str, reference_time, group_id, source
+    ) -> tuple[list[str], dict[str, Any]]:
+        candidates = await graphiti.retrieve_episodes(
+            reference_time,
+            last_n=_GRAPHITI_DEFAULT_PREVIOUS_EPISODE_LIMIT,
+            group_ids=[group_id],
+            source=source,
+        )
+        current_only_tokens = self._request_tokens(episode_body, reference_time, [])
+        selected_reversed = []
+        # Candidates are chronological; greedily retain the most recent context
+        # first, then restore chronological order for Graphiti's prompt.
+        for candidate in reversed(candidates):
+            proposed = [candidate, *selected_reversed]
+            if self._request_tokens(episode_body, reference_time, proposed) <= self.input_budget_tokens:
+                selected_reversed = proposed
+            # A very long newest episode may not fit, while an older short
+            # one still can. Continue scanning so the budget is fully usable.
+        selected = selected_reversed
+        sent_tokens = self._request_tokens(episode_body, reference_time, selected)
+        return [str(episode.uuid) for episode in selected], {
+            "candidate_previous_count": len(candidates),
+            "sent_previous_count": len(selected),
+            "dropped_previous_count": len(candidates) - len(selected),
+            "current_only_input_tokens": current_only_tokens,
+            "request_input_tokens_sent": sent_tokens,
+            "current_turn_exceeds_budget": current_only_tokens > self.input_budget_tokens,
+        }
+
+
+async def process_sample(
+    sample,
+    graphiti,
+    answer_client,
+    pred_file,
+    trace_file,
+    llm_model,
+    skip_community=False,
+    answer_max_tokens=128,
+    extraction_budgeter: _ExtractionPreviousContextBudget | None = None,
+):
     sample_id = sample.sample_id or sample.qid
     speaker_a = str(sample.metadata.get("speaker_a", "Speaker A"))
     speaker_b = str(sample.metadata.get("speaker_b", "Speaker B"))
@@ -142,6 +228,16 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
     from graphiti_core.nodes import EpisodeType
 
     add_call_count = 0
+    ingestion_budget_summary: dict[str, Any] | None = None
+    if extraction_budgeter is not None:
+        ingestion_budget_summary = {
+            "input_budget_tokens": extraction_budgeter.input_budget_tokens,
+            "episodes_considered": 0,
+            "episodes_with_previous_trim": 0,
+            "episodes_current_turn_over_budget": 0,
+            "max_current_only_input_tokens": 0,
+            "max_request_input_tokens_sent": 0,
+        }
     for turn in sample.conversation_turns:
         content = str(turn.get("content", "")).strip()
         speaker = str(turn.get("speaker", "")).strip()
@@ -152,13 +248,41 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
         if caption:
             body += f" (image description: {caption})"
         try:
+            reference_time = timestamp_parser(turn.get("timestamp"))
+            add_kwargs: dict[str, Any] = {}
+            if extraction_budgeter is not None:
+                previous_episode_uuids, audit = await extraction_budgeter.select_previous_episode_uuids(
+                    graphiti=graphiti,
+                    episode_body=body,
+                    reference_time=reference_time,
+                    group_id=sample_id,
+                    source=EpisodeType.message,
+                )
+                add_kwargs["previous_episode_uuids"] = previous_episode_uuids
+                assert ingestion_budget_summary is not None
+                ingestion_budget_summary["episodes_considered"] += 1
+                ingestion_budget_summary["episodes_with_previous_trim"] += int(
+                    audit["dropped_previous_count"] > 0
+                )
+                ingestion_budget_summary["episodes_current_turn_over_budget"] += int(
+                    audit["current_turn_exceeds_budget"]
+                )
+                ingestion_budget_summary["max_current_only_input_tokens"] = max(
+                    ingestion_budget_summary["max_current_only_input_tokens"],
+                    audit["current_only_input_tokens"],
+                )
+                ingestion_budget_summary["max_request_input_tokens_sent"] = max(
+                    ingestion_budget_summary["max_request_input_tokens_sent"],
+                    audit["request_input_tokens_sent"],
+                )
             await graphiti.add_episode(
                 name=f"Turn {turn.get('turn_id', '')}",
                 episode_body=body,
                 source=EpisodeType.message,
                 source_description=f"conversation between {speaker_a} and {speaker_b}",
-                reference_time=timestamp_parser(turn.get("timestamp")),
+                reference_time=reference_time,
                 group_id=sample_id,
+                **add_kwargs,
             )
             add_call_count += 1
         except Exception as exc:
@@ -223,6 +347,8 @@ async def process_sample(sample, graphiti, answer_client, pred_file, trace_file,
         }
         if episode_source_id_groups:
             extra["episode_source_id_groups"] = episode_source_id_groups
+        if ingestion_budget_summary is not None:
+            extra["ingestion_previous_context_budget"] = ingestion_budget_summary
         # All framework loaders normalize reference answers to ``answers``.
         # Keep a legacy fallback only for externally supplied, unnormalized data.
         gold_answers = list(qa.get("answers") or [])
@@ -306,6 +432,14 @@ async def async_run(samples, method_config: dict[str, Any], output_dir: Path, ru
     llm_base = str(method_config.get("memory_llm_base_url", "http://localhost:8004/v1")).rstrip("/")
     llm_model = str(method_config.get("memory_llm_model", "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"))
     ac = AsyncOpenAI(api_key="EMPTY", base_url=llm_base)
+    raw_extraction_budget = method_config.get("extraction_input_budget_tokens")
+    extraction_budgeter = (
+        _ExtractionPreviousContextBudget(
+            model=llm_model, input_budget_tokens=int(raw_extraction_budget)
+        )
+        if raw_extraction_budget is not None
+        else None
+    )
 
     t0 = time.perf_counter()
     nq, errs = 0, 0
@@ -315,7 +449,17 @@ async def async_run(samples, method_config: dict[str, Any], output_dir: Path, ru
             sid = s.sample_id or s.qid
             print(f"[{i+1}/{len(samples)}] {sid}...", end=" ", flush=True)
             try:
-                pt, ct = await process_sample(s, g, ac, pf, tf, llm_model, skip_community=method_config.get("skip_community", False))
+                pt, ct = await process_sample(
+                    s,
+                    g,
+                    ac,
+                    pf,
+                    tf,
+                    llm_model,
+                    skip_community=method_config.get("skip_community", False),
+                    answer_max_tokens=int(method_config.get("answer_max_tokens", 128)),
+                    extraction_budgeter=extraction_budgeter,
+                )
                 prompt_tokens_total += pt
                 completion_tokens_total += ct
                 nq += len(s.qa_items)

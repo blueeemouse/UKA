@@ -22,5 +22,8 @@ config:
   use_bulk: true
   skip_community: true
   memory_llm_temperature: 0.0
+  # Optional cap on Graphiti's primary extraction request input. When enabled,
+  # retain the current episode unchanged and trim only its previous-message context.
+  extraction_input_budget_tokens: null
   answer_max_tokens: 128
   temperature: 0.0
