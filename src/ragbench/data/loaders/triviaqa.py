@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Iterable
 
 import pandas as pd
 
@@ -10,16 +11,10 @@ from ...core.types import Document, Sample
 
 
 def _answers(answer: object) -> list[str]:
+    """Mirror the main-worktree TriviaQA gold-answer selection exactly."""
     payload = answer if isinstance(answer, dict) else {}
-    aliases = payload.get("aliases")
-    if aliases is None:
-        alias_items: list[object] = []
-    elif isinstance(aliases, str):
-        alias_items = [aliases]
-    else:
-        # pandas may materialize the parquet list column as a NumPy array.
-        alias_items = list(aliases)
-    values = [str(item) for item in alias_items if str(item).strip()]
+    aliases = payload.get("aliases", [])
+    values = [str(item) for item in aliases if item and str(item).strip()] if isinstance(aliases, list) else []
     if not values:
         value = str(payload.get("value") or "").strip()
         if value and value != "<unk>":
@@ -54,7 +49,6 @@ def load_triviaqa(
                     doc_id=f"{qid}_search_{index}",
                     title=title,
                     text=text,
-                    metadata={"source_rank": index},
                 )
             )
         samples.append(
@@ -67,3 +61,19 @@ def load_triviaqa(
             )
         )
     return samples
+
+
+def iter_triviaqa(
+    parquet_path: str | Path,
+    batch_size: int = 64,
+    n_samples: int | None = None,
+    max_search_results: int = 10,
+) -> Iterable[list[Sample]]:
+    """Yield the same per-row mapping as :func:`load_triviaqa` in batches."""
+    samples = load_triviaqa(
+        parquet_path,
+        n_samples=n_samples,
+        max_search_results=max_search_results,
+    )
+    for start in range(0, len(samples), batch_size):
+        yield samples[start : start + batch_size]

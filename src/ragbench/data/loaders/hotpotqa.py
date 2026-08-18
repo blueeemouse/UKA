@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Iterable
 
 import pandas as pd
 
@@ -63,3 +64,18 @@ def load_hotpotqa(parquet_path: str | Path, n_samples: int | None = None) -> lis
             )
         )
     return samples
+
+
+def iter_hotpotqa(
+    parquet_path: str | Path,
+    batch_size: int = 64,
+    n_samples: int | None = None,
+) -> Iterable[list[Sample]]:
+    """Yield the same per-row mapping as :func:`load_hotpotqa` in batches.
+
+    This preserves the streaming-shaped public API used in the main worktree;
+    it is not used by the document-QA runner itself.
+    """
+    samples = load_hotpotqa(parquet_path, n_samples=n_samples)
+    for start in range(0, len(samples), batch_size):
+        yield samples[start : start + batch_size]
