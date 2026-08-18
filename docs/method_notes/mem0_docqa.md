@@ -1,0 +1,34 @@
+# Mem0 Document-QA 变体
+
+本文件记录 `mem0_docqa`；原 `mem0` conversation-memory 方法及其 LoCoMo/MAB-LME 复现路径不变。通用迁移
+原则见 [memory_to_document_qa.md](memory_to_document_qa.md)。
+
+## 实现与隔离
+
+- 实现：`src/ragbench/methods/memory/mem0_document_qa.py:Mem0DocumentQAMethod`；
+- 配置：`configs/methods/mem0_docqa.yaml`；
+- runner：`scripts/run_document_qa_memory.py`；
+- 每题创建独立 Mem0 runtime，使用 `{qid}::documents` 作为局部 namespace；不同 QA 不共享 memory。
+
+每个 `context_doc` 独立调用一次 Mem0 ingestion。trace 保存实际检索到的 facts、其 source metadata、add/search
+计数与 ingestion 截断信息。
+
+## Answer protocol
+
+最终 answer 对齐 main 分支 Naive RAG：`top_k=5`、`temperature=0`、`max_tokens=128`，并复用
+`system + Context / Question / Answer` QA prompt。Mem0 检索到的 facts 是该 context 的内容，保留 title/source id。
+
+## Ingestion 语义适配
+
+Mem0 官方 `Memory.add(str)` 会将字符串转为 `role=user` message，并套用 conversation-oriented additive
+extraction prompt。DocQA 变体通过官方公开的 `Memory.add(..., prompt=...)` per-call hook 传入
+`document_qa_factual_source_v1`：本次 new-message content 是 factual QA 的 reference source，抽取应为原子、
+自包含、受原文证据约束的事实，并避免 user/speaker attribution 与无根据的 preference/intent inference。
+
+该 instruction 是与上游 system prompt 兼容的输入语义补充，不替换或修改 `third_party/mem0`。正式运行前应 smoke
+确认它减少 `User shared ...` 式事实表述，且不损失关键实体、日期、数值与关系。
+
+## 结果状态
+
+2026-08-17 的 HotpotQA / TriviaQA 初跑使用旧 `top_k=10` 和旧 answer prompt，保留用于诊断 extraction，不能作为
+与 main RAG 横向比较的正式结果。启用当前对齐 answer protocol 与 extraction instruction 后需要重跑。

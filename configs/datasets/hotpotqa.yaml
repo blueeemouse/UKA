@@ -1,0 +1,6 @@
+name: hotpotqa
+description: HotpotQA distractor validation set; one question-specific 10-paragraph corpus per sample.
+config:
+  loader: hotpotqa
+  path: /raid5/zhiyangli/benchmark/HotpotQA/distractor/validation-00000-of-00001.parquet
+  n_samples: null
