@@ -45,3 +45,22 @@ document token 截断记录。
 默认 method YAML 使用 Kuzu `:memory:`，仅用于快速 smoke：无需 Docker，题目之间自然隔离。正式结果应显式
 覆盖为 Neo4j，并启动独占容器、独占端口与 `/raid5` bind mount；不得复用其他实验的 Neo4j 容器或数据库。
 两种后端都要求 memory LLM 是启用 native tool-call 的服务。
+
+当前 Neo4j 配置为 `configs/methods/mem0_g_docqa_neo4j.yaml`，method/run ID 为
+`mem0_g_docqa_neo4j`，避免与 Kuzu smoke 混淆。7B 的独占实例使用 Bolt `7698`、HTTP `7486`：
+
+```bash
+docker run -d --name neo4j-mem0g-docqa \
+  -p 7698:7687 -p 7486:7474 \
+  -v /raid5/lhz/neo4j/mem0g-docqa/data:/data \
+  -v /raid5/lhz/neo4j/mem0g-docqa/logs:/logs \
+  -v /raid5/lhz/neo4j/mem0g-docqa/plugins:/plugins \
+  -e NEO4J_AUTH=neo4j/neo4jneo4j \
+  -e NEO4J_dbms_transaction_timeout=300s \
+  -e NEO4J_db_transaction_timeout=300s \
+  -e NEO4J_PLUGINS='["apoc"]' neo4j:5
+```
+
+上面的路径和容器名是正式实验约定；smoke 可使用同端口但不同容器名和单独的 `*-smoke` bind mount。启动后，运行
+时应同时显式传入 `--llm-base-url` 与 `--memory-llm-base-url` 指向同一个 tool-call vLLM 服务；experiment 引用的
+通用 answer-model YAML 默认端口为 `8000`，不能依赖它自动跟随 method YAML 的 memory LLM URL。
