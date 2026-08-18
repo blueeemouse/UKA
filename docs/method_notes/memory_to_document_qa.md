@@ -78,6 +78,20 @@ Document-QA variants 应使用 main 分支 Naive RAG 的 answer 约定：
 适配可将 memory 检索到的 notes/facts 放入该 `Context`，但应尽量恢复原始 title、source id 或 source-id group。
 这使最终 answer 条件与 main 的 RAG 方法可比，同时不要求不同方法的内部 ingestion prompt 相同。
 
+### 当前正式数据 protocol（HotpotQA / TriviaQA）
+
+当前主表 RAG artifacts 统一评测各 validation split 的**前 1,000 条**，DocQA 必须使用相同的确定性
+`head(1000)` 子集，且 run ID 写为 `n1000`。对应配置固定在
+`configs/datasets/hotpotqa.yaml` 与 `configs/datasets/triviaqa.yaml`；`null` 表示全量，不能用于正式 DocQA run。
+
+- HotpotQA：`/raid5/zhiyangli/benchmark/HotpotQA/distractor/validation-00000-of-00001.parquet`，使用 distractor
+  validation split；每题把一个 title 对应的一组句子拼为一个 paragraph `Document`。
+- TriviaQA：`/raid5/zhiyangli/benchmark/trivia_qa/rc/validation-00000-of-00004.parquet`，使用 RC validation split；
+  每题最多保留原始前 10 条 search-result description，跳过原本为空的 description。
+
+两者都是“每题局部语料”，没有跨题共享 corpus。其他方法的 `top_k` 可以不同，但数据路径、行顺序、`head(1000)`
+与 TriviaQA 的 10 条上限必须保持一致。
+
 ## 4. Ingestion 语义审计
 
 迁移每个方法前，先回答下列问题：
@@ -156,7 +170,8 @@ TriviaQA RC 中个别样本原始 `search_results.title` 与 `description` 均�
    `envs/mem0-docqa-freeze.txt`、`envs/amem-docqa-freeze.txt`。
 4. loader smoke：检查 sample 数、文档粒度、空 context、answer aliases。
 5. method smoke：至少覆盖有文档、无文档、较长文档三类，并检查 answer、retrieval、source provenance、截断。
-6. 用标准结果目录写 predictions/traces/metrics；run id 包含新 method name 与 dataset name。
+6. 用标准结果目录写 predictions/traces/metrics；run id 包含新 method name、dataset name 和实际样本数（如
+   `n1000`）。
 7. 在正式实验前确认 answer protocol 与 main 一致，并确认该 benchmark 是 per-question 还是 global corpus。
 8. 将方法特有的 upstream prompt/role 假设、外部服务与已知限制记入对应方法笔记。
 
@@ -165,8 +180,8 @@ TriviaQA RC 中个别样本原始 `search_results.title` 与 `description` 均�
 | 方法 | DocQA adapter | upstream ingestion 结论 | 正式结果状态 |
 |---|---|---|---|
 | Mem0 | `Mem0DocumentQAMethod` | `add(str)` 的 user-message 语义通过官方 `prompt=` hook 使用 `document_qa_factual_source_v1` 做 reference-document 适配。 | 2026-08-17 的初跑使用旧 `top_k=10` 与旧 answer prompt，仅作诊断，不作最终横向比较；新 policy 需 smoke 后正式重跑。 |
-| Mem0-G | `Mem0GDocumentQAMethod` | 单题单 namespace、逐 source 写入；普通 `add(prompt=...)` 不会进入其 vector path，因此新 runtime 通过顶层 `custom_instructions` 设置文档事实抽取 policy，并通过 `graph_store.custom_prompt` 约束关系抽取。 | 已实现，待 Kuzu smoke；正式结果使用独占 Neo4j。 |
-| A-MEM | `AMemDocumentQAMethod` | generic content analysis，无需改 third-party prompt。 | 旧队列已中断；应以对齐后的 `top_k=5` / main QA prompt 重跑。 |
+| Mem0-G | `Mem0GDocumentQAMethod` | 单题单 namespace、逐 source 写入；普通 `add(prompt=...)` 不会进入其 vector path，因此新 runtime 通过顶层 `custom_instructions` 设置文档事实抽取 policy，并通过 `graph_store.custom_prompt` 约束关系抽取。 | Kuzu 与独占 Neo4j smoke 已通过；正式结果使用独占 Neo4j。 |
+| A-MEM | `AMemDocumentQAMethod` | generic content analysis，无需改 third-party prompt。 | 先前误跑全量队列已中断；应以对齐后的 `n1000`、`top_k=5` / main QA prompt 重跑。 |
 
 相关实现：
 

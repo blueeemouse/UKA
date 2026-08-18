@@ -65,10 +65,17 @@ def _short_model_name(model: str | None) -> str:
     return Path(str(model or "unknown-model")).name.lower()
 
 
-def _make_run_id(method_name: str, dataset_name: str, model_name: str, seed: int, top_k: int | None) -> str:
+def _make_run_id(
+    method_name: str,
+    dataset_name: str,
+    model_name: str,
+    n_samples: int,
+    seed: int,
+    top_k: int | None,
+) -> str:
     top_part = f"top{top_k}" if top_k is not None else "topna"
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M")
-    return f"{method_name}__{dataset_name}__{model_name}__seed{seed}__{top_part}__{stamp}"
+    return f"{method_name}__{dataset_name}__{model_name}__n{n_samples}__seed{seed}__{top_part}__{stamp}"
 
 
 def _load_samples(dataset: dict[str, Any]):
@@ -126,10 +133,12 @@ def main() -> int:
     output_dir = Path(args.output_dir or experiment.get("output_dir") or ROOT / "results")
     method_name = str(method_config.get("method_name") or method_payload["name"])
     dataset_name = str(experiment.get("dataset_name") or dataset_payload["name"])
+    samples = _load_samples(dataset_payload)
     run_id = args.run_id or _make_run_id(
         method_name,
         dataset_name,
         _short_model_name(llm_config.get("model")),
+        len(samples),
         seed,
         int(method_config["top_k"]) if method_config.get("top_k") is not None else None,
     )
@@ -139,7 +148,6 @@ def main() -> int:
     method_cls = _symbol(str(method_payload["class"]))
     answer_llm = LocalVLLMClient(**llm_config)
     method = method_cls(config=config_cls(**method_config), answer_llm=answer_llm)
-    samples = _load_samples(dataset_payload)
     print(f"Loaded {len(samples)} {dataset_name} samples; running {method_name}: {run_id}")
     metrics = run_document_qa_benchmark(method, samples, output_dir, run_id)
 
