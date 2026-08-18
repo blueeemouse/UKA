@@ -35,6 +35,15 @@ Extract atomic, self-contained factual memories explicitly supported by the sour
 Write facts directly rather than attributing them to a user, speaker, or conversation. Do not infer preferences, intentions, or facts not stated in the source."""
 
 
+DOCUMENT_QA_GRAPH_RELATION_INSTRUCTIONS = (
+    "Extract only entity relationships explicitly supported by the reference source. "
+    "Treat the source as factual evidence for downstream question answering, not as "
+    "a personal conversation or user profile. Do not infer unstated relationships, "
+    "preferences, intentions, or events. This input is not a user message: never "
+    "introduce USER_ID as an entity, source, or destination."
+)
+
+
 def format_document_qa_context(documents: list[Document]) -> str:
     """Use main's QA context layout while retaining memory provenance."""
     parts: list[str] = []

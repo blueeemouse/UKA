@@ -165,6 +165,7 @@ TriviaQA RC 中个别样本原始 `search_results.title` 与 `description` 均�
 | 方法 | DocQA adapter | upstream ingestion 结论 | 正式结果状态 |
 |---|---|---|---|
 | Mem0 | `Mem0DocumentQAMethod` | `add(str)` 的 user-message 语义通过官方 `prompt=` hook 使用 `document_qa_factual_source_v1` 做 reference-document 适配。 | 2026-08-17 的初跑使用旧 `top_k=10` 与旧 answer prompt，仅作诊断，不作最终横向比较；新 policy 需 smoke 后正式重跑。 |
+| Mem0-G | `Mem0GDocumentQAMethod` | 单题单 namespace、逐 source 写入；普通 `add(prompt=...)` 不会进入其 vector path，因此新 runtime 通过顶层 `custom_instructions` 设置文档事实抽取 policy，并通过 `graph_store.custom_prompt` 约束关系抽取。 | 已实现，待 Kuzu smoke；正式结果使用独占 Neo4j。 |
 | A-MEM | `AMemDocumentQAMethod` | generic content analysis，无需改 third-party prompt。 | 旧队列已中断；应以对齐后的 `top_k=5` / main QA prompt 重跑。 |
 
 相关实现：

@@ -1,0 +1,47 @@
+# Mem0-G Document-QA 变体
+
+本文件记录 `mem0_g_docqa`。它是用于 HotpotQA、TriviaQA 等“每题局部文档语料”的独立变体；原
+`mem0_g` 的 LoCoMo/MAB-LME 双 speaker conversation-memory adapter 不修改。通用迁移原则见
+[memory_to_document_qa.md](memory_to_document_qa.md)。
+
+## 生命周期与隔离
+
+- 实现：`src/ragbench/methods/memory/mem0_g_document_qa.py:Mem0GDocumentQAMethod`；
+- 配置：`configs/methods/mem0_g_docqa.yaml`；
+- runner：`scripts/run_document_qa_memory.py`；
+- 每题创建独立 runtime，以 `{qid}::documents` 为唯一 `user_id` / vector 与 graph scope；逐篇写入该题
+  的 source documents，回答时只搜索一次该 scope。
+
+DocQA 没有真实 speaker、session 或事件时间，adapter 不伪造这些字段。写入 metadata 只包含 source id、title、
+source rank、sample id 与 `input_mode=document_qa`。每一篇 source 的失败被隔离，不能跳过该题后续 documents。
+
+## Vector 与 Graph ingestion
+
+`mem0_g` 的普通 `Memory.add(..., prompt=...)` 路径不会消费 per-call `prompt`；该参数仅用于 upstream
+procedural-memory 路径。因此本变体在**自己的** `Memory.from_config()` runtime 中设置顶层
+`custom_instructions=document_qa_factual_source_v1`，使 vector fact extraction 将输入视为 factual-QA 的
+reference source，抽取原子、显式支持的事实，而非 user profile / conversation attribution。
+
+图路径保持 Mem0-G 的 native tool-call extraction：
+
+- entity/type extraction 原本已是通用文本实体抽取，未改 third-party prompt；
+- relation extraction 通过官方 `graph_store.custom_prompt` 增加 document-QA 约束：只抽取原文支持的关系，
+  不推断偏好、意图或未明示关系；输入虽经 Mem0 API 以 `role=user` 传入，但它不是 user message，禁止将
+  `USER_ID` 写为 entity/source/destination；
+- 仍沿用已有的 entity-type fallback、单批 graph 降级但保留 vector result 的鲁棒性修复。
+
+## Answer protocol 与 trace
+
+最终答案对齐 main 的 QA protocol：vector memory `top_k=5`、temperature 0、max tokens 128，以及统一的
+`system + Context / Question / Answer` prompt。
+
+vector memories 是主检索结果，保留 source provenance 并作为 `Trace.retrieved_docs`。graph relations 是
+Mem0-G 原有的补充检索通路：以 `Supplementary graph relations` 加入 answer context，不伪装为与 vector memory
+共同排序的 documents。trace 额外记录 `n_vector_memories`、`n_graph_relations`、relations 本身、图降级统计和
+document token 截断记录。
+
+## 后端与运行阶段
+
+默认 method YAML 使用 Kuzu `:memory:`，仅用于快速 smoke：无需 Docker，题目之间自然隔离。正式结果应显式
+覆盖为 Neo4j，并启动独占容器、独占端口与 `/raid5` bind mount；不得复用其他实验的 Neo4j 容器或数据库。
+两种后端都要求 memory LLM 是启用 native tool-call 的服务。

@@ -1,4 +1,4 @@
-"""Run a document-QA memory variant (currently Mem0 or A-MEM).
+"""Run a document-QA memory variant.
 
 This runner is intentionally separate from conversation-memory scripts so the
 HotpotQA/TriviaQA protocol cannot change existing LoCoMo/MAB experiments.
