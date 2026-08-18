@@ -3,4 +3,5 @@ description: HotpotQA distractor validation set; one question-specific 10-paragr
 config:
   loader: hotpotqa
   path: /raid5/zhiyangli/benchmark/HotpotQA/distractor/validation-00000-of-00001.parquet
-  n_samples: null
+  # Match the main worktree's formal QA scripts (their default is --n 1000).
+  n_samples: 1000
