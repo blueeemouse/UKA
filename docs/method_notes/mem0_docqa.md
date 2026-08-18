@@ -32,3 +32,14 @@ extraction prompt。DocQA 变体通过官方公开的 `Memory.add(..., prompt=..
 
 2026-08-17 的 HotpotQA / TriviaQA 初跑使用旧 `top_k=10` 和旧 answer prompt，保留用于诊断 extraction，不能作为
 与 main RAG 横向比较的正式结果。启用当前对齐 answer protocol 与 extraction instruction 后需要重跑。
+
+## 7B 正式运行（n1000）
+
+HotpotQA 与 TriviaQA 均由共享 dataset YAML 固定为与 main RAG 相同的前 1,000 题。使用同一服务串行运行：
+
+```bash
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+.venv-mem0/bin/python scripts/run_document_qa_memory.py --config configs/experiments/mem0_docqa_hotpotqa.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1 &&
+.venv-mem0/bin/python scripts/run_document_qa_memory.py --config configs/experiments/mem0_docqa_triviaqa.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
+```

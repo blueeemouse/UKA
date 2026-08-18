@@ -28,3 +28,14 @@ A-MEM 上游的首个 LLM 调用为 generic `Content for analysis` → `KEYWORDS
 
 2026-08-17 的旧 A-MEM DocQA 队列在完成前已中断，且使用旧 `top_k=10` / answer prompt；partial artifact 不作为
 正式结果。应按当前对齐配置重跑。
+
+## 7B 正式运行（n1000）
+
+HotpotQA 与 TriviaQA 均由共享 dataset YAML 固定为与 main RAG 相同的前 1,000 题。使用同一服务串行运行：
+
+```bash
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+.venv-amem/bin/python scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_hotpotqa.yaml --output-dir "$R" --llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1 &&
+.venv-amem/bin/python scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_triviaqa.yaml --output-dir "$R" --llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1
+```

@@ -64,3 +64,15 @@ docker run -d --name neo4j-mem0g-docqa \
 上面的路径和容器名是正式实验约定；smoke 可使用同端口但不同容器名和单独的 `*-smoke` bind mount。启动后，运行
 时应同时显式传入 `--llm-base-url` 与 `--memory-llm-base-url` 指向同一个 tool-call vLLM 服务；experiment 引用的
 通用 answer-model YAML 默认端口为 `8000`，不能依赖它自动跟随 method YAML 的 memory LLM URL。
+
+## 7B 正式运行（n1000）
+
+HotpotQA 与 TriviaQA 均由共享 dataset YAML 固定为与 main RAG 相同的前 1,000 题。Neo4j 容器启动成功后，在同一
+tool-call 服务上串行运行：
+
+```bash
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+.venv-mem0_g/bin/python scripts/run_document_qa_memory.py --config configs/experiments/mem0_g_docqa_neo4j_hotpotqa.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1 &&
+.venv-mem0_g/bin/python scripts/run_document_qa_memory.py --config configs/experiments/mem0_g_docqa_neo4j_triviaqa.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```
