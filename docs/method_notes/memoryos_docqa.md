@@ -64,3 +64,19 @@ HotpotQA 和 TriviaQA 都使用共享 dataset YAML 的前 1,000 题，和 main �
   保持原阈值、只允许非典型局部 corpus 自然触发的预期行为。
 
 因此当前 adapter 已具备进入正式实验队列的条件；smoke artifact 保留在 `/tmp`，不作为正式结果。
+
+## 运行环境与正式命令
+
+为与既有 `memoryos` 的复现环境保持一致，`memoryos_docqa` 使用 `.venv-amem`。该环境当前不暴露 CUDA，因此
+`SentenceTransformer` embedding 在 CPU 运行；不得仅为使用 GPU 而替换为另一个方法的 venv。answer LLM 与
+MemoryOS 内部 LLM 均使用独占的 port 8008。
+
+HotpotQA → TriviaQA 必须在同一窗口串行执行：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+.venv-amem/bin/python scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_hotpotqa.yaml --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1 &&
+.venv-amem/bin/python scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_triviaqa.yaml --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1
+```
