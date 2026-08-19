@@ -20,6 +20,7 @@ config:
   memory_llm_base_url: http://localhost:8000/v1
   memory_llm_max_tokens: 512
   memory_embedding_model: /raid5/zhiyangli/model/all-MiniLM-L6-v2
+  memory_embedding_device: cuda
   ingest_document_token_budget: 28000
   ingest_tokenizer_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
   answer_max_tokens: 128
