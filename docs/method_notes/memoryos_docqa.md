@@ -1,0 +1,66 @@
+# MemoryOS Document-QA 变体
+
+本文件记录 `memoryos_docqa`。原 `memoryos` conversation-memory 方法、其 prompt 与 LoCoMo/MAB-LME 复现路径
+保持不变；通用迁移原则见 [memory_to_document_qa.md](memory_to_document_qa.md)。
+
+## 实现与隔离
+
+- 实现：`src/ragbench/methods/memory/memoryos_document_qa.py:MemoryOSDocumentQAMethod`；
+- 配置：`configs/methods/memoryos_docqa.yaml`；
+- runner：`scripts/run_document_qa_memory.py`。
+
+每个 QA sample 建立独立 runtime。每篇 paragraph/search-result document 写成一条带原始 `source_id` 的 source
+note，不伪造 speaker、assistant reply、用户身份或真实时间。最终答案严格使用 main Naive RAG 对齐的
+`system + Context / Question / Answer` prompt，`top_k=5`、`temperature=0`、`max_tokens=128`。
+
+## 保留与替换的 MemoryOS 层
+
+```text
+reference document -> short-term -> page -> topic session -> factual knowledge base -> retrieval
+```
+
+- 保留：page embedding、关键词、按主题聚合 session、session heat、从热 session 提炼长期 factual knowledge、
+  page/session/knowledge 的混合检索与 source-id provenance。
+- 不建立 `pre_page / next_page` link，也不生成 `meta_info`。原 link 的判断 prompt 针对前后相邻的
+  `User / Assistant` 对话；Document-QA 的输入顺序只是 loader 顺序，不能假定为叙事连续。
+- 禁用原 `user_profile` 与 `assistant_knowledge` 两条高层分支。DocQA runtime 覆盖原 `_update_profile()`：在相同
+  heat 触发条件下，仅从未分析的 pages 提取原文支持的原子事实并写入 `knowledge_base`。
+- ingestion 的关键词、主题摘要与长期事实提取 prompt 均改为 reference-document / factual-QA 语义；原 MemoryOS
+  conversation prompt 不被修改。
+
+### Heat 与长期事实层的决策
+
+`heat_threshold=5.0`、`short_term_capacity=1`、session 容量、topic similarity 与所有检索阈值均沿用原
+`memoryos` 配置；只有 QA 对齐所必需的 `top_k=5` 和单篇 source 的输入长度保护是新增/变化项。
+
+原 MemoryOS 的 heat 表达的是一个对话 session 经持续累积、访问后，才值得固化为画像或长期知识。Document-QA 则是
+一次性 ingest 一题的局部 source corpus、回答一个 query 后即销毁 runtime，并没有多轮访问和长期交互。因此**不为
+DocQA 降低 heat threshold**。在 HotpotQA 前 5 题 smoke 中，每题 10 篇 documents 分别形成 4--9 个 sessions，
+没有 session 达到原阈值，`knowledge_base` 均未触发；这符合该一次性使用形态，而不是需要用低阈值“修复”的缺陷。
+
+极少数情况下，若至少约 7 篇 source 被聚进同一 session，原阈值仍可能触发。此时 DocQA runtime 只提取可追溯的
+factual knowledge，不生成 user profile 或 assistant knowledge；这是对原高层状态机的中性语义替换。
+
+## 输入长度与 trace
+
+`ingest_document_token_budget=28000` 仅约束单篇送给 MemoryOS 的 rendered source document，给其私有 prompt 与
+生成预留空间。若发生截断，`Trace.extra.ingest_truncations` 记录 source id、原 token 数与发送 token 数。trace 还会
+记录 `memoryos_document_links_enabled=false`、高层 profile/assistant 分支已关闭，以及实际返回 evidence 的
+`retrieved_source_id_groups`。
+
+## 预期运行方式
+
+HotpotQA 和 TriviaQA 都使用共享 dataset YAML 的前 1,000 题，和 main 分支已保存的 RAG 正式结果题目严格对齐。
+正式命令应在 smoke 通过后补充；需要同时给 answer LLM 和 MemoryOS 内部 LLM 指定同一个独占服务端口。
+
+## 当前验证状态
+
+- 静态导入、配置解析与 YAML 校验通过；原 `memoryos.py` 未修改。
+- HotpotQA 前 1 题及前 5 题均已在 Qwen2.5-7B / port 8008 完成端到端 smoke：5/5 无运行错误，平均约 15 秒/题；
+  每题均写入 10 篇 source、取回 5 条 evidence，且 `source_ids` 正确。
+- trace 已验证不包含 document links、profile 或 assistant knowledge，并显式记录这些分支的开关状态。
+- TriviaQA 前 5 题亦已在相同服务完成 smoke：5/5 无运行错误，每题写入 2--8 条非空搜索摘要、取回 2--5 条
+  evidence，未遇到空 context。1/5 因 8 条高度同主题的摘要自然聚为一个热 session 而触发 factual knowledge；这正是
+  保持原阈值、只允许非典型局部 corpus 自然触发的预期行为。
+
+因此当前 adapter 已具备进入正式实验队列的条件；smoke artifact 保留在 `/tmp`，不作为正式结果。

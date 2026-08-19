@@ -49,6 +49,12 @@ def format_document_qa_context(documents: list[Document]) -> str:
     parts: list[str] = []
     for index, document in enumerate(documents, start=1):
         metadata = document.metadata if isinstance(document.metadata, dict) else {}
+        # A few adapters retain the original rendered ``Title / Source``
+        # payload as their memory text for provenance.  Do not add a second
+        # title wrapper when that exact payload is retrieved for answering.
+        if metadata.get("document_qa_rendered"):
+            parts.append(f"[{index}]\n{document.text}")
+            continue
         source_ids = metadata.get("source_ids")
         source_title = metadata.get("title") or metadata.get("source_id")
         if not source_title and isinstance(source_ids, list) and source_ids:
