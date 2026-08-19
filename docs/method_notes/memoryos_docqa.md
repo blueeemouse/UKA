@@ -64,21 +64,3 @@ HotpotQA 和 TriviaQA 都使用共享 dataset YAML 的前 1,000 题，和 main �
   保持原阈值、只允许非典型局部 corpus 自然触发的预期行为。
 
 因此当前 adapter 已具备进入正式实验队列的条件；smoke artifact 保留在 `/tmp`，不作为正式结果。
-
-## 运行环境与正式命令
-
-`memoryos_docqa` 不使用 `.venv-amem`：该环境当前 `torch.cuda.is_available() = false`，其 embedding 会落到 CPU。
-本 adapter 只依赖 `openai`、`sentence-transformers`、`numpy`、`tqdm` 等通用包，故正式运行使用已验证同时具备这些包和
-CUDA 的 `.venv-mem0`。answer LLM 与 MemoryOS 内部 LLM 均使用独占的 port 8008。DocQA 方法配置显式设定
-`memory_embedding_device: cuda`（默认 `cuda:0`），使 embedding placement
-不依赖自动探测；若环境无法使用 CUDA，运行会明确失败而不是静默退回 CPU。
-
-HotpotQA → TriviaQA 必须在同一窗口串行执行：
-
-```bash
-cd /home/lhz/code/LLM-KnowledgeArena
-export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
-R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
-.venv-mem0/bin/python scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_hotpotqa.yaml --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1 &&
-.venv-mem0/bin/python scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_triviaqa.yaml --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1
-```

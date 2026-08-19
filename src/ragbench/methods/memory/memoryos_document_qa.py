@@ -38,18 +38,12 @@ class MemoryOSDocumentQAConfig(MemoryOSConfig):
     top_k: int = 5
     ingest_document_token_budget: int | None = None
     ingest_tokenizer_model: str | None = None
-    memory_embedding_device: str | None = None
     answer_system_prompt: str = DOCUMENT_QA_SYSTEM_PROMPT
     prompt_template: str = DOCUMENT_QA_ANSWER_PROMPT
 
 
 class _DocumentQAMemoryOSRuntime(_MemoryOSRuntime):
     """MemoryOS state machine with document semantics for its LLM substeps."""
-
-    def __init__(self, config: MemoryOSDocumentQAConfig):
-        super().__init__(config)
-        if config.memory_embedding_device:
-            self.embedder = self.embedder.to(config.memory_embedding_device)
 
     def _extract_keywords(self, text: str) -> list[str]:
         if not text.strip():
