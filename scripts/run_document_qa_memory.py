@@ -12,6 +12,7 @@ import importlib
 import json
 import random
 import sys
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
@@ -142,10 +143,13 @@ def main() -> int:
         seed,
         int(method_config["top_k"]) if method_config.get("top_k") is not None else None,
     )
-    method_config["memory_dir"] = str(output_dir / "runtime" / method_name / run_id)
-
     config_cls = _symbol(str(method_payload["config_class"]))
     method_cls = _symbol(str(method_payload["class"]))
+    config_field_names = {field.name for field in fields(config_cls)}
+    if "memory_dir" in config_field_names:
+        method_config["memory_dir"] = str(output_dir / "runtime" / method_name / run_id)
+    if "run_id" in config_field_names:
+        method_config["run_id"] = run_id
     answer_llm = LocalVLLMClient(**llm_config)
     method = method_cls(config=config_cls(**method_config), answer_llm=answer_llm)
     print(f"Loaded {len(samples)} {dataset_name} samples; running {method_name}: {run_id}")

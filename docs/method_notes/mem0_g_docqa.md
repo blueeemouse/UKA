@@ -76,3 +76,16 @@ R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 .venv-mem0_g/bin/python scripts/run_document_qa_memory.py --config configs/experiments/mem0_g_docqa_neo4j_hotpotqa.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1 &&
 .venv-mem0_g/bin/python scripts/run_document_qa_memory.py --config configs/experiments/mem0_g_docqa_neo4j_triviaqa.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
 ```
+
+## 7B 正式运行：2WikiMultihopQA dev（n1000）
+
+2Wiki 每题使用独立的 10 篇 Wikipedia paragraphs，dataset YAML 固定 dev 前 1,000 题。使用专用
+`neo4j-mem0g-docqa`（Bolt `7698`）和 8007 tool-call 服务；不与 Zep 的 Neo4j（7699）共用数据库。
+`reset_on_init=true` 会在正式进程初始化时清空 vector index 与 graph，因此此前 smoke 的单题数据不会进入正式结果。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+.venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_g_docqa_neo4j_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```

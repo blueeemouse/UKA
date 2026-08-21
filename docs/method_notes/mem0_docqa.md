@@ -43,3 +43,12 @@ R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 .venv-mem0/bin/python scripts/run_document_qa_memory.py --config configs/experiments/mem0_docqa_hotpotqa.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1 &&
 .venv-mem0/bin/python scripts/run_document_qa_memory.py --config configs/experiments/mem0_docqa_triviaqa.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
 ```
+
+## 7B 正式运行：2WikiMultihopQA dev（n1000）
+
+2Wiki 的每题有独立的 10 篇 Wikipedia paragraphs；dataset YAML 固定读取 dev split 前 1,000 题。
+本次与 MemoryOS、MemoryBank 同属 8008 队列，端口内串行执行：
+
+```bash
+.venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_docqa_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1
+```

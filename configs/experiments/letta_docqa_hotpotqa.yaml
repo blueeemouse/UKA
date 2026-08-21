@@ -1,0 +1,13 @@
+name: letta_docqa__hotpotqa__qwen25-7b-instruct
+description: Letta workflow Document-QA variant on HotpotQA's per-question corpus.
+method:
+  ref: configs/methods/letta_docqa.yaml
+dataset:
+  ref: configs/datasets/hotpotqa.yaml
+llm:
+  ref: configs/models/qwen25-7b-instruct-vllm.yaml
+embedder:
+  ref: configs/models/all-minilm-l6-v2.yaml
+seed: 42
+dataset_name: hotpotqa
+output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results

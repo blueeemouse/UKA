@@ -29,6 +29,13 @@ A-MEM 上游的首个 LLM 调用为 generic `Content for analysis` → `KEYWORDS
 2026-08-17 的旧 A-MEM DocQA 队列在完成前已中断，且使用旧 `top_k=10` / answer prompt；partial artifact 不作为
 正式结果。应按当前对齐配置重跑。
 
+## Embedding 设备
+
+当前 `.venv-amem` 中的 A-MEM 运行进程未获得可用 CUDA embedding 路径，因此其 `SentenceTransformer` embedding
+实际运行在 CPU。该行为来自该专用环境，而非本次 Document-QA adapter 有意指定 CPU；正式结果应据此记录其时间开销。
+为避免在正式队列运行中改变环境或引入不可比性，当前不在运行时强行切换设备。相比之下，同批的 Mem0 与 Mem0-G
+embedding 自动使用空闲的 GPU 0。
+
 ## 7B 正式运行（n1000）
 
 HotpotQA 与 TriviaQA 均由共享 dataset YAML 固定为与 main RAG 相同的前 1,000 题。使用同一服务串行运行：
@@ -38,4 +45,13 @@ export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 .venv-amem/bin/python scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_hotpotqa.yaml --output-dir "$R" --llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1 &&
 .venv-amem/bin/python scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_triviaqa.yaml --output-dir "$R" --llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1
+```
+
+## 7B 正式运行：2WikiMultihopQA dev（n1000）
+
+2Wiki 每题独立处理 10 篇 Wikipedia paragraphs，dataset YAML 固定 dev 前 1,000 题。A-MEM 在 8006 队列先运行，随后
+依次运行 MemoChat 与 Letta；同一端口内严格串行。
+
+```bash
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
 ```

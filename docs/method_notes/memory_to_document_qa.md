@@ -20,6 +20,18 @@
   的 summarization / memory-consolidation 超参数仍保留该方法自身的设计。
 - 适配必须保持输入来源和实际送入 answer LLM 的内容可追溯。
 
+### 参数基线的模型一致性
+
+复现实验中，参数的首要参考对象必须是**同一 answer / memory LLM 模型**下该方法已有的有效配置，而不是
+“最近一次能运行的配置”。不同模型的 context window、chat template、输出预留和 tool-call 行为可能不同，尤其
+不能把为 Llama-3-70B-Instruct（8K window）设置的 input budget、`max_tokens` 或截断阈值直接迁移到
+Qwen-2.5-7B/14B（32K window）实验，反之亦然。
+
+- 先继承同模型的已验证方法参数；
+- 仅因 Document-QA task shape 必须变化的项（如 `top_k=5`、document ingestion guard）单独注明来源与理由；
+- 若没有同模型基线，必须在方法笔记和 experiment YAML 中明确标注该参数是模型专属的新设定，并先 smoke；
+- 模型专属的窗口/预算参数应放在对应的 experiment YAML，不应写入可被其它模型复用的通用 method YAML。
+
 这意味着 Document-QA variant 是一个明确命名的新实验条件，而不是悄悄改变 memory 方法的原始定义。
 
 ## 2. 数据模型与生命周期
@@ -78,18 +90,22 @@ Document-QA variants 应使用 main 分支 Naive RAG 的 answer 约定：
 适配可将 memory 检索到的 notes/facts 放入该 `Context`，但应尽量恢复原始 title、source id 或 source-id group。
 这使最终 answer 条件与 main 的 RAG 方法可比，同时不要求不同方法的内部 ingestion prompt 相同。
 
-### 当前正式数据 protocol（HotpotQA / TriviaQA）
+### 当前正式数据 protocol（HotpotQA / TriviaQA / 2WikiMultihopQA）
 
 当前主表 RAG artifacts 统一评测各 validation split 的**前 1,000 条**，DocQA 必须使用相同的确定性
 `head(1000)` 子集，且 run ID 写为 `n1000`。对应配置固定在
-`configs/datasets/hotpotqa.yaml` 与 `configs/datasets/triviaqa.yaml`；`null` 表示全量，不能用于正式 DocQA run。
+`configs/datasets/hotpotqa.yaml`、`configs/datasets/triviaqa.yaml` 与
+`configs/datasets/twowikimultihopqa.yaml`；`null` 表示全量，不能用于正式 DocQA run。
 
 - HotpotQA：`/raid5/zhiyangli/benchmark/HotpotQA/distractor/validation-00000-of-00001.parquet`，使用 distractor
   validation split；每题把一个 title 对应的一组句子拼为一个 paragraph `Document`。
 - TriviaQA：`/raid5/zhiyangli/benchmark/trivia_qa/rc/validation-00000-of-00004.parquet`，使用 RC validation split；
   每题最多保留原始前 10 条 search-result description，跳过原本为空的 description。
+- 2WikiMultihopQA：`/raid5/zhiyangli/benchmark/2WikiMultihopQA/dev.parquet`，使用 development split 的
+  确定性前 1,000 条；每题保留自己的十篇 Wikipedia paragraph。test split 的答案为空，不能用于本地 EM/F1
+  评测。
 
-两者都是“每题局部语料”，没有跨题共享 corpus。其他方法的 `top_k` 可以不同，但数据路径、行顺序、`head(1000)`
+三者都是“每题局部语料”，没有跨题共享 corpus。其他方法的 `top_k` 可以不同，但数据路径、行顺序、`head(1000)`
 与 TriviaQA 的 10 条上限必须保持一致。
 
 ## 4. Ingestion 语义审计

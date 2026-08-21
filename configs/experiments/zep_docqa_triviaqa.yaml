@@ -1,0 +1,7 @@
+name: zep_docqa__triviaqa
+method: {ref: configs/methods/zep_docqa.yaml}
+dataset: {ref: configs/datasets/triviaqa.yaml}
+llm: {ref: configs/models/qwen25-7b-instruct-vllm.yaml}
+seed: 42
+dataset_name: triviaqa
+output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results

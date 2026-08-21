@@ -1,0 +1,130 @@
+# Letta Document-QA 适配说明
+
+## 适配边界
+
+`letta_docqa` 是独立于 conversation Letta adapter 的 QA 变体，不修改
+`src/ragbench/methods/memory/letta.py` 的既有路径。
+
+每个 QA sample 创建一个 sample-local Letta agent；每个非空 source document
+写入一条 archival memory passage：
+
+```text
+one question-specific corpus
+    └── one source document = one archival passage
+```
+
+不构造 speaker、session、user profile 或伪造 conversation turn。每条 passage
+使用 `document:<source_id>` tag，检索 trace 中通过该 tag 恢复 `source_ids`。
+
+## Workflow 适配
+
+默认使用 `answer_mode=workflow`，保留原 Letta workflow 的主要阶段：
+
+```text
+decision → archival search → answer → optional fallback
+```
+
+QA 场景的调整为：
+
+- 保留 Letta workflow 的 decision 行为；模型可以在 `search_archival`、`search_recall`、
+  `direct` 之间选择。QA adapter 不额外丢弃 decision 结果；
+- `workflow_recall_enabled=false`：每个 sample 只有一个问题，没有跨问题的 recall memory；
+- `workflow_curator_enabled=false`：没有用户对话需要写入人格/长期 recall memory；
+- fallback 仍保留，用于初次回答为 `unknown`、空答案等情况时重新搜索 archival memory；
+- 最终 answer 调用显式使用 document-QA system prompt；decision 使用独立的 workflow prompt。
+
+## Prompt
+
+最终回答使用与 main RAG/其它 DocQA 一致的语义：
+
+```text
+System:
+You are a precise question-answering assistant. Use ONLY the provided context
+to answer. If the answer is a named entity, date, number, or short phrase,
+reply with that span only (no extra words, no full sentences). If the context
+is insufficient, answer with your best guess based on the context.
+
+User:
+Context:
+{memories}
+
+Question: {question}
+Answer:
+```
+
+decision prompt 改为 document QA 语义，提示当前 sample 有 question-specific
+reference corpus，并优先选择 `search_archival`。原 Letta conversation prompt
+中关于 conversation、timestamp、recall curator 的语义不用于最终回答。
+
+## 输入长度与 archival passage
+
+Letta archival memory 默认单条 passage 上限约 8192 tokens。adapter 使用
+`max_archival_tokens=8192`，以 Letta 当前近似计数方式进行写入前保护；过长文档按 UTF-8
+字节前缀截断，并在 `prepare_stats.archival_truncations` 中记录原始/发送长度和 source id。
+
+这只限制写入 Letta archival memory 的单条 document，不改变 answer 阶段的检索 top-k。
+answer 阶段仍复用已有 Letta workflow 的完整请求预算和 trace 审计逻辑。
+
+## 配置与运行
+
+方法配置：`configs/methods/letta_docqa.yaml`
+
+实验配置：
+
+- `configs/experiments/letta_docqa_hotpotqa.yaml`
+- `configs/experiments/letta_docqa_triviaqa.yaml`
+
+当前默认：
+
+| 参数 | 值 |
+|---|---|
+| answer mode | workflow |
+| top-k | 5 |
+| answer max tokens | 128 |
+| answer temperature | 0.0 |
+| answer/memory LLM | Qwen2.5-7B-Instruct |
+| answer/memory LLM endpoint | 8007 |
+| Letta REST | 8284 |
+| embedding endpoint | 7995 |
+| archival passage budget | 8192 approximate tokens |
+| answer input budget | 32000 tokens，包括 QA system/user chat template |
+| dataset size | HotpotQA/TriviaQA 各前 1,000 题 |
+
+通用 runner：`scripts/run_document_qa_memory.py`。正式运行前应先确认 Letta REST、
+PostgreSQL/pgvector 和独立 embedding 服务已经启动。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1
+.venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_hotpotqa.yaml --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+.venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_triviaqa.yaml --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```
+
+两个数据集应在同一 8007 answer LLM 上串行执行；run ID 由 runner 自动生成，结果写入
+统一 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`。
+
+## 与原 Letta adapter 的区别
+
+| 方面 | conversation Letta | `letta_docqa` |
+|---|---|---|
+| 写入单位 | session conversation | source document |
+| speaker/session | 使用 | 不构造 |
+| answer mode | 可 agent-loop/retrieval/workflow | 默认 workflow |
+| top-k | conversation 配置通常为 10 | 5，与 main QA 对齐 |
+| recall curator | 可启用 | 关闭 |
+| final answer prompt | conversation memories | document-QA context |
+| sample 隔离 | 一个 sample 一个 agent | 一个 sample 一个 agent |
+
+`_first_sentence()` 仍保留在 DocQA workflow 中，因为它是 Memory-in workflow 参考实现的
+一部分；但 trace 同时保留 `raw_completion`，便于后续检查句号截断是否损伤 QA 答案。
+
+## 2WikiMultihopQA dev（n1000）
+
+2Wiki 每题独立写入 10 篇 Wikipedia paragraphs，dataset YAML 固定 dev 前 1,000 题。本次位于 8006 队列，
+在 A-MEM、MemoChat 后串行运行；Letta REST/embedding 服务保持既有独立实例：
+
+```bash
+.venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
+```
+
+没有修改 Letta third-party 源码，也没有修改原有 Letta conversation runner。
