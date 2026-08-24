@@ -1,13 +1,48 @@
 # Mem0G (mem0 + Kuzu 图记忆) 方法笔记
 
-## MAB LME（7B 正式运行）
+## 7B Neo4j 修复后 rerun（当前汇报结果）
+
+这是当前使用的 Qwen2.5-7B-Instruct 结果，不是旧的 Kuzu/Neo4j 初测。两个 benchmark 使用不同的
+LLM 端口和 Neo4j 实例；Mem0G 的 embedding 在进程内加载
+`/raid5/zhiyangli/model/all-MiniLM-L6-v2`，不使用 embedding API 端口。
+
+### LoCoMo（C1--C4）
+
+结果 run ID：
+`mem0_g_neo4j__locomo__qwen2.5-7b-instruct__seed42__top10__20260810-1000`。
+
+实际 invocation：
 
 ```bash
-.venv-mem0_g/bin/python scripts/run_mem0_g_longmemeval.py \
-    --config configs/experiments/mem0_g_mab_lme.yaml
+cd /home/lhz/code/LLM-KnowledgeArena
+.venv-mem0_g/bin/python scripts/run_mem0_g_locomo.py \
+  --config configs/experiments/mem0_g_neo4j_locomo_rerun.yaml
 ```
 
-端口：8005；必须使用开启 native tool-call 的 vLLM。MAB LME 使用独立 Neo4j 实例 `bolt://localhost:7690`。结果输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`，不手动指定 `run_id`。
+实际生效参数包括：answer/memory LLM `http://localhost:8007/v1`、Neo4j
+`bolt://localhost:7693`、`top_k=10`、`batch_size=2`、`infer=true`、`graph_provider=neo4j`，并且只回答
+LoCoMo Cat1--4。结果配置记录在统一结果目录的对应 `.config.json` 中。
+
+### MAB LongMemEval-S
+
+结果 run ID：
+`mem0_g_neo4j__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260810-1000`。
+
+实际 invocation：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+.venv-mem0_g/bin/python scripts/run_mem0_g_longmemeval.py \
+  --config configs/experiments/mem0_g_neo4j_mab_lme_rerun.yaml
+```
+
+实际生效参数包括：answer/memory LLM `http://localhost:8008/v1`、Neo4j
+`bolt://localhost:7694`、`top_k=10`、`batch_size=2`、`infer=true`、`graph_provider=neo4j`。结果配置记录在统一结果目录的对应
+`.config.json` 中。
+
+上述两条命令来自正式结果的 `run_config.invocation.command`；两个 rerun YAML 中的 override 与结果日志中的
+`method_config` 一致。两个结果均输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`，不手动指定
+`run_id`。
 
 ### Neo4j entity_type 兼容性说明
 
