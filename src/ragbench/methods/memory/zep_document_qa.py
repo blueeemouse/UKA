@@ -2,12 +2,23 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
 
-from ._run_zep_async import create_graphiti, extract_docs, search_ctx
-from .document_qa import DOCUMENT_QA_ANSWER_PROMPT, DOCUMENT_QA_SYSTEM_PROMPT, render_ingest_document
+from ._run_zep_async import (
+    _ExtractionPreviousContextBudget,
+    create_graphiti,
+    extract_docs,
+    search_ctx,
+)
+from .document_qa import (
+    DOCUMENT_QA_ANSWER_PROMPT,
+    DOCUMENT_QA_SYSTEM_PROMPT,
+    render_ingest_document,
+    truncate_rendered_document,
+)
 
 DOCUMENT_SOURCE_DESCRIPTION = (
     "Reference document for factual question answering. This source is not a "
@@ -20,7 +31,24 @@ DOCUMENT_EXTRACTION_INSTRUCTIONS = (
 )
 
 
-async def process_document_qa_sample(sample, graphiti, answer_client, pred_file, trace_file, llm_model: str, answer_max_tokens: int):
+def _safe_group_id(corpus_id: str, run_id: str) -> str:
+    """Make a run-isolated Graphiti group id without changing benchmark ids."""
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", f"{corpus_id}__{run_id}")
+
+
+async def process_document_qa_sample(
+    sample,
+    graphiti,
+    answer_client,
+    pred_file,
+    trace_file,
+    llm_model: str,
+    answer_max_tokens: int,
+    *,
+    ingest_tokenizer=None,
+    ingest_document_token_budget: int | None = None,
+    extraction_budgeter: _ExtractionPreviousContextBudget | None = None,
+):
     from graphiti_core.nodes import EpisodeType
 
     sample_id = sample.sample_id or sample.qid
@@ -28,18 +56,64 @@ async def process_document_qa_sample(sample, graphiti, answer_client, pred_file,
     reference_time = datetime(2024, 1, 1, tzinfo=timezone.utc)
     t0 = time.perf_counter()
     add_calls, add_failures = 0, []
+    truncations: list[dict[str, Any]] = []
+    ingestion_budget_summary: dict[str, Any] | None = None
+    if extraction_budgeter is not None:
+        ingestion_budget_summary = {
+            "input_budget_tokens": extraction_budgeter.input_budget_tokens,
+            "documents_considered": 0,
+            "documents_with_previous_trim": 0,
+            "documents_current_only_over_budget": 0,
+            "max_current_only_input_tokens": 0,
+            "max_request_input_tokens_sent": 0,
+        }
     for document in sample.context_docs:
         if not document.text.strip():
             continue
         try:
+            prepared_document, truncation = truncate_rendered_document(
+                document,
+                tokenizer=ingest_tokenizer,
+                token_budget=ingest_document_token_budget,
+            )
+            if truncation is not None:
+                truncations.append(truncation)
+            episode_body = render_ingest_document(prepared_document)
+            add_kwargs: dict[str, Any] = {}
+            if extraction_budgeter is not None:
+                previous_episode_uuids, audit = await extraction_budgeter.select_previous_episode_uuids(
+                    graphiti=graphiti,
+                    episode_body=episode_body,
+                    reference_time=reference_time,
+                    group_id=sample_id,
+                    source=EpisodeType.text,
+                )
+                add_kwargs["previous_episode_uuids"] = previous_episode_uuids
+                assert ingestion_budget_summary is not None
+                ingestion_budget_summary["documents_considered"] += 1
+                ingestion_budget_summary["documents_with_previous_trim"] += int(
+                    audit["dropped_previous_count"] > 0
+                )
+                ingestion_budget_summary["documents_current_only_over_budget"] += int(
+                    audit["current_turn_exceeds_budget"]
+                )
+                ingestion_budget_summary["max_current_only_input_tokens"] = max(
+                    ingestion_budget_summary["max_current_only_input_tokens"],
+                    audit["current_only_input_tokens"],
+                )
+                ingestion_budget_summary["max_request_input_tokens_sent"] = max(
+                    ingestion_budget_summary["max_request_input_tokens_sent"],
+                    audit["request_input_tokens_sent"],
+                )
             await graphiti.add_episode(
                 name=f"Document {document.doc_id}",
-                episode_body=render_ingest_document(document),
+                episode_body=episode_body,
                 source=EpisodeType.text,
                 source_description=DOCUMENT_SOURCE_DESCRIPTION,
                 reference_time=reference_time,
                 group_id=sample_id,
                 custom_extraction_instructions=DOCUMENT_EXTRACTION_INSTRUCTIONS,
+                **add_kwargs,
             )
             add_calls += 1
         except Exception as exc:
@@ -77,10 +151,15 @@ async def process_document_qa_sample(sample, graphiti, answer_client, pred_file,
         "add_episode_call_count": add_calls, "add_episode_failures": add_failures,
         "search_latency_ms": search_ms, "llm_latency_ms": llm_ms,
         "episode_source_id_groups": episode_groups,
+        "ingest_document_token_budget": ingest_document_token_budget,
+        "ingest_truncated_document_count": len(truncations),
+        "ingest_truncations": truncations,
         "n_edges": len(getattr(results, "edges", []) or []), "n_nodes": len(getattr(results, "nodes", []) or []),
         "n_episodes": len(getattr(results, "episodes", []) or []), "n_communities": len(getattr(results, "communities", []) or []),
         "zep_episode_type": "text", "zep_reference_time": reference_time.isoformat(),
     }
+    if ingestion_budget_summary is not None:
+        extra["ingestion_previous_context_budget"] = ingestion_budget_summary
     pred_file.write(json.dumps({"sample_id": sample_id, "qid": sample.qid, "question": sample.question, "gold_answers": sample.answers, "supporting_doc_ids": sample.supporting_doc_ids, "prediction": pred, "error": error}, ensure_ascii=False) + "\n")
     trace_file.write(json.dumps({"sample_id": sample_id, "qid": sample.qid, "retrieved_docs": docs, "prompt": prompt, "raw_completion": pred, "token_usage": usage, "latency_ms": (time.perf_counter()-t0)*1000.0, "extra": extra}, ensure_ascii=False) + "\n")
     pred_file.flush(); trace_file.flush()
@@ -95,12 +174,43 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
     graphiti = create_graphiti(method_config)
     client = AsyncOpenAI(api_key="EMPTY", base_url=str(method_config["memory_llm_base_url"]).rstrip("/"))
     model = str(method_config["memory_llm_model"])
+    ingest_document_token_budget = method_config.get("ingest_document_token_budget")
+    ingest_tokenizer = None
+    if ingest_document_token_budget is not None:
+        from transformers import AutoTokenizer
+
+        tokenizer_model = str(method_config.get("ingest_tokenizer_model") or model)
+        ingest_tokenizer = AutoTokenizer.from_pretrained(tokenizer_model, local_files_only=True)
+    raw_extraction_budget = method_config.get("extraction_input_budget_tokens")
+    extraction_budgeter = (
+        _ExtractionPreviousContextBudget(
+            model=model,
+            input_budget_tokens=int(raw_extraction_budget),
+        )
+        if raw_extraction_budget is not None
+        else None
+    )
     t0 = time.perf_counter(); prompt_tokens = completion_tokens = errors = 0
     with (output_dir/"predictions"/f"{run_id}.jsonl").open("w") as pf, (output_dir/"traces"/f"{run_id}.jsonl").open("w") as tf:
         for index, sample in enumerate(samples, 1):
             print(f"[{index}/{len(samples)}] {sample.qid}...", end=" ", flush=True)
             try:
-                usage = await process_document_qa_sample(sample, graphiti, client, pf, tf, model, int(method_config.get("answer_max_tokens", 128)))
+                usage = await process_document_qa_sample(
+                    sample,
+                    graphiti,
+                    client,
+                    pf,
+                    tf,
+                    model,
+                    int(method_config.get("answer_max_tokens", 128)),
+                    ingest_tokenizer=ingest_tokenizer,
+                    ingest_document_token_budget=(
+                        int(ingest_document_token_budget)
+                        if ingest_document_token_budget is not None
+                        else None
+                    ),
+                    extraction_budgeter=extraction_budgeter,
+                )
                 prompt_tokens += usage["prompt_tokens"]; completion_tokens += usage["completion_tokens"]
                 print("done")
             except Exception as exc:
@@ -108,4 +218,264 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
     await graphiti.close()
     metrics = {"run_id": run_id, "n_samples": len(samples), "n_questions": len(samples), "errors": errors, "wall_clock_s": time.perf_counter()-t0, "prompt_tokens_total": prompt_tokens, "completion_tokens_total": completion_tokens}
     (output_dir/"metrics"/f"{run_id}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    return metrics
+
+
+async def async_run_document_qa_global(
+    samples,
+    corpus_sample,
+    method_config: dict[str, Any],
+    output_dir,
+    run_id: str,
+    *,
+    corpus_scope: str = "subset",
+):
+    """Run Zep with one Graphiti corpus for all questions in a subset.
+
+    GraphRAG-Bench medical and novel expose one shared corpus per subset, while
+    MultiHop-RAG exposes one shared corpus for the full benchmark.  The corpus
+    is ingested once under one Graphiti ``group_id``; every question then
+    searches that same group.  The existing ``async_run_document_qa`` path is
+    intentionally left unchanged for question-local QA datasets.
+    """
+    from graphiti_core.nodes import EpisodeType
+    from openai import AsyncOpenAI
+    from ragbench.metrics.em_f1 import aggregate, best_score
+    from ragbench.pipelines.run_document_qa_global import _long_form_metrics
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("predictions", "traces", "metrics"):
+        (output_dir / name).mkdir(exist_ok=True)
+
+    graphiti = create_graphiti(method_config)
+    client = AsyncOpenAI(
+        api_key="EMPTY",
+        base_url=str(method_config["memory_llm_base_url"]).rstrip("/"),
+    )
+    model = str(method_config["memory_llm_model"])
+    ingest_document_token_budget = method_config.get("ingest_document_token_budget")
+    ingest_tokenizer = None
+    if ingest_document_token_budget is not None:
+        from transformers import AutoTokenizer
+
+        tokenizer_model = str(method_config.get("ingest_tokenizer_model") or model)
+        ingest_tokenizer = AutoTokenizer.from_pretrained(tokenizer_model, local_files_only=True)
+    raw_extraction_budget = method_config.get("extraction_input_budget_tokens")
+    extraction_budgeter = (
+        _ExtractionPreviousContextBudget(
+            model=model,
+            input_budget_tokens=int(raw_extraction_budget),
+        )
+        if raw_extraction_budget is not None
+        else None
+    )
+
+    # A run-specific group prevents a rerun from searching stale episodes in
+    # the same Neo4j instance.  It does not alter the benchmark qids.
+    corpus_id = corpus_sample.sample_id or corpus_sample.qid
+    group_id = _safe_group_id(corpus_id, run_id)
+    reference_time = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    add_calls = 0
+    add_failures: list[dict[str, str]] = []
+    truncations: list[dict[str, Any]] = []
+    ingestion_budget_summary: dict[str, Any] | None = None
+    if extraction_budgeter is not None:
+        ingestion_budget_summary = {
+            "input_budget_tokens": extraction_budgeter.input_budget_tokens,
+            "documents_considered": 0,
+            "documents_with_previous_trim": 0,
+            "documents_current_only_over_budget": 0,
+            "max_current_only_input_tokens": 0,
+            "max_request_input_tokens_sent": 0,
+        }
+
+    ingest_t0 = time.perf_counter()
+    for document in corpus_sample.context_docs:
+        if not document.text.strip():
+            continue
+        try:
+            prepared_document, truncation = truncate_rendered_document(
+                document,
+                tokenizer=ingest_tokenizer,
+                token_budget=(
+                    int(ingest_document_token_budget)
+                    if ingest_document_token_budget is not None
+                    else None
+                ),
+            )
+            if truncation is not None:
+                truncations.append(truncation)
+            episode_body = render_ingest_document(prepared_document)
+            add_kwargs: dict[str, Any] = {}
+            if extraction_budgeter is not None:
+                previous_episode_uuids, audit = await extraction_budgeter.select_previous_episode_uuids(
+                    graphiti=graphiti,
+                    episode_body=episode_body,
+                    reference_time=reference_time,
+                    group_id=group_id,
+                    source=EpisodeType.text,
+                )
+                add_kwargs["previous_episode_uuids"] = previous_episode_uuids
+                assert ingestion_budget_summary is not None
+                ingestion_budget_summary["documents_considered"] += 1
+                ingestion_budget_summary["documents_with_previous_trim"] += int(
+                    audit["dropped_previous_count"] > 0
+                )
+                ingestion_budget_summary["documents_current_only_over_budget"] += int(
+                    audit["current_turn_exceeds_budget"]
+                )
+                ingestion_budget_summary["max_current_only_input_tokens"] = max(
+                    ingestion_budget_summary["max_current_only_input_tokens"],
+                    audit["current_only_input_tokens"],
+                )
+                ingestion_budget_summary["max_request_input_tokens_sent"] = max(
+                    ingestion_budget_summary["max_request_input_tokens_sent"],
+                    audit["request_input_tokens_sent"],
+                )
+            await graphiti.add_episode(
+                name=f"Document {document.doc_id}",
+                episode_body=episode_body,
+                source=EpisodeType.text,
+                source_description=DOCUMENT_SOURCE_DESCRIPTION,
+                reference_time=reference_time,
+                group_id=group_id,
+                custom_extraction_instructions=DOCUMENT_EXTRACTION_INSTRUCTIONS,
+                **add_kwargs,
+            )
+            add_calls += 1
+        except Exception as exc:
+            add_failures.append({"source_id": document.doc_id, "error": str(exc)})
+
+    ingest_s = time.perf_counter() - ingest_t0
+    em_scores: list[float] = []
+    f1_scores: list[float] = []
+    rows: list[dict[str, Any]] = []
+    errors = 0
+    prompt_tokens = completion_tokens = 0
+    t0 = time.perf_counter()
+    with (output_dir / "predictions" / f"{run_id}.jsonl").open("w") as pf, (
+        output_dir / "traces" / f"{run_id}.jsonl"
+    ).open("w") as tf:
+        for row_index, sample in enumerate(samples):
+            sample_id = sample.sample_id or sample.qid or f"row{row_index:04d}"
+            search_t0 = time.perf_counter()
+            results = await graphiti.search_(sample.question, group_ids=[group_id])
+            search_ms = (time.perf_counter() - search_t0) * 1000.0
+            context = search_ctx(results)
+            docs = extract_docs(results)
+            prompt = DOCUMENT_QA_ANSWER_PROMPT.format(
+                context=context or "No retrieved documents.",
+                question=sample.question,
+            )
+            pred, error = "", None
+            usage = {"prompt_tokens": 0, "completion_tokens": 0}
+            llm_t0 = time.perf_counter()
+            try:
+                response = await client.chat.completions.create(
+                    model=model,
+                    messages=[
+                        {"role": "system", "content": DOCUMENT_QA_SYSTEM_PROMPT},
+                        {"role": "user", "content": prompt},
+                    ],
+                    max_tokens=int(method_config.get("answer_max_tokens", 128)),
+                    temperature=0.0,
+                )
+                pred = str(response.choices[0].message.content or "").strip()
+                if response.usage:
+                    usage = {
+                        "prompt_tokens": response.usage.prompt_tokens or 0,
+                        "completion_tokens": response.usage.completion_tokens or 0,
+                    }
+            except Exception as exc:
+                error = str(exc)
+                errors += 1
+            llm_ms = (time.perf_counter() - llm_t0) * 1000.0
+            em, f1 = best_score(pred, sample.answers)
+            em_scores.append(em)
+            f1_scores.append(f1)
+            prompt_tokens += usage["prompt_tokens"]
+            completion_tokens += usage["completion_tokens"]
+            extra = {
+                "input_mode": "document_qa",
+                "corpus_scope": corpus_scope,
+                "corpus_sample_id": corpus_id,
+                "zep_group_id": group_id,
+                "prepare_latency_ms": ingest_s * 1000.0,
+                "add_episode_call_count": add_calls,
+                "add_episode_failures": add_failures,
+                "search_latency_ms": search_ms,
+                "llm_latency_ms": llm_ms,
+                "episode_source_id_groups": [
+                    [name[len("Document "):]]
+                    for episode in (getattr(results, "episodes", []) or [])
+                    for name in [str(getattr(episode, "name", ""))]
+                    if name.startswith("Document ")
+                ],
+                "ingest_document_token_budget": ingest_document_token_budget,
+                "ingest_truncated_document_count": len(truncations),
+                "ingest_truncations": truncations,
+                "n_edges": len(getattr(results, "edges", []) or []),
+                "n_nodes": len(getattr(results, "nodes", []) or []),
+                "n_episodes": len(getattr(results, "episodes", []) or []),
+                "n_communities": len(getattr(results, "communities", []) or []),
+                "zep_episode_type": "text",
+                "zep_reference_time": reference_time.isoformat(),
+            }
+            if ingestion_budget_summary is not None:
+                extra["ingestion_previous_context_budget"] = ingestion_budget_summary
+            prediction_row = {
+                "sample_id": sample_id,
+                "qid": sample.qid,
+                "question": sample.question,
+                "gold_answers": sample.answers,
+                "supporting_doc_ids": sample.supporting_doc_ids,
+                "prediction": pred,
+                "type": sample.metadata.get("type"),
+                "error": error,
+                "em": em,
+                "f1": f1,
+                "corpus_scope": corpus_scope,
+            }
+            rows.append(prediction_row)
+            pf.write(json.dumps(prediction_row, ensure_ascii=False) + "\n")
+            tf.write(
+                json.dumps(
+                    {
+                        "sample_id": sample_id,
+                        "qid": sample.qid,
+                        "retrieved_docs": docs,
+                        "prompt": prompt,
+                        "raw_completion": pred,
+                        "token_usage": usage,
+                        "latency_ms": (time.perf_counter() - search_t0) * 1000.0,
+                        "extra": extra,
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+            pf.flush()
+            tf.flush()
+            print(f"[{row_index + 1}/{len(samples)}] {sample_id} done", flush=True)
+
+    await graphiti.close()
+    metrics = {
+        "run_id": run_id,
+        "n_samples": len(samples),
+        "n_questions": len(samples),
+        "errors": errors,
+        "n_errors": errors,
+        "corpus_scope": corpus_scope,
+        "corpus_sample_id": corpus_id,
+        "n_corpus_documents": len(corpus_sample.context_docs),
+        "n_ingest_failures": len(add_failures),
+        "wall_clock_s": time.perf_counter() - t0 + ingest_s,
+        "prompt_tokens_total": prompt_tokens,
+        "completion_tokens_total": completion_tokens,
+        "qa": aggregate(em_scores, f1_scores),
+    }
+    metrics.update(_long_form_metrics(rows))
+    (output_dir / "metrics" / f"{run_id}.json").write_text(
+        json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     return metrics

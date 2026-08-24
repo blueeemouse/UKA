@@ -12,7 +12,7 @@ import importlib
 import json
 import random
 import sys
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -26,10 +26,15 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from ragbench.data.loaders.hotpotqa import load_hotpotqa
+from ragbench.data.loaders.frames import load_frames
+from ragbench.data.loaders.graphrag_bench import load_graphrag_bench
+from ragbench.data.loaders.multihoprag import load_multihoprag
 from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.llm.local_vllm import LocalVLLMClient
+from ragbench.core.types import Sample
 from ragbench.pipelines.run_document_qa_benchmark import run_document_qa_benchmark
+from ragbench.pipelines.run_document_qa_global import run_document_qa_global_benchmark
 
 
 def _load_yaml(path: str | Path) -> dict[str, Any]:
@@ -84,6 +89,14 @@ def _load_samples(dataset: dict[str, Any]):
     loader = str(config.pop("loader"))
     if loader == "hotpotqa":
         return load_hotpotqa(config["path"], n_samples=config.get("n_samples"))
+    if loader == "frames":
+        return load_frames(
+            config["root"],
+            split=str(config.get("split", "test")),
+            n_samples=config.get("n_samples"),
+            article_cache=config.get("article_cache"),
+            skip_missing_articles=bool(config.get("skip_missing_articles", False)),
+        )
     if loader == "triviaqa":
         return load_triviaqa(
             config["path"],
@@ -92,6 +105,22 @@ def _load_samples(dataset: dict[str, Any]):
         )
     if loader == "twowiki":
         return load_twowiki(config["path"], n_samples=config.get("n_samples"))
+    if loader == "graphrag_bench":
+        return load_graphrag_bench(
+            config["root"],
+            subset=str(config["subset"]),
+            n_samples=config.get("n_samples"),
+            max_chars=int(config.get("chunk_chars", 1800)),
+            overlap_chars=int(config.get("chunk_overlap_chars", 200)),
+        )
+    if loader == "multihoprag":
+        return load_multihoprag(
+            config["root"],
+            n_samples=config.get("n_samples"),
+            max_chars=int(config.get("chunk_chars", 1800)),
+            overlap_chars=int(config.get("chunk_overlap_chars", 200)),
+            attach_corpus=True,
+        )
     raise ValueError(f"Unsupported document-QA loader: {loader}")
 
 
@@ -103,6 +132,17 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--run-id")
     parser.add_argument("--llm-base-url")
     parser.add_argument("--memory-llm-base-url")
+    parser.add_argument(
+        "--max-corpus-docs",
+        type=int,
+        help="Smoke-only cap on shared corpus chunks; omitted for the full corpus.",
+    )
+    parser.add_argument(
+        "--scope",
+        choices=["sample", "subset", "shared"],
+        default="sample",
+        help="Preparation scope. Use shared/subset for one global corpus ingest.",
+    )
     return parser.parse_args()
 
 
@@ -117,15 +157,17 @@ def main() -> int:
     method_config = dict(method_payload["config"])
     dataset_config = dict(dataset_payload["config"])
     llm_config = dict(llm_payload["config"])
+    config_cls = _symbol(str(method_payload["config_class"]))
+    config_field_names = {field.name for field in fields(config_cls)}
 
     if args.n_samples is not None:
         dataset_config["n_samples"] = args.n_samples
     dataset_payload["config"] = dataset_config
     if args.llm_base_url:
         llm_config["base_url"] = args.llm_base_url
-    if args.memory_llm_base_url:
+    if args.memory_llm_base_url and "memory_llm_base_url" in config_field_names:
         method_config["memory_llm_base_url"] = args.memory_llm_base_url
-    if embedder_payload:
+    if embedder_payload and "memory_embedding_model" in config_field_names:
         method_config["memory_embedding_model"] = embedder_payload["config"]["model_name_or_path"]
 
     seed = int(experiment.get("seed", 42))
@@ -135,6 +177,24 @@ def main() -> int:
     method_name = str(method_config.get("method_name") or method_payload["name"])
     dataset_name = str(experiment.get("dataset_name") or dataset_payload["name"])
     samples = _load_samples(dataset_payload)
+    dataset_loader = str(dataset_config.get("loader"))
+    if args.scope in {"subset", "shared"} and dataset_loader not in {"graphrag_bench", "multihoprag"}:
+        raise ValueError("--scope subset/shared is supported only for shared-corpus document-QA loaders")
+    if args.max_corpus_docs is not None:
+        if args.scope not in {"subset", "shared"}:
+            raise ValueError("--max-corpus-docs requires --scope subset or --scope shared")
+        if args.max_corpus_docs <= 0:
+            raise ValueError("--max-corpus-docs must be positive")
+        if samples:
+            limited_docs = list(samples[0].context_docs[: args.max_corpus_docs])
+            samples = [
+                replace(
+                    sample,
+                    context_docs=limited_docs,
+                    metadata={**sample.metadata, "smoke_corpus_doc_limit": args.max_corpus_docs},
+                )
+                for sample in samples
+            ]
     run_id = args.run_id or _make_run_id(
         method_name,
         dataset_name,
@@ -143,9 +203,7 @@ def main() -> int:
         seed,
         int(method_config["top_k"]) if method_config.get("top_k") is not None else None,
     )
-    config_cls = _symbol(str(method_payload["config_class"]))
     method_cls = _symbol(str(method_payload["class"]))
-    config_field_names = {field.name for field in fields(config_cls)}
     if "memory_dir" in config_field_names:
         method_config["memory_dir"] = str(output_dir / "runtime" / method_name / run_id)
     if "run_id" in config_field_names:
@@ -153,7 +211,32 @@ def main() -> int:
     answer_llm = LocalVLLMClient(**llm_config)
     method = method_cls(config=config_cls(**method_config), answer_llm=answer_llm)
     print(f"Loaded {len(samples)} {dataset_name} samples; running {method_name}: {run_id}")
-    metrics = run_document_qa_benchmark(method, samples, output_dir, run_id)
+    if args.scope in {"subset", "shared"}:
+        if not samples:
+            raise ValueError("Cannot run a subset-scoped benchmark with zero samples")
+        corpus_sample = Sample(
+            qid=f"{dataset_name}::corpus",
+            question="",
+            answers=[],
+            context_docs=list(samples[0].context_docs),
+            metadata={
+                "dataset": dataset_name,
+                "subset": dataset_config.get("subset"),
+                "corpus_scope": "shared" if dataset_loader == "multihoprag" else "subset",
+                "smoke_corpus_doc_limit": args.max_corpus_docs,
+            },
+            sample_id=f"{dataset_name}::corpus",
+        )
+        metrics = run_document_qa_global_benchmark(
+            method,
+            samples,
+            corpus_sample,
+            output_dir,
+            run_id,
+            corpus_scope="shared" if dataset_loader == "multihoprag" else "subset",
+        )
+    else:
+        metrics = run_document_qa_benchmark(method, samples, output_dir, run_id)
 
     log_dir = output_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
