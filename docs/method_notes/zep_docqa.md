@@ -54,6 +54,41 @@ and contains no user or assistant identity.
   指令。
 - 每篇 document 的 Graphiti 写入失败必须被隔离、记录到 prepare stats，不能使该题后续 documents 或回答整体跳过。
 
+### GraphRAG-Bench medical / novel 的共享 corpus
+
+这两个 subset 与 HotpotQA、TriviaQA、2Wiki、FRAMES 的 question-local 语料协议不同：同一个 subset 的所有问题共享
+一套 chunked corpus。因此 `scripts/run_zep_document_qa.py --scope subset` 使用独立的全局生命周期：
+
+```text
+load one subset -> add every corpus chunk once -> search the same Graphiti group for every question -> score every answer
+```
+
+对应的 `zep_docqa_graphrag_bench_medical.yaml` 和 `zep_docqa_graphrag_bench_novel.yaml` 只新增运行配置，不改变旧的
+逐题路径。原始 benchmark `qid` 保留在 prediction/trace 中；Graphiti 的内部 `group_id` 使用 `corpus_id + run_id` 的
+安全化版本，因为 Graphiti 不允许 `:` 等字符。这样重跑不会检索同一 Neo4j 实例中旧 run 的 episode，同时不会改变
+结果文件中的 qid。global runner 的 `qa` 使用框架相同的 `best_score`/`aggregate`，并附加 GraphRAG-Bench 的
+`long_form` 与 `long_form_by_type` 指标。
+
+真实小语料 smoke（2026-08-22）临时使用 Qwen 7B `8006`、现成 GPU embedding `7994`、现成 Neo4j Bolt `7702`，加载 medical
+subset 的真实问题和 loader 生成的 chunk，仅将 corpus 截为 2 个 chunk 以避免把正式数百次 extraction 当作 smoke：
+`n_samples=1`、`n_corpus_documents=2`、`errors=0`、`n_ingest_failures=0`。这证明了真实 LLM/embedding/Neo4j
+链路和一次 ingest、多次 query 的 runner 生命周期；正式实验仍必须使用完整 corpus。
+
+正式 GraphRAG-Bench Zep 使用独立服务，不复用上述 smoke/FRAMES 服务：embedding API 为 `7993`，Neo4j Bolt 为
+`7703`。启动示例：
+
+```bash
+mkdir -p /raid5/lhz/neo4j/zep-graphrag-bench/data /raid5/lhz/neo4j/zep-graphrag-bench/logs
+docker run -d --name neo4j-zep-graphrag-bench \
+  -p 7703:7687 -p 7503:7474 \
+  -e NEO4J_AUTH=neo4j/neo4jneo4j \
+  -v /raid5/lhz/neo4j/zep-graphrag-bench/data:/data \
+  -v /raid5/lhz/neo4j/zep-graphrag-bench/logs:/logs neo4j:5
+.venv-zep/bin/python scripts/serve_openai_embeddings.py \
+  --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 \
+  --host 127.0.0.1 --port 7993 --device cuda:0
+```
+
 ## 长度与运行环境
 
 - 单篇 source 需要沿用 Document-QA 的 ingestion token guard；默认仅约束 rendered document，给 Graphiti 私有
@@ -67,41 +102,124 @@ and contains no user or assistant identity.
 ## 计划中的文件
 
 - `src/ragbench/methods/memory/zep_document_qa.py`：独立 document-aware Graphiti adapter；
-- `scripts/run_zep_document_qa.py`：复用 shared HotpotQA/TriviaQA loaders 的 async runner；
-- `configs/methods/zep_docqa.yaml` 与 HotpotQA/TriviaQA experiment YAML；
+- `scripts/run_zep_document_qa.py`：复用 shared document-QA loaders 的 async runner；
+- `configs/methods/zep_docqa.yaml`、HotpotQA/TriviaQA/2Wiki/FRAMES experiment YAML；
 - `pyarrow==22.0.0`：`.venv-zep` 以 `--no-deps` 补充，安装前后 freeze 仅新增该包。
 
 ## 服务与正式运行命令
 
-Neo4j 使用独立容器，数据和日志均在 `/raid5`：
+HotpotQA、2WikiMultihopQA 和 TriviaQA 的当前正式重跑配置及完整启动命令见下方
+“HotpotQA / 2WikiMultihopQA / TriviaQA budget rerun”一节。它们使用 LLM `8007`、专用
+embedding API `7999`，以及分别独立的 Neo4j `7705`、`7706`、`7707`；不要再使用旧的
+7699/7994 组合。Frames 保持自己的 8006/7994/7702 配置。
+
+FRAMES 使用与现有 RAG 结果对齐的 `frames_localwiki` 协议，即 172 个本地文章缓存完整的 test questions；
+不把其余只有 URL/title placeholder 的 652 题混入该协议。对应配置为
+`configs/experiments/zep_docqa_frames_localwiki.yaml`，正式运行仍使用 `.venv-zep`、独立 Neo4j 与 7994
+embedding 服务，例如：
 
 ```bash
-mkdir -p /raid5/lhz/neo4j/zep-docqa/data /raid5/lhz/neo4j/zep-docqa/logs
-docker run -d --name neo4j-zep-docqa \
-  -p 7699:7687 -p 7489:7474 \
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_frames_localwiki.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1
+```
+
+## GraphRAG-Bench medical / novel（共享 corpus，Neo4j，n1000）
+
+正式使用独立 `neo4j-zep-graphrag-bench`（Bolt `7703`）和 embedding API `7993`；两个 subset 串行执行：
+
+```bash
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_graphrag_bench_medical.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8006/v1 &&
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_graphrag_bench_novel.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8006/v1
+```
+
+### Extraction budget（2026-08-22）
+
+Graphiti 的 edge extraction 内部默认请求 `max_tokens=16384`。这对 Qwen2.5-7B 的 32K context
+不安全：即使输入低于 28K，输入加 16K 输出预留仍可能被 vLLM 直接拒绝。因此 DocQA 配置单独将
+`memory_llm_max_tokens` 设为 `2048`；该值由我们自己的 Graphiti OpenAI-compatible client 对所有内部
+extraction/repair 请求统一封顶，不修改原始 Graphiti submodule。
+
+同时，`extraction_input_budget_tokens=28000` 约束 Graphiti 主 extraction prompt（包含 schema、当前
+document 与 previous episodes），`ingest_document_token_budget=26000` 使用目标 LLM tokenizer 对当前
+document 本身做保守截断，余量留给 extraction prompt 与输出。previous episodes 则按完整 extraction
+prompt token 数从最近向前选择，并将裁剪统计写入 trace 的
+`extra.ingestion_previous_context_budget`；文档截断写入 `extra.ingest_truncations`。这些设置只属于
+`zep_docqa`，不会改变原有 conversation/MAB-LME 的 Zep 路径。
+
+2026-08-21 的单样本 smoke 已通过：`n_samples=1`、`errors=0`、约 23.3 秒。Neo4j 可能打印 Graphiti 查询
+访问空关系属性（如 `fact_embedding`、`episodes`）的 warning；本次 smoke 未转化为失败，正式实验仍需观察
+是否出现实际 ingestion/query error。
+
+本轮正式 FRAMES 重跑使用 `8006` 端口，run 位于 `docqa-formal:frames-zep-memochat-rerun`；Neo4j 使用默认
+`neo4j` database，按
+`group_id=qid` 隔离样本，不为每个 run 虚构 database 名称。
+
+## FRAMES localwiki 正式运行（n172，8006 队列）
+
+FRAMES 使用独立 Neo4j `neo4j-zep-docqa-rerun`，Bolt 端口为 7702；对应 experiment 已通过 method override
+覆盖 `neo4j_uri`，不会写入原有 Zep 实例。启动命令为：
+
+```bash
+mkdir -p /raid5/lhz/neo4j/zep-docqa-rerun/data /raid5/lhz/neo4j/zep-docqa-rerun/logs
+docker run -d --name neo4j-zep-docqa-rerun \
+  -p 7702:7687 -p 7502:7474 \
   -e NEO4J_AUTH=neo4j/neo4jneo4j \
-  -v /raid5/lhz/neo4j/zep-docqa/data:/data \
-  -v /raid5/lhz/neo4j/zep-docqa/logs:/logs neo4j:5
+  -v /raid5/lhz/neo4j/zep-docqa-rerun/data:/data \
+  -v /raid5/lhz/neo4j/zep-docqa-rerun/logs:/logs neo4j:5
 ```
 
-GPU embedding 服务在 `services14b:zep-docqa-embed-7994`：
+正式运行命令：
 
 ```bash
-.venv-zep/bin/python scripts/serve_openai_embeddings.py \
-  --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 \
-  --host 127.0.0.1 --port 7994 --device cuda:0
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_frames_localwiki.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1
 ```
 
-正式 HotpotQA → TriviaQA 必须串行执行：
+## HotpotQA / 2WikiMultihopQA / TriviaQA budget rerun
+
+Frames 之后，另外三个 question-local QA benchmark 使用新的独立配置重跑。三个配置均继承
+`configs/methods/zep_docqa.yaml` 中的输入保护：`ingest_document_token_budget=26000`、
+`extraction_input_budget_tokens=28000`、`memory_llm_max_tokens=2048`。其中前者按 Qwen tokenizer
+截断当前 document，后两者限制 Graphiti extraction 请求；不会修改原有 Zep conversation-memory 路径。
+
+本轮使用 Qwen2.5-7B-Instruct `8007`，共用无状态 embedding API `7999`，但每个 benchmark 使用独立的
+Neo4j 实例，避免不同 benchmark 的 Graphiti 数据混用：HotpotQA 使用 Bolt `7705`，2Wiki 使用 `7706`，
+TriviaQA 使用 `7707`。对应配置分别是：
+
+- `configs/experiments/zep_docqa_hotpotqa.yaml`
+- `configs/experiments/zep_docqa_twowikimultihopqa.yaml`
+- `configs/experiments/zep_docqa_triviaqa.yaml`
+
+启动三个 Neo4j 实例（正式发送前执行）：
+
+```bash
+for spec in \
+  "hotpotqa:7705:7505" \
+  "twowikimultihopqa:7706:7506" \
+  "triviaqa:7707:7507"; do
+  IFS=: read -r name bolt http <<< "$spec"
+  mkdir -p "/raid5/lhz/neo4j/zep-docqa-${name}-rerun/data" "/raid5/lhz/neo4j/zep-docqa-${name}-rerun/logs"
+  docker run -d --name "neo4j-zep-docqa-${name}-rerun" \
+    -p "${bolt}:7687" -p "${http}:7474" \
+    -e NEO4J_AUTH=neo4j/neo4jneo4j \
+    -v "/raid5/lhz/neo4j/zep-docqa-${name}-rerun/data:/data" \
+    -v "/raid5/lhz/neo4j/zep-docqa-${name}-rerun/logs:/logs" neo4j:5
+done
+```
+
+Embedding API `7999` 使用与 Frames 相同的模型和 GPU：
+
+```bash
+CUDA_VISIBLE_DEVICES=0 .venv-zep/bin/python scripts/serve_openai_embeddings.py \
+  --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 \
+  --host 127.0.0.1 --port 7999 --device cuda:0
+```
+
+正式 runner 命令（串行，run ID 自动生成；三个配置内部均固定使用 8007）：
 
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena
 export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
-.venv-zep/bin/python scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_hotpotqa.yaml --output-dir "$R" --llm-base-url http://localhost:8008/v1 && \
-.venv-zep/bin/python scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_triviaqa.yaml --output-dir "$R" --llm-base-url http://localhost:8008/v1
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_hotpotqa.yaml --output-dir "$R" && \
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_twowikimultihopqa.yaml --output-dir "$R" && \
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_triviaqa.yaml --output-dir "$R"
 ```
-
-本轮实际已启动的正式队列使用等价的 `8009` 端口（启动时 8008 仍处于 MemoryOS 收尾状态），run 位于
-`docqa-formal:zep-8009-n1000`；8008 命令适用于后续端口空闲时复现。Neo4j 使用默认 `neo4j` database，按
-`group_id=qid` 隔离样本，不为每个 run 虚构 database 名称。

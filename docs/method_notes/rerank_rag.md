@@ -60,9 +60,6 @@ python scripts/run_rerank_rag_locomo.py \
 python scripts/run_rerank_rag_longmemeval.py \
   --config configs/experiments/rerank_rag_longmemeval_sample100.yaml
 
-# LongMemEval 全量
-python scripts/run_rerank_rag_longmemeval.py \
-  --config configs/experiments/rerank_rag_longmemeval.yaml
 ```
 
 ## 评估命令
@@ -72,14 +69,6 @@ python scripts/run_rerank_rag_longmemeval.py \
 bash scripts/eval_memory_predictions.sh \
   --benchmark longmemeval \
   --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260614-1442.jsonl \
-  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
-  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-# LME full (run_id: ...20260614-1453)
-bash scripts/eval_memory_predictions.sh \
-  --benchmark longmemeval \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260614-1453.jsonl \
   --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
   --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
   --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
@@ -113,43 +102,6 @@ bash scripts/eval_memory_predictions.sh \
 
 Cross-encoder reranker 在所有 benchmark 上带来稳定提升，是四个 RAG 方法中唯一全面优于 naive_rag 的。LOCOMO 上提升最显著（+4.8pp），说明在长对话场景中 reranker 能更有效地筛选相关 turn。
 
-## 14B 实验
-
-Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
-
-```bash
-.venv/bin/python scripts/run_rerank_rag_locomo.py --config configs/experiments/rerank_rag_locomo_14b.yaml
-.venv/bin/python scripts/run_rerank_rag_longmemeval.py --config configs/experiments/rerank_rag_longmemeval_14b.yaml
-.venv/bin/python scripts/run_rerank_rag_longmemeval.py --config configs/experiments/rerank_rag_longmemeval_sample100_14b.yaml
-```
-
-> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
-> 完整串行脚本见 `run_14b_experiments.sh`。
-
-### 评估命令
-
-```bash
-bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__locomo__qwen2.5-14b-instruct__seed42__top10__20260621-0515.jsonl \
-    --benchmark locomo \
-    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-# LME full
-bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__longmemeval__qwen2.5-14b-instruct__seed42__top10__20260621-0522.jsonl \
-    --benchmark longmemeval \
-    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-# LME sample100
-bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__longmemeval-sample100__qwen2.5-14b-instruct__seed42__top10__20260621-0530.jsonl \
-    --benchmark longmemeval \
-    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-```
-
 ## Llama 3 70B-Instruct LOCOMO（正式运行）
 
 ```bash
@@ -168,5 +120,25 @@ CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_rerank_r
 对任一 70B LOCOMO 或 MAB-LME run，填写实际的 `RID` 与 `BENCHMARK`（`locomo` 或 `mab_lme`）后运行：
 
 ```bash
-R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R"
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+### 2026-08-10：已选 70B run 的 simplified 重评估
+
+LoCoMo（C1--C4）RID：`rerank_rag__locomo__meta-llama-3-70b-instruct__seed42__top10__20260803-0625`；MAB-LME RID：`rerank_rag__mab_lme__meta-llama-3-70b-instruct__seed42__top10__20260801-1908`。用 8009 Qwen2.5-7B-Instruct 的 `--simplify` 重新评估；仅 LoCoMo 加 `--categories 1,2,3,4`。
+
+## 2026-08-14：Qwen2.5-14B 刷新（MAB-LME + LoCoMo）
+
+本轮 Qwen2.5-14B-Instruct @ `8006`；embedding 和 reranker 固定 GPU 0；LoCoMo prediction 已仅含 C1--C4。
+
+```bash
+CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_rerank_rag_longmemeval.py --config configs/experiments/rerank_rag_mab_lme_14b.yaml --device cuda:0 --reranker-device cuda:0
+CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_rerank_rag_locomo.py --config configs/experiments/rerank_rag_locomo_14b.yaml --device cuda:0 --reranker-device cuda:0
+```
+
+正式 RID：MAB-LME `rerank_rag__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260814-1227`；LoCoMo `rerank_rag__locomo__qwen2.5-14b-instruct__seed42__top10__20260814-1231`。
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/rerank_rag__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260814-1227.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/rerank_rag__locomo__qwen2.5-14b-instruct__seed42__top10__20260814-1231.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```

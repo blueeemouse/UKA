@@ -31,8 +31,22 @@ selection、fallback retrieval 和 recent evidence 都可以作用于一题的 r
 DocQA 只新增 `top_k=5` 和 `ingest_document_token_budget=28000`。后者使用目标模型 tokenizer 约束单篇渲染文档，
 并将截断 source id、原始 token 数和发送 token 数写入 trace；它不声称精确覆盖 MemoChat 私有 prompt。
 
-`memory_context_window=32768` 是 Qwen2.5-7B 的当前实验设置；换模型时应在 experiment/method variant 中单独调整，
-不能将它视为所有模型的固定值。
+`tokenizer_encoding=cl100k_base` 刻意保留，与 conversation-memory 版本及 MemoryData 的配置一致；不把
+MemoChat 的 memory 版改成 Qwen tokenizer。由于 cl100k_base 对本地 Qwen token 数可能略有低估，DocQA 变体将
+`memory_context_window` 设为 `28000`（当前实际服务仍是 Qwen 的 32K context），作为一个保守的逻辑预算。
+`_fit_memory_prompt` 会在这个预算中再扣除 summary/retrieval 的生成预留。这个设置只属于 DocQA 变体，换模型时
+应在对应 experiment/method variant 中单独调整，不能将它视为所有模型的固定值。
+
+注意：`memory_context_window` 只约束 MemoChat 内部的 topic-summary/topic-selection prompt。DocQA 现在另设
+`answer_input_budget_tokens=28000` 和 `answer_tokenizer_model`：最终回答会用目标 answer LLM 的 tokenizer，套上实际
+的 system/user chat template 后计数。检索结果仍完整写入 `retrieved_docs`；实际送给 answer LLM 的 prompt 按检索排名
+逐个加入，最后一个可部分保留，后面的 passage 丢弃。trace 会记录 before/sent request tokens、实际发送的 doc
+rank/id、partial document 和 dropped ranks。这样不改变 conversation MemoChat 的默认路径，也不把
+`cl100k_base` 的内部预算误认为最终请求预算。
+
+2026-08-22 的 FRAMES 重跑发现，旧实现的最终 answer 路径没有使用任何截断，qid 137、724 直接因 38,523 input
+tokens 超过 Qwen 32K 而返回空答案；该 run 不应作为完整有效结果。修复后需要重新跑 FRAMES，HotpotQA/TriviaQA/
+2Wiki 的已有结果未因本次配置变更自动重写。
 
 ## 验证与正式命令
 
@@ -58,4 +72,31 @@ R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 
 ```bash
 .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memochat_docqa_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1
+```
+
+## FRAMES localwiki 正式运行（n172，8006 队列）
+
+MemoChat 没有独立的 `memory_llm_base_url` 或 embedding 配置字段，内部 memory LLM 复用 answer LLM，因此只指定
+answer LLM 端口：
+
+```bash
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memochat_docqa_frames_localwiki.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1
+```
+
+## GraphRAG-Bench medical / novel（共享 corpus，n1000）
+
+使用 `.venv-amem`、8006，两个 subset 串行执行：
+
+```bash
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memochat_docqa_graphrag_bench_medical.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1 &&
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memochat_docqa_graphrag_bench_novel.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
+```
+
+## MultiHop-RAG 正式运行（共享 corpus，n1000，Qwen 7B）
+
+MemoChat 的内部 memory LLM 复用 answer LLM，且使用本地 fallback embedding，因此不需要额外 embedding API。`--scope shared` 与 main
+分支协议一致：先 ingest 一次全局 corpus，再回答 1,000 个问题。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memochat_docqa_multihoprag.yaml --n-samples 1000 --scope shared --output-dir "$R" --llm-base-url http://localhost:8009/v1
 ```

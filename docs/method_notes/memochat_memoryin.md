@@ -14,7 +14,7 @@
 ```bash
 export TRANSFORMERS_OFFLINE=1
 export HF_HUB_OFFLINE=1
-bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memochat_memoryin__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260728-1414.jsonl --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --simplify --simplify-base-url http://localhost:8010/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260817_additional_superseded_runs/predictions/memochat_memoryin__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260728-1414.jsonl --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --simplify --simplify-base-url http://localhost:8010/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
 
 ## 目的

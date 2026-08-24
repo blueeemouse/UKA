@@ -100,3 +100,27 @@ submodule，也不修改第三方源码。
 ```bash
 .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memorybank_docqa_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1
 ```
+
+## FRAMES localwiki 正式运行（n172，8006 队列）
+
+```bash
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memorybank_docqa_frames_localwiki.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
+```
+
+## GraphRAG-Bench medical / novel（共享 corpus，n1000）
+
+使用既有 `.venv-amem` 环境、8006，两个 subset 串行执行：
+
+```bash
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memorybank_docqa_graphrag_bench_medical.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1 &&
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memorybank_docqa_graphrag_bench_novel.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
+```
+
+## MultiHop-RAG 正式运行（共享 corpus，n1000，Qwen 7B）
+
+本轮使用 `--scope shared`，与 main 分支保持全局 corpus 只 ingest 一次的行为。MemoryBank 使用本地 embedding，不需要额外 API
+端口；Zep 与 mem0_g 不在本轮串行队列中。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memorybank_docqa_multihoprag.yaml --n-samples 1000 --scope shared --output-dir "$R" --llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1
+```

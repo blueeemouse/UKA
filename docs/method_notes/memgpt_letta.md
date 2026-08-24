@@ -1,5 +1,44 @@
 # MemGPT / Letta 方法复现笔记
 
+## Letta 服务启动 / 重启（PostgreSQL 5433）
+
+Letta runner 只连接 REST API；每次机器重启或 Letta 服务退出后，需要先恢复 PostgreSQL/pgvector
+容器和 Letta REST server。当前隔离实例使用容器 `letta-pgvector-70b`（本机 `5433`）与 REST
+端口 `8284`。仅重启 REST 不会删除 PostgreSQL 数据、Docker 镜像或 `/raid5` bind mount。
+
+```bash
+# 若容器已经创建但未运行
+docker start letta-pgvector-70b
+
+# 在独立 tmux window 中启动 Letta REST。
+# 必须显式给出 5433；裸运行 `letta server` 会默认尝试 5432。
+cd /home/lhz/code/LLM-KnowledgeArena
+LETTA_PG_DB=letta \
+LETTA_PG_USER=letta \
+LETTA_PG_PASSWORD=letta \
+LETTA_PG_HOST=127.0.0.1 \
+LETTA_PG_PORT=5433 \
+.venv-letta/bin/letta server --host 127.0.0.1 --port 8284
+```
+
+正常启动的标志为 `Uvicorn running on http://127.0.0.1:8284`。实验配置的
+`delete_agent_on_finish=true` 会清理正常完成的 sample agent；排障时优先重启 REST，不要直接删除
+PostgreSQL 数据目录。
+
+## MAB LME（7B workflow 修复后重跑）
+
+此配置使用 workflow、`answer_request_input_budget_tokens=32000`、Letta `8284`、Qwen 7B
+answer/memory LLM `8006`，以及独立 embedding API `7998`。run ID 由 runner 自动生成；结果写入
+统一 `/raid5/zhiyangli/LLM-KnowledgeArena-Results` 目录。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1
+export HF_HUB_OFFLINE=1
+PYTHONUNBUFFERED=1 .venv-letta/bin/python scripts/run_memgpt_letta_longmemeval.py \
+  --config configs/experiments/memgpt_letta_workflow_mab_lme_rerun.yaml
+```
+
 ## MAB LME（7B 正式运行）
 
 ```bash
@@ -38,7 +77,7 @@ export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1
 
 bash scripts/eval_memory_predictions.sh \
   --benchmark mab_lme \
-  --predictions "$R/predictions/$RID.jsonl" \
+  --predictions "$R/archive/20260817_additional_superseded_runs/predictions/$RID.jsonl" \
   --simplify \
   --simplify-base-url http://localhost:8006/v1
 ```
@@ -77,7 +116,9 @@ memgpt_letta
 
 MemGPT / Letta 的 memory 体系中，`archival memory` 是 agent 绑定的长期外部记忆层，可通过工具或 API 显式 insert/search。它适合保存大量对话历史，不直接塞进当前 prompt。
 
-**插入粒度**为 session batch：每个 session 的所有 turn 拼成一条文本，一次 `POST` 写入一条 archival memory entry，Letta 内部再自动 chunking。Memory-in 的 `load_conversation_into_archival_memory`（`letta_workflow.py:419`）采用同样粒度，MemoryData 的 `insert` 模式为逐条 turn 插入。
+**插入粒度**为 session batch：每个 session 的所有 turn 拼成一条文本，一次 `POST` 写入一条 archival memory entry。Memory-in 的 `load_conversation_into_archival_memory`（`letta_workflow.py:419`）采用同样粒度，MemoryData 的 `insert` 模式为逐条 turn 插入。
+
+> **注意（2026-08-02 修正）**：Letta **不会自动 chunking**。`passage_manager.insert_passage()`（`letta/services/passage_manager.py:567`）中 `text_chunks = [text]`，一条文本就是一个 passage；`server.insert_archival_memory_async()`（`server.py:856-877`）只做上限检查，超过 `archival_memory_token_limit`（默认 8192）直接 400 拒绝、不切分。因此本 adapter 在写入前按 8192 预截断是必要的，passage 粒度 = 写入时的拼接 + 截断结果。
 
 Letta API 中对应接口为：
 
@@ -654,8 +695,70 @@ bash scripts/eval_memory_predictions.sh \
 
 ## Llama 3 70B-Instruct LOCOMO（正式运行）
 
-使用隔离的 Letta REST server `8284`、PostgreSQL `5433` 和 embedding API `7999`；配置固定为 `retrieval_prompt`。
+使用隔离的 Letta REST server `8284`、PostgreSQL `5433` 和 embedding API `7999`；配置固定为
+`retrieval_prompt`。Llama-3-70B-Instruct 原生 context 为 8192，因此仅此 70B 配置启用
+`answer_request_input_budget_tokens=7500`。
 
 ```bash
 CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-letta/bin/python scripts/run_memgpt_letta_locomo.py --config configs/experiments/memgpt_letta_locomo_llama3_70b_instruct.yaml
+```
+
+## Llama 3 70B-Instruct MAB-LME（正式运行）
+
+与 70B LOCOMO 使用同一组隔离服务：Letta REST `8284`、PostgreSQL `5433`、embedding API `7999`，以及
+Llama answer / agent endpoint `8010`；固定使用 `retrieval_prompt`、`top_k=10`，并启用
+`answer_request_input_budget_tokens=7500`。运行 ID 由 runner 自动生成。
+
+```bash
+CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-letta/bin/python scripts/run_memgpt_letta_longmemeval.py --config configs/experiments/memgpt_letta_mab_lme_llama3_70b_instruct.yaml
+```
+
+## Llama 3 70B-Instruct workflow（正式运行）
+
+workflow 对齐 Memory-in 的 decision / recall / fallback / curator 流程。其结果以
+`memgpt_letta_wf__...` 命名，和 retrieval-prompt 的 `memgpt_letta__...` 明确区分。两项必须串行，
+复用 Letta REST `8284`、embedding API `7999` 与 Llama endpoint `8010`：
+
+```bash
+CUDA_VISIBLE_DEVICES='' TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-letta/bin/python scripts/run_memgpt_letta_locomo.py --config configs/experiments/memgpt_letta_workflow_locomo_llama3_70b_instruct.yaml
+
+CUDA_VISIBLE_DEVICES='' TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-letta/bin/python scripts/run_memgpt_letta_longmemeval.py --config configs/experiments/memgpt_letta_workflow_mab_lme_llama3_70b_instruct.yaml
+```
+
+### 2026-08-06：70B `BadRequestError` 最小复现（非正式实验）
+
+使用当前 adapter、隔离 Letta `8284`/PostgreSQL `5433` 和 70B Llama endpoint `8010`，分别选取历史
+失败的 LOCOMO `conv-26` 三题与 MAB-LME context 19 三题，并各跑一次 `retrieval_prompt` 和
+`workflow`。四个切片共 **12/12** 题均复现 `BadRequestError`。
+
+vLLM 的原始 400 已确认原因：模型最大 context 是 **8,192 tokens**，而失败请求的输入分别为
+**31,948–34,231 tokens**（LOCOMO 示例含 32,228；MAB 示例含 34,231）。因此 70B LOCOMO 的
+654/1540 空 prediction 并非模型随机生成或 Letta 服务故障，而是 retrieval answer prompt 把 top-10
+archival passages原样拼接后严重超窗。`workflow` 的短 decision / curator 调用可以成功，但其走
+archival retrieval 后的 answer 调用同样超窗，不能作为规避方案。
+
+诊断 artifacts 位于 `/tmp/letta70b-diagnosis/`，不纳入正式结果。诊断后为 Letta 70B 增加了**方法专属**
+的 `answer_request_input_budget_tokens=7500`：它以 answer LLM 的实际 `model` 参数加载 tokenizer，并对
+完整的 chat request（含 Llama chat template、固定指令、question 和 memories）计数；不改变
+`top_k=10` 或 `retrieved_docs` 的 semantic top-10 记录。trace 会额外记录完整 request / memory block 的
+budget 前后 token 数、实际送入的 document ranks/ids、partial passage 与 dropped ranks。默认值为 `null`，
+所以所有旧配置和既有结果行为不变。
+## Llama 3 70B-Instruct 结果评估
+
+对任一 70B LOCOMO 或 MAB-LME run，填写实际的 `RID` 与 `BENCHMARK`（`locomo` 或 `mab_lme`）后运行：
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+### 2026-08-10：已选 70B run 的 simplified 重评估
+
+retrieval 对照的 LoCoMo（C1--C4）/ MAB-LME RID 分别为 `memgpt_letta__locomo__meta-llama-3-70b-instruct__seed42__top10__20260806-0750`、`memgpt_letta__mab_lme__meta-llama-3-70b-instruct__seed42__top10__20260806-0852`；两者现已移至 `archive/20260817_additional_superseded_runs/`。workflow 正式口径分别为 `memgpt_letta_wf__locomo__meta-llama-3-70b-instruct__seed42__top10__20260806-1021`、`memgpt_letta_wf__mab_lme__meta-llama-3-70b-instruct__seed42__top10__20260806-1128`。均用 8009 Qwen2.5-7B-Instruct 的 `--simplify` 重评估；两条 LoCoMo 命令加 `--categories 1,2,3,4`。
+## 2026-08-16：Qwen2.5-14B workflow 刷新结果评估
+
+MAB-LME 使用 Qwen2.5-7B-Instruct @ `8006`，LoCoMo 使用 `8007` 做 simplified 评估：
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; M=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/memgpt_letta_wf__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260813-1318.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model "$M"
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; M=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/memgpt_letta_wf__locomo__qwen2.5-14b-instruct__seed42__top10__20260813-1347.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8007/v1 --simplify-model "$M"
 ```

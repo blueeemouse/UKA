@@ -128,3 +128,47 @@ export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1
 ```
 
 没有修改 Letta third-party 源码，也没有修改原有 Letta conversation runner。
+
+## FRAMES localwiki 正式运行（n172，8008 队列）
+
+```bash
+.venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_frames_localwiki.yaml --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1
+```
+
+## GraphRAG-Bench medical / novel（共享 corpus，n1000）
+
+这两个 subset 使用 global runner：每个 subset 的 corpus 只 ingest 一次，随后回答该 subset 的 1,000 个问题。
+GraphRAG-Bench 使用独立 GPU embedding API `7992`，与其它 Letta QA 实验的 `7995` 分开；answer/memory LLM
+串行使用 `8006`，Letta REST 服务仍为 `8284`。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+.venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_graphrag_bench_medical.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1 &&
+.venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_graphrag_bench_novel.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
+```
+
+## MultiHop-RAG 正式运行（共享 corpus，n1000，Qwen 7B）
+
+本轮不复用 8284/5433，也不使用被其它实验占用的 7992/7993。Letta 使用独立 REST `8286`、PostgreSQL/pgvector `5435`、
+GPU 0 embedding API `7990`；answer/memory LLM 使用 8009。启动命令如下：
+
+```bash
+mkdir -p /raid5/lhz/letta-pgvector-multihoprag-data
+docker run -d --name letta-pgvector-multihoprag -e POSTGRES_DB=letta -e POSTGRES_USER=letta -e POSTGRES_PASSWORD=letta -p 127.0.0.1:5435:5432 -v /raid5/lhz/letta-pgvector-multihoprag-data:/var/lib/postgresql/data pgvector/pgvector:pg16
+CUDA_VISIBLE_DEVICES=0 .venv-letta/bin/python scripts/serve_openai_embeddings.py --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --host 127.0.0.1 --port 7990 --device cuda:0
+LETTA_PG_URI=postgresql://letta:letta@127.0.0.1:5435/letta LETTA_PG_USER=letta LETTA_PG_PASSWORD=letta LETTA_PG_HOST=127.0.0.1 LETTA_PG_PORT=5435 .venv-letta/bin/letta server --host 127.0.0.1 --port 8286
+```
+
+服务确认：
+
+```bash
+ss -ltn '( sport = :7990 or sport = :8286 or sport = :5435 )'
+```
+
+正式运行使用全局一次性 ingest，不手动指定 run ID：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_multihoprag.yaml --n-samples 1000 --scope shared --output-dir "$R" --llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1
+```

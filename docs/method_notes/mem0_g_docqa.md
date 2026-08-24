@@ -30,6 +30,10 @@ reference source，抽取原子、显式支持的事实，而非 user profile / 
   `USER_ID` 写为 entity/source/destination；
 - 仍沿用已有的 entity-type fallback、单批 graph 降级但保留 vector result 的鲁棒性修复。
 
+`search()` 使用顶层 `user_id="<qid>::documents"` 限定 QA 文档 namespace；`filters` 只用于额外的 metadata
+过滤，不能替代 Mem0-G 当前版本要求的 session scope 参数。该修正只在本 DocQA adapter 中生效，不改变
+conversation-memory adapter。
+
 ## Answer protocol 与 trace
 
 最终答案对齐 main 的 QA protocol：vector memory `top_k=5`、temperature 0、max tokens 128，以及统一的
@@ -46,6 +50,14 @@ document token 截断记录。
 覆盖为 Neo4j，并启动独占容器、独占端口与 `/raid5` bind mount；不得复用其他实验的 Neo4j 容器或数据库。
 两种后端都要求 memory LLM 是启用 native tool-call 的服务。
 
+2026-08-22 的 GraphRAG-Bench 两 chunk Kuzu smoke 使用真实 tool-call vLLM `8008`，`n_errors=0`；这只验证
+adapter、tool-call、global corpus 生命周期和答案评测链路，正式实验仍使用独占 Neo4j。
+
+2026-08-23 的 GraphRAG-Bench Neo4j 首次正式运行暴露了一个未提交的适配器回归：`filters={"user_id": ...}`
+导致每个 query 在 Mem0-G 的 session-scope 校验处失败，medical subset 因而出现 `1000/1000` errors。该调用
+已恢复为与 memory bench 的 `mem0_g.py` 一致的顶层 `user_id=...`，并通过真实 Neo4j + tool-call vLLM smoke
+验证 `n_errors=0`。
+
 当前 Neo4j 配置为 `configs/methods/mem0_g_docqa_neo4j.yaml`，method/run ID 为
 `mem0_g_docqa_neo4j`，避免与 Kuzu smoke 混淆。7B 的独占实例使用 Bolt `7698`、HTTP `7486`：
 
@@ -60,6 +72,11 @@ docker run -d --name neo4j-mem0g-docqa \
   -e NEO4J_db_transaction_timeout=300s \
   -e NEO4J_PLUGINS='["apoc"]' neo4j:5
 ```
+
+GraphRAG-Bench medical/novel 使用另一套独占实例 `neo4j-mem0g-graphrag-bench`，Bolt `7704`、HTTP `7504`，
+数据目录为 `/raid5/lhz/neo4j/mem0g-graphrag-bench`；对应 experiment YAML 已切换到
+`mem0_g_docqa_neo4j.yaml`，并固定使用 tool-call vLLM `8008`。因此不会复用已完成 HotpotQA/TriviaQA/2Wiki
+实验的 `7698` 实例。
 
 上面的路径和容器名是正式实验约定；smoke 可使用同端口但不同容器名和单独的 `*-smoke` bind mount。启动后，运行
 时应同时显式传入 `--llm-base-url` 与 `--memory-llm-base-url` 指向同一个 tool-call vLLM 服务；experiment 引用的
@@ -88,4 +105,14 @@ cd /home/lhz/code/LLM-KnowledgeArena
 export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 .venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_g_docqa_neo4j_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```
+
+## GraphRAG-Bench medical / novel（共享 corpus，Neo4j，n1000）
+
+正式配置使用独立 `neo4j-mem0g-graphrag-bench`（Bolt `7704`，数据在 `/raid5`）和 tool-call vLLM `8008`；两个
+subset 串行执行：
+
+```bash
+.venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_g_docqa_graphrag_bench_medical.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1 &&
+.venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_g_docqa_graphrag_bench_novel.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1
 ```

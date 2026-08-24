@@ -55,3 +55,27 @@ R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 ```bash
 .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
 ```
+
+## FRAMES localwiki 正式运行（n172，8008 队列）
+
+```bash
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_frames_localwiki.yaml --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1
+```
+
+## GraphRAG-Bench medical / novel（共享 corpus，n1000）
+
+使用 `.venv-amem`、8006，两个 subset 串行执行：
+
+```bash
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_graphrag_bench_medical.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1 &&
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_graphrag_bench_novel.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
+```
+
+## MultiHop-RAG 正式运行（共享 corpus，n1000，Qwen 7B）
+
+`--scope shared` 与 main 分支的全局 corpus 协议一致：每个方法只 ingest 一次共享文档库，随后回答全部 1,000 个问题。
+A-MEM 使用既有 `.venv-amem` 的本地 embedding，不占用 embedding API 端口；Zep 与 mem0_g 暂不加入本轮。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_multihoprag.yaml --n-samples 1000 --scope shared --output-dir "$R" --llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1
+```

@@ -151,18 +151,6 @@ prompt mismatch 而误判"不需要检索"。与之对比，RAT 的强制多步 
 # LOCOMO
 .venv/bin/python scripts/run_react_locomo.py --config configs/experiments/react_locomo.yaml
 
-# LongMemEval
-.venv/bin/python scripts/run_react_longmemeval.py --config configs/experiments/react_longmemeval.yaml
-```
-
-### 14B (port 8009, GPU 5/6, TP=2)
-
-```bash
-# LOCOMO
-.venv/bin/python scripts/run_react_locomo.py --config configs/experiments/react_locomo_14b.yaml
-
-# LongMemEval
-.venv/bin/python scripts/run_react_longmemeval.py --config configs/experiments/react_longmemeval_14b.yaml
 ```
 
 ## Evaluation
@@ -178,23 +166,6 @@ bash scripts/eval_memory_predictions.sh \
   --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/react__locomo__qwen2.5-7b-instruct__seed42__steps6__20260725-0249.jsonl \
   --simplify --simplify-base-url http://localhost:8006/v1
 
-# 7B LongMemEval
-bash scripts/eval_memory_predictions.sh \
-  --benchmark longmemeval \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/react__longmemeval__qwen2.5-7b-instruct__seed42__steps6__20260725-0323.jsonl \
-  --simplify --simplify-base-url http://localhost:8006/v1
-
-# 14B LOCOMO
-bash scripts/eval_memory_predictions.sh \
-  --benchmark locomo \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/react__locomo__qwen2.5-14b-instruct__seed42__steps6__20260725-0249.jsonl \
-  --simplify --simplify-base-url http://localhost:8006/v1
-
-# 14B LongMemEval
-bash scripts/eval_memory_predictions.sh \
-  --benchmark longmemeval \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/react__longmemeval__qwen2.5-14b-instruct__seed42__steps6__20260725-0338.jsonl \
-  --simplify --simplify-base-url http://localhost:8006/v1
 ```
 
 ### Retrieval Recall
@@ -207,26 +178,6 @@ bash scripts/eval_memory_predictions.sh \
   --traces /raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/react__locomo__qwen2.5-7b-instruct__seed42__steps6__20260725-0249.jsonl \
   --data-path /raid5/zhiyangli/benchmark/locomo/data/locomo10.json
 
-# 7B LongMemEval
-.venv/bin/python scripts/eval_retrieval_recall.py \
-  --benchmark longmemeval \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/react__longmemeval__qwen2.5-7b-instruct__seed42__steps6__20260725-0323.jsonl \
-  --traces /raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/react__longmemeval__qwen2.5-7b-instruct__seed42__steps6__20260725-0323.jsonl \
-  --data-path /raid5/zhiyangli/benchmark/LongMemEval/data/longmemeval_s_cleaned.json
-
-# 14B LOCOMO
-.venv/bin/python scripts/eval_retrieval_recall.py \
-  --benchmark locomo \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/react__locomo__qwen2.5-14b-instruct__seed42__steps6__20260725-0249.jsonl \
-  --traces /raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/react__locomo__qwen2.5-14b-instruct__seed42__steps6__20260725-0249.jsonl \
-  --data-path /raid5/zhiyangli/benchmark/locomo/data/locomo10.json
-
-# 14B LongMemEval
-.venv/bin/python scripts/eval_retrieval_recall.py \
-  --benchmark longmemeval \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/react__longmemeval__qwen2.5-14b-instruct__seed42__steps6__20260725-0338.jsonl \
-  --traces /raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/react__longmemeval__qwen2.5-14b-instruct__seed42__steps6__20260725-0338.jsonl \
-  --data-path /raid5/zhiyangli/benchmark/LongMemEval/data/longmemeval_s_cleaned.json
 ```
 
 ## Llama 3 70B-Instruct LOCOMO（正式运行）
@@ -247,5 +198,25 @@ CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_react_lo
 对任一 70B LOCOMO 或 MAB-LME run，填写实际的 `RID` 与 `BENCHMARK`（`locomo` 或 `mab_lme`）后运行：
 
 ```bash
-R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R"
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+### 2026-08-10：已选 70B run 的 simplified 重评估
+
+LoCoMo（C1--C4）RID：`react__locomo__meta-llama-3-70b-instruct__seed42__steps6__20260730-2242`；MAB-LME RID：`react__mab_lme__meta-llama-3-70b-instruct__seed42__steps6__20260801-2153`。用 8009 Qwen2.5-7B-Instruct 的 `--simplify` 重新评估；仅 LoCoMo 加 `--categories 1,2,3,4`。
+
+## 2026-08-14：Qwen2.5-14B 刷新（MAB-LME + LoCoMo）
+
+本轮 answer LLM 为 Qwen2.5-14B-Instruct @ `8006`；LoCoMo prediction 已仅含 C1--C4。
+
+```bash
+CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_react_longmemeval.py --config configs/experiments/react_mab_lme_14b.yaml
+CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv/bin/python scripts/run_react_locomo.py --config configs/experiments/react_locomo_14b.yaml
+```
+
+正式 RID：MAB-LME `react__mab_lme__qwen2.5-14b-instruct__seed42__steps6__20260814-1246`；LoCoMo `react__locomo__qwen2.5-14b-instruct__seed42__steps6__20260814-1252`。
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/react__mab_lme__qwen2.5-14b-instruct__seed42__steps6__20260814-1246.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/react__locomo__qwen2.5-14b-instruct__seed42__steps6__20260814-1252.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```

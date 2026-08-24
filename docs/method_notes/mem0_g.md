@@ -11,7 +11,17 @@
 
 ### Neo4j entity_type 兼容性说明
 
-这是 `third_party/mem0-g` 当前 Neo4j graph backend 的上游实现问题，不是本框架为 MAB-LME 添加的逻辑。实体抽取工具 schema 已将 `entity_type` 声明为必填，但 7B vLLM tool-call 输出偶尔仍会返回缺少该字段的实体。Neo4j backend 使用 `item["entity_type"]`，没有像 Kuzu/Memgraph backend 那样使用 `item.get("entity_type", "unknown")` fallback，因此会产生 `KeyError: 'entity_type'`，并使本轮实体抽取在异常实体处提前截断。该问题通常不会直接终止整个实验，但可能导致图中只写入部分实体/关系。当前未直接修改 submodule；正式结果中应记录该 warning，并检查 graph extraction 统计。
+这是 `third_party/mem0-g` 修复前 Neo4j graph backend 的上游实现问题，不是本框架为 MAB-LME 添加的逻辑。实体抽取工具 schema 已将 `entity_type` 声明为必填，但 7B vLLM tool-call 输出偶尔仍会返回缺少该字段的实体。旧 Neo4j backend 使用 `item["entity_type"]`，没有像 Kuzu/Memgraph backend 那样使用 fallback，因此会产生 `KeyError: 'entity_type'`，并使本轮实体抽取在异常实体处提前截断。历史结果中应记录该 warning；当前工作区的修复见下一节。
+
+### Graph extraction / Neo4j 写入鲁棒性修复（2026-08-08）
+
+上述描述适用于历史 run；当前工作区已补齐三层兜底，历史 mem0_g 结果仍必须重跑：
+
+1. `graph_memory.py` 逐项校验 entity tool output：缺 `entity_type` 的有效实体以 `unknown` 写入；缺 `entity`、非 dict 项或空名称直接跳过，不再提前终止同一批其余实体。
+2. `remove_spaces_from_entities()` 在 relation 规范化后再校验 source/relationship/destination；空 relation（原始为空或清洗后为空）不进入 Cypher，反引号会规范化，单条 Cypher edge 写入/删除异常只跳过该 edge。
+3. `Memory.add()` 将 vector 与 graph 并发结果解耦：graph future 失败时保留已成功的 vector `results`，以 `relations.graph_degraded=true` 返回；我们的 `prepare_sample()` 再按 batch 捕获 vector-side 异常并继续后续 batch/session，而不再中止整个 context。
+
+每个 sample 的 trace `extra` 现在会累计：`memory_add_failed_batches`、`memory_add_failed_batch_error_types`、`entity_type_fallbacks`、`invalid_entity_items_skipped`、`invalid_relations_skipped`、`edge_write_failures` 与 `graph_degraded_batches`。其中 graph failure 是降级信号，不代表 vector memory 写入失败；所有这些字段为零/缺失时，旧 run 也不能据此反推“没有失败”。
 
 本文记录 Mem0G 方法（mem0 向量记忆 + Kuzu 图记忆）的接入方案、架构、配置和运行命令。通用方法和 benchmark 设计见 `docs/method_notes/method_integration_guide.md`。
 
@@ -353,6 +363,25 @@ Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
 > simplify 评估统一用 7B (`--simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
 > 完整串行脚本见 `run_14b_experiments.sh`。
 
+### 2026-08-15：14B 刷新（并行 MAB-LME + LoCoMo）
+
+Mem0_g 的图抽取需要 native tool calling。本轮使用两个相互隔离的 Qwen2.5-14B-Instruct 服务与 Neo4j Community 实例：MAB-LME 为 `8006` / `bolt://localhost:7696`，LoCoMo（C1--C4）为 `8007` / `bolt://localhost:7697`。两个 benchmark 不能共享同一 Neo4j 实例，否则 `memory.reset()` 会清除对方的图数据。
+
+```bash
+# MAB-LME
+TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=0 .venv-mem0_g/bin/python scripts/run_mem0_g_longmemeval.py --config configs/experiments/mem0_g_neo4j_mab_lme_14b.yaml
+
+# LoCoMo（配置内已限定 C1--C4）
+TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=0 .venv-mem0_g/bin/python scripts/run_mem0_g_locomo.py --config configs/experiments/mem0_g_neo4j_locomo_14b.yaml
+```
+
+完成后使用 Qwen2.5-7B-Instruct @ `8006` 做 simplified 评估：
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; M=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/mem0_g_neo4j__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260815-0353.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model "$M"
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; M=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/mem0_g_neo4j__locomo__qwen2.5-14b-instruct__seed42__top10__20260815-0353.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model "$M"
+```
+
 ### LongMemEval sample100 运行命令
 
 ```bash
@@ -369,14 +398,14 @@ Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
 ```bash
 # 7B
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0_g__locomo__qwen2.5-7b-instruct__seed42__top10__20260709-1445.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260817_additional_superseded_runs/predictions/mem0_g__locomo__qwen2.5-7b-instruct__seed42__top10__20260709-1445.jsonl \
     --benchmark locomo \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
 # 14B
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0_g__locomo__qwen2.5-14b-instruct__seed42__top10__20260709-1445.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260813_pre_mab_lme_14b_refresh/predictions/mem0_g__locomo__qwen2.5-14b-instruct__seed42__top10__20260709-1445.jsonl \
     --benchmark locomo \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct

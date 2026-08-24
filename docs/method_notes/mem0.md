@@ -747,90 +747,51 @@ configs/methods/mem0.yaml
 7. 正式实验前补齐 token usage 或明确记录缺失原因
 ```
 
-## 7B / 14B 实验
-
-### LOCOMO 运行命令
+## 7B LoCoMo（历史运行记录）
 
 ```bash
-# 7B
 .venv-mem0/bin/python scripts/run_mem0_locomo.py \
     --config configs/experiments/mem0_locomo.yaml \
     --llm-base-url http://localhost:8005/v1 \
     --memory-llm-base-url http://localhost:8005/v1
-
-# 14B
-.venv-mem0/bin/python scripts/run_mem0_locomo.py \
-    --config configs/experiments/mem0_locomo_14b.yaml \
-    --llm-base-url http://localhost:8009/v1 \
-    --memory-llm-base-url http://localhost:8009/v1
 ```
 
-> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
-
-### LongMemEval sample100 运行命令
+对应旧 run 的 simplified 评估：
 
 ```bash
-# 7B
-.venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
-    --config configs/experiments/mem0_longmemeval_sample100.yaml \
-    --llm-base-url http://localhost:8005/v1 \
-    --memory-llm-base-url http://localhost:8005/v1
-
-# 14B
-.venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
-    --config configs/experiments/mem0_longmemeval_sample100_14b.yaml \
-    --llm-base-url http://localhost:8009/v1 \
-    --memory-llm-base-url http://localhost:8009/v1
-```
-
-> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
-
-### LongMemEval full 运行命令
-
-```bash
-# 7B
-.venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
-    --config configs/experiments/mem0_longmemeval.yaml \
-    --llm-base-url http://localhost:8005/v1 \
-    --memory-llm-base-url http://localhost:8005/v1
-
-# 14B
-.venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
-    --config configs/experiments/mem0_longmemeval_14b.yaml \
-    --llm-base-url http://localhost:8009/v1 \
-    --memory-llm-base-url http://localhost:8009/v1
-```
-
-> simplify 评估统一用 7B。
-
-### LOCOMO 评估命令
-
-```bash
-# 7B
 bash scripts/eval_memory_predictions.sh \
     --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0__locomo__qwen2.5-7b-instruct__seed42__top10__20260708-1132.jsonl \
     --benchmark locomo \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-# 14B
-bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0__locomo__qwen2.5-14b-instruct__seed42__top10__20260708-1132.jsonl \
-    --benchmark locomo \
-    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-```bash
-bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/mem0__longmemeval-sample100__qwen2.5-14b-instruct__seed42__top10__20260626-0927.jsonl \
-    --benchmark longmemeval \
-    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+
 ## Llama 3 70B-Instruct 结果评估
 
 对任一 70B LOCOMO 或 MAB-LME run，填写实际的 `RID` 与 `BENCHMARK`（`locomo` 或 `mab_lme`）后运行：
 
 ```bash
-R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R"
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+### 2026-08-10：已选 70B run 的 simplified 重评估
+
+LoCoMo（C1--C4）RID：`mem0__locomo__meta-llama-3-70b-instruct__seed42__top10__20260731-0118`；MAB-LME RID：`mem0__mab_lme__meta-llama-3-70b-instruct__seed42__top10__20260803-0651`。用 8009 Qwen2.5-7B-Instruct 的 `--simplify` 重新评估；仅 LoCoMo 加 `--categories 1,2,3,4`。
+
+## 2026-08-15：Qwen2.5-14B 刷新（MAB-LME + LoCoMo）
+
+本轮 answer / memory LLM 均为 Qwen2.5-14B-Instruct @ `8008`，本地 embedding 固定 GPU 0；LoCoMo prediction 仅含 C1--C4。
+
+`mem0_mab_lme_14b.yaml` 在初次 14B 队列中遗漏，已于 2026-08-15 补齐；此前该队列在 IRCoT 后、尚未开始 mem0 时因配置文件不存在而停止，因此没有无效 mem0 artifact。
+
+```bash
+CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-mem0/bin/python scripts/run_mem0_longmemeval.py --config configs/experiments/mem0_mab_lme_14b.yaml
+CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-mem0/bin/python scripts/run_mem0_locomo.py --config configs/experiments/mem0_locomo_14b.yaml
+```
+
+评估使用 Qwen2.5-7B-Instruct @ `8006`：
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; M=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/mem0__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260815-0318.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model "$M"
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; M=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/mem0__locomo__qwen2.5-14b-instruct__seed42__top10__20260815-0920.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model "$M"
 ```

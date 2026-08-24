@@ -421,35 +421,35 @@ bash scripts/eval_memory_predictions.sh \
 
 # naive_rag
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/naive_rag__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1029.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260817_additional_superseded_runs/predictions/naive_rag__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1029.jsonl \
     --benchmark longmemeval \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
 # rerank_rag
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1143.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260817_additional_superseded_runs/predictions/rerank_rag__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1143.jsonl \
     --benchmark longmemeval \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
 # subquery_rag
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1348.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260817_additional_superseded_runs/predictions/subquery_rag__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1348.jsonl \
     --benchmark longmemeval \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
 # adaptive_rag
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/adaptive_rag__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1523.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260817_additional_superseded_runs/predictions/adaptive_rag__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1523.jsonl \
     --benchmark longmemeval \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
 # ircot
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1747.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260817_additional_superseded_runs/predictions/ircot__longmemeval__qwen2.5-72b-instruct__seed42__top10__20260707-1747.jsonl \
     --benchmark longmemeval \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
@@ -458,35 +458,35 @@ bash scripts/eval_memory_predictions.sh \
 
 # naive_rag
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/naive_rag__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1105.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260817_additional_superseded_runs/predictions/naive_rag__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1105.jsonl \
     --benchmark longmemeval \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
 # rerank_rag
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/rerank_rag__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1226.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260817_additional_superseded_runs/predictions/rerank_rag__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1226.jsonl \
     --benchmark longmemeval \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
 # subquery_rag
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/subquery_rag__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1437.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260817_additional_superseded_runs/predictions/subquery_rag__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1437.jsonl \
     --benchmark longmemeval \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
 # adaptive_rag
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/adaptive_rag__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1608.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260817_additional_superseded_runs/predictions/adaptive_rag__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1608.jsonl \
     --benchmark longmemeval \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 
 # ircot
 bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1919.jsonl \
+    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/archive/20260817_additional_superseded_runs/predictions/ircot__longmemeval-sample100__qwen2.5-72b-instruct__seed42__top10__20260707-1919.jsonl \
     --benchmark longmemeval \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8005/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct

@@ -458,35 +458,6 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
 | Cosine Sim | 0.796 | 0.798 | 0.755 | 0.758 |
 | n | 100 | 100 | 100 | 100 |
 
-### LongMemEval (full500)
-
-```bash
-cd /home/lhz/code/LLM-KnowledgeArena
-
-# 7B 运行
-.venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
-    --config configs/experiments/memorybank_longmemeval.yaml \
-    --llm-base-url http://localhost:8005/v1 \
-    --memory-llm-base-url http://localhost:8005/v1
-
-# 14B 运行
-.venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
-    --config configs/experiments/memorybank_longmemeval_14b.yaml \
-    --llm-base-url http://localhost:8009/v1 \
-    --memory-llm-base-url http://localhost:8009/v1
-
-# 评估
-RID=memorybank__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260612-1639
-bash scripts/eval_memory_predictions.sh \
-    --benchmark longmemeval \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/$RID.jsonl \
-    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
-    --simplify \
-    --simplify-base-url http://localhost:8005/v1 \
-    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-```
-
 | 指标 | MemoryBank (raw) | MemoryBank (simplified) | Mem0 (raw) | Mem0 (simplified) |
 |---|---|---|---|---|
 | EM | — | — | — | — |
@@ -517,35 +488,6 @@ wall_clock: 727s (12 min)
 
 瓶颈为 per-session summarization LLM 调用（~3.7s/次，无法并行）。全量 500 × 94 ≈ 47,000 次调用。
 
-## 14B 实验
-
-Qwen2.5-14B-Instruct, FP16, TP=2, port 8008。
-
-```bash
-.venv-mem0/bin/python scripts/run_memorybank_locomo.py --config configs/experiments/memorybank_locomo_14b.yaml
-```
-
-> simplify 评估统一用 7B (`--simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct`)。
-> 完整串行脚本见 `run_14b_experiments.sh`。
-
-### LOCOMO 评估命令
-
-```bash
-# 7B
-bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memorybank__locomo__qwen2.5-7b-instruct__seed42__top10__20260708-1814.jsonl \
-    --benchmark locomo \
-    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-# 14B
-bash scripts/eval_memory_predictions.sh \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memorybank__locomo__qwen2.5-14b-instruct__seed42__top10__20260708-1814.jsonl \
-    --benchmark locomo \
-    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-```
-
 ## Llama 3 70B-Instruct LOCOMO（正式运行）
 
 ```bash
@@ -562,5 +504,25 @@ CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-mem0/bin/python scripts/run_mem
 对任一 70B LOCOMO 或 MAB-LME run，填写实际的 `RID` 与 `BENCHMARK`（`locomo` 或 `mab_lme`）后运行：
 
 ```bash
-R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R"
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+### 2026-08-10：已选 70B run 的 simplified 重评估
+
+LoCoMo（C1--C4）RID：`memorybank__locomo__meta-llama-3-70b-instruct__seed42__top10__20260731-0126`；MAB-LME RID：`memorybank__mab_lme__meta-llama-3-70b-instruct__seed42__top10__20260804-2323`。用 8009 Qwen2.5-7B-Instruct 的 `--simplify` 重新评估；仅 LoCoMo 加 `--categories 1,2,3,4`。
+
+## 2026-08-14：Qwen2.5-14B 刷新（MAB-LME + LoCoMo）
+
+本轮 answer / memory LLM 为 Qwen2.5-14B-Instruct @ `8006`，embedding 固定 GPU 0；LoCoMo prediction 已仅含 C1--C4。
+
+```bash
+CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-mem0/bin/python scripts/run_memorybank_longmemeval.py --config configs/experiments/memorybank_mab_lme_14b.yaml
+CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-mem0/bin/python scripts/run_memorybank_locomo.py --config configs/experiments/memorybank_locomo_14b.yaml
+```
+
+正式 RID：MAB-LME `memorybank__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260814-1026`；LoCoMo `memorybank__locomo__qwen2.5-14b-instruct__seed42__top10__20260814-1149`。
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/memorybank__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260814-1026.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/memorybank__locomo__qwen2.5-14b-instruct__seed42__top10__20260814-1149.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```

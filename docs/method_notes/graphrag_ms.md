@@ -400,5 +400,25 @@ CUDA_VISIBLE_DEVICES='' PYTHONUNBUFFERED=1 .venv-graphrag/bin/python scripts/run
 对任一 70B LOCOMO 或 MAB-LME run，填写实际的 `RID` 与 `BENCHMARK`（`locomo` 或 `mab_lme`）后运行：
 
 ```bash
-R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R"
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; BENCHMARK=<locomo|mab_lme>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark "$BENCHMARK" --predictions "$R/predictions/$RID.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+### 2026-08-10：已选 70B run 的 simplified 重评估
+
+LoCoMo（C1--C4）RID：`graphrag_ms__locomo__meta-llama-3-70b-instruct__seed42__20260801-0457`；MAB-LME RID：`graphrag_ms__mab_lme__meta-llama-3-70b-instruct__seed42__20260802-1924`。用 8009 Qwen2.5-7B-Instruct 的 `--simplify` 重新评估；仅 LoCoMo 加 `--categories 1,2,3,4`。
+
+## 2026-08-14：Qwen2.5-14B 刷新（MAB-LME + LoCoMo）
+
+answer LLM 为 Qwen2.5-14B-Instruct @ `8007`；独立 embedding API 为 `7996`（GPU 0）；LoCoMo 仅 C1--C4。
+
+```bash
+CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-graphrag/bin/python scripts/run_graphrag_ms_longmemeval.py --config configs/experiments/graphrag_ms_mab_lme_14b.yaml
+CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-graphrag/bin/python scripts/run_graphrag_ms_locomo.py --config configs/experiments/graphrag_ms_locomo_14b.yaml
+```
+
+正式 RID：MAB-LME `graphrag_ms__mab_lme__qwen2.5-14b-instruct__seed42__20260814-0631`；LoCoMo `graphrag_ms__locomo__qwen2.5-14b-instruct__seed42__20260814-0655`。
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/graphrag_ms__mab_lme__qwen2.5-14b-instruct__seed42__20260814-0631.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/graphrag_ms__locomo__qwen2.5-14b-instruct__seed42__20260814-0655.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```

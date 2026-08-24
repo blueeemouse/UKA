@@ -1,14 +1,5 @@
 # Zep (Graphiti) 方法笔记
 
-## MAB LME（7B 正式运行）
-
-```bash
-.venv-zep/bin/python scripts/run_zep_longmemeval.py \
-    --config configs/experiments/zep_mab_lme.yaml
-```
-
-端口：8007；另需 embedding 服务 7999 及独立 Neo4j 实例 `bolt://localhost:7689`。结果输出到 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`，不手动指定 `run_id`。
-
 ## 概述
 
 Zep 使用 Graphiti 构建**时序知识图谱**（temporal knowledge graph）来管理对话记忆。每个对话轮次作为一个 `episode` 被添加到图中，由 LLM 自动提取实体（entity nodes）和关系（entity edges），并按时间管理事实的有效期。
@@ -17,6 +8,7 @@ Zep 使用 Graphiti 构建**时序知识图谱**（temporal knowledge graph）�
 
 - **Graphiti 源码**: `third_party/graphiti` (git submodule, `https://github.com/getzep/graphiti.git`)
 - **commit**: `9f2b63d`
+- **版本**: submodule `pyproject.toml` 声明为 `graphiti-core==0.29.2`；该版本使用 `source_entity_name` / `target_entity_name` 的 edge schema。MemoryData 和 Memory-in 的依赖文件固定为 `graphiti-core==0.24.1`，不能直接混用它们的旧 ID schema。
 - **原始论文/方法**: [Graphiti](https://github.com/getzep/graphiti) by Zep
 - **第三方案例**: `Memory-in-the-LLM-Era/code/Method/zep/` — 参考其 LOCOMO 集成模式
 
@@ -64,6 +56,9 @@ Extraction LLM 使用 `RobustOpenAIGenericClient`（`src/ragbench/methods/memory
 - 最终 fallback 返回空列表而非抛异常
 - entity/edge 数量限制（≤16 entities, ≤24 edges）
 - `json_object` 模式（schema 注入 prompt，不依赖 API `json_schema` 约束）
+
+其中 edge normalizer 按当前 Graphiti 版本保留 `source_entity_name` / `target_entity_name`；旧版
+`source_entity_id` / `target_entity_id` 输入若没有实体表可供安全映射，则丢弃而不伪造当前 schema。
 
 ### 流程
 
@@ -175,23 +170,8 @@ falkordb_port: 6379
 
 **注意**：zep 的 `add_episode` 涉及多次 LLM/embedding 调用，默认 30s 的事务超时对 7B 模型可能不够（会导致 Connection error），需显式设长：
 
-```bash
-# 7B（端口 7687）
-docker run -d --name neo4j-zep-7b \
-    -p 7687:7687 -p 7474:7474 \
-    -e NEO4J_AUTH=neo4j/neo4jneo4j \
-    -e NEO4J_dbms_transaction_timeout=300s \
-    -e NEO4J_db_transaction_timeout=300s \
-    neo4j:5
-
-# 14B（端口 7688）
-docker run -d --name neo4j-zep-14b \
-    -p 7688:7687 -p 7475:7474 \
-    -e NEO4J_AUTH=neo4j/neo4jneo4j \
-    -e NEO4J_dbms_transaction_timeout=300s \
-    -e NEO4J_db_transaction_timeout=300s \
-    neo4j:5
-```
+当前 7B edge-schema 修复后的重跑使用独立容器和 `/raid5/lhz` bind mount，具体启动命令见文末
+“Qwen2.5-7B edge-schema 修复后的重跑”一节；不要再使用旧的 7687/7688 端口示例。
 
 ### 70B 重跑：将数据库显式放在 `/raid5/lhz`
 
@@ -214,16 +194,6 @@ docker run -d --name neo4j-zep-70b \
 ```
 
 对应实验配置使用 `neo4j_uri: bolt://localhost:7691`。
-
-```yaml
-# 7B
-neo4j_enabled: true
-falkordb_embedded: false
-neo4j_uri: bolt://localhost:7687
-
-# 14B
-neo4j_uri: bolt://localhost:7688
-```
 
 默认为 FalkorDB embedded（最方便本地跑）。需对齐参考仓库时切换到 Neo4j。
 
@@ -337,23 +307,6 @@ docker run -p 6379:6379 falkordb/falkordb
 uv pip install --python .venv-zep/bin/python -e third_party/graphiti[falkordb]
 ```
 
-运行命令：
-
-```bash
-# LOCOMO (10 samples × ~419 turns)
-.venv-zep/bin/python scripts/run_zep_locomo.py \
-    --config configs/experiments/zep_locomo.yaml
-
-# LongMemEval sample100 (100 samples × ~52 turns)
-.venv-zep/bin/python scripts/run_zep_longmemeval.py \
-    --config configs/experiments/zep_longmemeval_sample100.yaml
-
-# LongMemEval 全量 (~2083 samples)
-.venv-zep/bin/python scripts/run_zep_longmemeval.py \
-    --config configs/experiments/zep_longmemeval_sample100.yaml \
-    --data-path /raid5/zhiyangli/benchmark/LongMemEval/data/longmemeval_s_cleaned.json
-```
-
 如果使用独立 FalkorDB 服务而非嵌入式（Python 3.11 也可用）：
 
 ```bash
@@ -396,6 +349,13 @@ bash scripts/eval_memory_predictions.sh \
 ## 已知限制和性能分析
 
 ### 已修复问题
+
+0. **Graphiti edge schema 兼容性（已修复）**：旧版 robust client 参考了 Graphiti 0.24.x / MemoryData
+   的 `source_entity_id` / `target_entity_id` 格式，但本项目 submodule 为 0.29.2，模型按 prompt 返回
+   `source_entity_name` / `target_entity_name`。旧 normalizer 会把合法 edge 静默转换为空列表，因此旧
+   结果中的 `RELATES_TO=0` 不能证明模型没有抽取关系。当前仅修改本项目 adapter，保留新版 Graphiti
+   schema，不修改 `third_party/graphiti`；对应的 name-based schema 单元测试见
+   `tests/unit/test_methods/test_zep_edge_schema.py`。
 
 以下问题已通过参考 MemoryData 和 memory-in-the-llm-era 的实现得到解决：
 
@@ -468,18 +428,6 @@ src/ragbench/methods/memory/_run_zep_async.py
 - 退出时 redislite 的 `RuntimeWarning: coroutine shutdown was never awaited` 无害
 - **70B Llama-3 LOCOMO 旧运行无效（已定位）**：`zep__locomo__meta-llama-3-70b-instruct__seed42__top10__20260801-1708` 的 1,986 条 trace 均为 `add_episode_call_count=0`、无检索/answer prompt。根因不是 JSON decode：Graphiti 默认将每次内部抽取调用的 `max_tokens` 设为 16,384；8010 的 Llama-3-70B-Instruct 服务总 context window 为 8,192，连首条 episode（约 2,176 input tokens）也因预留 16K output 而被 vLLM 以 400 拒绝。`memory_llm_max_tokens` 默认保持 16,384 以复现旧配置；70B LoCoMo YAML 显式设为 1,024。隔离 smoke 已验证前 8 个 turn 可以完成 ingest、检索并回答 `LGBTQ support group.`。`RobustOpenAIGenericClient` 的 JSON repair 仍较 MemoryData `zep_local` 少 `NodeResolutions` / `EntitySummary` 的 schema normalization 与 fallback，后续正式重跑时仍应留意该独立风险。该 runner 同时已改为优先读取框架统一的 `qa["answers"]`（保留旧 `qa["answer"]` fallback）。
 
-## 运行命令
-
-```bash
-# LOCOMO (full)
-.venv-zep/bin/python scripts/run_zep_locomo.py \
-    --config configs/experiments/zep_locomo.yaml
-
-# LongMemEval demo (sample100)
-.venv-zep/bin/python scripts/run_zep_longmemeval.py \
-    --config configs/experiments/zep_longmemeval_sample100.yaml
-```
-
 ## Llama 3 70B-Instruct LOCOMO（正式运行）
 
 使用 embedding API `7999` 和隔离 Neo4j `bolt://localhost:7691`。
@@ -531,6 +479,80 @@ CUDA_VISIBLE_DEVICES='' TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; RID=<run_id>; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' bash scripts/eval_memory_predictions.sh --benchmark locomo --categories 1,2,3,4 --predictions "$R/predictions/$RID.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
 
+## Qwen2.5-7B edge-schema 修复后的重跑
+
+这次正式重跑不复用已有 Neo4j 数据库。使用独立容器 `neo4j-zep-7b-rerun`，Bolt 地址为
+`bolt://localhost:7700`，Browser 地址为 `http://localhost:7500`，数据与日志分别保存在
+`/raid5/lhz/neo4j-zep-7b-rerun/data` 和 `/raid5/lhz/neo4j-zep-7b-rerun/logs`。LLM 使用
+8009，embedding API 使用 7994；Neo4j 事务超时为 300 秒。两个 benchmark 串行执行，run ID 由 runner 自动生成。
+smoke 使用的是另一套临时 Neo4j（7720/7520），不会与本次正式运行混用。
+
+当前 7B 正式配置使用 `extraction_input_budget_tokens=28000` 和
+`memory_llm_max_tokens=2048`。前者限制主 extraction 请求中可带入的 previous-episode
+上下文，保留 current episode 原文；后者限制 Graphiti 内部 extraction/dedup 请求的输出预留。
+Qwen2.5-7B-Instruct 的 32K context 下，两个长样例 smoke 均无 400、skip 或空回答，但正式结果
+仍需以实际 run trace 为准。
+
+这两个外部服务需要在 runner 之前启动；runner 本身不会启动或管理它们：
+
+```bash
+# Qwen2.5-7B-Instruct answer/extraction LLM（8009）
+python -m vllm.entrypoints.openai.api_server \
+    --model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+    --host 0.0.0.0 \
+    --port 8009
+
+# Graphiti node/edge dedup embedding API（7994，当前使用 cuda:0）
+CUDA_VISIBLE_DEVICES=0 .venv-zep/bin/python scripts/serve_openai_embeddings.py \
+    --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 \
+    --host 127.0.0.1 \
+    --port 7994 \
+    --device cuda:0
+```
+
+可用下面的请求确认 embedding 服务返回 384 维向量：
+
+```bash
+curl http://localhost:7994/v1/embeddings -X POST \
+    -H "Content-Type: application/json" \
+    -d '{"input":"test","model":"all-MiniLM-L6-v2"}' \
+    | python3 -c "import sys,json; print(len(json.load(sys.stdin)['data'][0]['embedding']))"
+```
+
+如果需要从空实例重新创建服务：
+
+```bash
+docker rm -f neo4j-zep-7b-rerun
+docker run -d --name neo4j-zep-7b-rerun \
+    -p 7700:7687 -p 7500:7474 \
+    -e NEO4J_AUTH=neo4j/neo4jneo4j \
+    -e NEO4J_dbms_transaction_timeout=300s \
+    -e NEO4J_db_transaction_timeout=300s \
+    -v /raid5/lhz/neo4j-zep-7b-rerun/data:/data \
+    -v /raid5/lhz/neo4j-zep-7b-rerun/logs:/logs \
+    neo4j:5
+```
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+.venv-zep/bin/python scripts/run_zep_locomo.py --config configs/experiments/zep_locomo_7b_edgefix.yaml && \
+.venv-zep/bin/python scripts/run_zep_longmemeval.py --config configs/experiments/zep_mab_lme_7b_edgefix.yaml
+```
+
+LoCoMo 的配置只运行 C1--C4；MAB-LME 使用当前 MAB loader。两个配置均指向全新的 Neo4j，
+因此不会混入旧 Zep/DocQA 实验中的同名 sample group 数据。LoCoMo 的过滤现在在共享 async
+runner 的 QA loop 内生效：完整 conversation 仍只 ingest 一次，但 Cat5 不会再发起 search/answer
+请求，`metrics.n_questions` 也只统计 C1--C4。这样可以正确计入“共享 ingestion + C1--C4 查询”的总耗时。
+
 ### 2026-08-10：70B 归档 run 的 simplified 重评估
 
 选择修复后且非空的 LoCoMo（C1--C4）RID `zep__locomo__meta-llama-3-70b-instruct__seed42__top10__20260806-1146` 和 MAB-LME RID `zep__mab_lme__meta-llama-3-70b-instruct__seed42__top10__20260806-2337`。后者仍有 Graphiti extraction 超 8K 的已知缺陷，因此 simplified 分数仅作故障归档。两者使用 8009 Qwen2.5-7B-Instruct；LoCoMo 必须加 `--categories 1,2,3,4`。
+## 2026-08-16：Qwen2.5-14B 刷新结果评估
+
+使用 Qwen2.5-7B-Instruct @ `8006` 做 MAB-LME simplified 评估。LoCoMo 的本次 prediction 意外含 C5：runner 仅过滤 sample、而未把 `include_categories` 传入后续 QA loop。因此评估与开销统计必须显式限定 C1--C4，不能使用 run summary 的 1986-QA 聚合值。
+
+```bash
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; M=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/zep__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260813-1427.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model "$M"
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; M=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --categories 1,2,3,4 --predictions "$R/predictions/zep__locomo__qwen2.5-14b-instruct__seed42__top10__20260814-1407.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8007/v1 --simplify-model "$M"
+```
