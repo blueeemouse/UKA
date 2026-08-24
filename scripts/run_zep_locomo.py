@@ -159,7 +159,17 @@ def main() -> int:
     import asyncio
     from ragbench.methods.memory._run_zep_async import async_run
 
-    metrics = asyncio.run(async_run(samples, method_config, output_dir, run_id))
+    # Keep ingesting each complete conversation once, but apply the category
+    # filter inside the QA loop so excluded categories are never answered.
+    metrics = asyncio.run(
+        async_run(
+            samples,
+            method_config,
+            output_dir,
+            run_id,
+            include_categories=include_categories,
+        )
+    )
 
     _write_resolved_config(output_dir, run_id,
         experiment=experiment,

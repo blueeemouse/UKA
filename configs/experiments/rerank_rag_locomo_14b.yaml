@@ -8,7 +8,7 @@ dataset:
 llm:
   ref: configs/models/qwen25-14b-instruct-vllm.yaml
   overrides:
-    base_url: http://localhost:8008/v1
+    base_url: http://localhost:8006/v1
 embedder:
   ref: configs/models/all-minilm-l6-v2.yaml
 retriever:
@@ -16,7 +16,7 @@ retriever:
   rerank_top_k: 10
 reranker:
   model_name_or_path: /raid5/zhiyangli/model/bge-reranker-v2-m3
-  device: cuda
+  device: cuda:0
 metrics: []
 seed: 42
 include_categories: [1, 2, 3, 4]

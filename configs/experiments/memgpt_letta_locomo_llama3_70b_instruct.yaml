@@ -9,6 +9,8 @@ method:
     memory_llm_base_url: http://localhost:8010/v1
     memory_llm_context_window: 8192
     memory_embedding_base_url: http://localhost:7999/v1
+    # Complete Llama chat request input budget, after the chat template.
+    answer_request_input_budget_tokens: 7500
 dataset: {ref: configs/datasets/locomo.yaml}
 llm: {ref: configs/models/llama3-70b-instruct-vllm.yaml}
 embedder: {ref: configs/models/all-minilm-l6-v2.yaml}

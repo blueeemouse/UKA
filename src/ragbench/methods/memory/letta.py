@@ -4,7 +4,7 @@ import re
 import time
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -75,6 +75,10 @@ class MemGPTLettaConfig:
     delete_agent_on_finish: bool = True
     request_timeout_s: float = 120.0
     answer_max_tokens: int = 128
+    # Optional maximum for the complete chat request input, after the answer
+    # model's chat template has been applied. ``None`` preserves historical
+    # behavior and does not load a tokenizer.
+    answer_request_input_budget_tokens: int | None = None
     temperature: float = 0.0
     tool_return_max_chars: int = 2000
     max_archival_tokens: int = 8192
@@ -115,6 +119,7 @@ class MemGPTLettaMemoryMethod(RAGMethod):
         self._last_prepare_stats: dict[str, Any] = {}
         self._current_recall_memories: list[str] = []
         self._session_turn_ids_map: dict[str, list[str]] = {}
+        self._answer_tokenizer: Any | None = None
 
     def _base_url(self, url: str) -> str:
         return str(url or "").rstrip("/")
@@ -381,19 +386,163 @@ class MemGPTLettaMemoryMethod(RAGMethod):
             metadata=metadata,
         )
 
-    def _format_memories(self, docs: list[Document]) -> str:
-        lines = []
-        for index, doc in enumerate(docs, start=1):
-            timestamp = doc.metadata.get("created_at") or "unknown time"
-            score = f", score={doc.score:.4f}" if doc.score is not None else ""
-            lines.append(f"[{index}] ({timestamp}{score})\n{doc.text}")
+    @staticmethod
+    def _format_memory_block(doc: Document, index: int, text: str | None = None) -> str:
+        body = doc.text if text is None else text
+        timestamp = doc.metadata.get("created_at") or "unknown time"
+        score = f", score={doc.score:.4f}" if doc.score is not None else ""
+        return f"[{index}] ({timestamp}{score})\n{body}"
+
+    def _format_memory_blocks(self, blocks: list[tuple[int, Document, str]]) -> str:
+        lines = [self._format_memory_block(doc, index, text) for index, doc, text in blocks]
         return "\n\n".join(lines) if lines else "No specific memory found."
 
     @staticmethod
-    def _workflow_memory_text(docs: list[Document]) -> str:
-        """Match Memory-in: answer from passage text, not retrieval metadata."""
-        texts = [doc.text for doc in docs if doc.text]
+    def _format_workflow_memory_blocks(blocks: list[tuple[int, Document, str]]) -> str:
+        texts = [text for _, _, text in blocks if text]
         return "\n\n".join(texts) if texts else "No specific memory found."
+
+    def _answer_tokenizer_or_raise(self) -> Any:
+        if self._answer_tokenizer is not None:
+            return self._answer_tokenizer
+        model_name = getattr(self.answer_llm, "model", None)
+        if not isinstance(model_name, str) or not model_name.strip():
+            raise RuntimeError(
+                "answer_request_input_budget_tokens requires an answer LLM with a local `model` path "
+                "so Letta can load the exact answer tokenizer."
+            )
+        from transformers import AutoTokenizer
+
+        self._answer_tokenizer = AutoTokenizer.from_pretrained(model_name, local_files_only=True)
+        return self._answer_tokenizer
+
+    def _answer_request_token_count(self, prompt: str) -> int:
+        tokenizer = self._answer_tokenizer_or_raise()
+        input_ids = tokenizer.apply_chat_template(
+            [{"role": "user", "content": prompt}],
+            tokenize=True,
+            add_generation_prompt=True,
+        )
+        # Newer Transformers may return BatchEncoding({"input_ids": [[...]]})
+        # instead of a flat token-id list. Count actual IDs, never mapping keys.
+        if hasattr(input_ids, "keys") and "input_ids" in input_ids:
+            input_ids = input_ids["input_ids"]
+        if hasattr(input_ids, "tolist"):
+            input_ids = input_ids.tolist()
+        if input_ids and isinstance(input_ids[0], list):
+            input_ids = input_ids[0]
+        return len(input_ids)
+
+    def _plain_token_count(self, text: str) -> int:
+        tokenizer = self._answer_tokenizer_or_raise()
+        return len(tokenizer.encode(text, add_special_tokens=False))
+
+    def _truncate_doc_to_request_budget(
+        self,
+        *,
+        blocks: list[tuple[int, Document, str]],
+        rank: int,
+        doc: Document,
+        question: str,
+        budget: int,
+        format_blocks: Callable[[list[tuple[int, Document, str]]], str],
+    ) -> tuple[str, int] | None:
+        """Return the largest prefix of ``doc`` that fits the full chat request."""
+        tokenizer = self._answer_tokenizer_or_raise()
+        doc_token_ids = tokenizer.encode(doc.text, add_special_tokens=False)
+        if not doc_token_ids:
+            return None
+
+        low, high = 1, len(doc_token_ids)
+        best: tuple[str, int] | None = None
+        while low <= high:
+            middle = (low + high) // 2
+            prefix = tokenizer.decode(doc_token_ids[:middle], skip_special_tokens=False)
+            # The truncation itself is recorded in the trace audit.  Do not add a
+            # marker to the model-facing context: it consumes budget and is not
+            # evidence from the retrieved conversation.
+            candidate_blocks = [*blocks, (rank, doc, prefix)]
+            candidate_prompt = self.config.prompt_template.format(
+                memories=format_blocks(candidate_blocks),
+                question=question,
+            )
+            if self._answer_request_token_count(candidate_prompt) <= budget:
+                best = (prefix, middle)
+                low = middle + 1
+            else:
+                high = middle - 1
+        return best
+
+    def _build_answer_memory_context(
+        self,
+        docs: list[Document],
+        question: str,
+        *,
+        format_blocks: Callable[[list[tuple[int, Document, str]]], str],
+    ) -> tuple[str, dict[str, Any]]:
+        """Build an auditable, optionally budgeted memory block for an answer prompt."""
+        full_blocks = [(rank, doc, doc.text) for rank, doc in enumerate(docs, start=1)]
+        full_context = format_blocks(full_blocks)
+        budget = self.config.answer_request_input_budget_tokens
+        if budget is None:
+            return full_context, {}
+        if budget <= 0:
+            raise ValueError("answer_request_input_budget_tokens must be positive or null")
+
+        full_prompt = self.config.prompt_template.format(memories=full_context, question=question)
+        before_request_tokens = self._answer_request_token_count(full_prompt)
+        before_context_tokens = self._plain_token_count(full_context)
+
+        selected_blocks: list[tuple[int, Document, str]] = []
+        partial: dict[str, Any] | None = None
+        dropped_ranks: list[int] = []
+        for rank, doc, text in full_blocks:
+            candidate_blocks = [*selected_blocks, (rank, doc, text)]
+            candidate_context = format_blocks(candidate_blocks)
+            candidate_prompt = self.config.prompt_template.format(memories=candidate_context, question=question)
+            if self._answer_request_token_count(candidate_prompt) <= budget:
+                selected_blocks = candidate_blocks
+                continue
+
+            truncated = self._truncate_doc_to_request_budget(
+                blocks=selected_blocks,
+                rank=rank,
+                doc=doc,
+                question=question,
+                budget=budget,
+                format_blocks=format_blocks,
+            )
+            if truncated is not None:
+                partial_text, used_tokens = truncated
+                selected_blocks.append((rank, doc, partial_text))
+                partial = {
+                    "rank": rank,
+                    "doc_id": doc.doc_id,
+                    "original_tokens": self._plain_token_count(doc.text),
+                    "used_tokens": used_tokens,
+                }
+            dropped_ranks = list(range(rank + 1 if truncated is not None else rank, len(full_blocks) + 1))
+            break
+
+        sent_context = format_blocks(selected_blocks)
+        sent_prompt = self.config.prompt_template.format(memories=sent_context, question=question)
+        sent_request_tokens = self._answer_request_token_count(sent_prompt)
+        if sent_request_tokens > budget:
+            raise RuntimeError(
+                f"Letta answer request remains over budget: {sent_request_tokens} > {budget} tokens"
+            )
+        return sent_context, {
+            "answer_request_input_budget_tokens": budget,
+            "answer_request_input_tokens_before_budget": before_request_tokens,
+            "answer_request_input_tokens_sent": sent_request_tokens,
+            "answer_context_tokens_before_budget": before_context_tokens,
+            "answer_context_tokens_sent": self._plain_token_count(sent_context),
+            "answer_context_doc_ranks_sent": [rank for rank, _, _ in selected_blocks],
+            "answer_context_doc_ids_sent": [doc.doc_id for _, doc, _ in selected_blocks],
+            "answer_context_partially_used_doc": partial,
+            "answer_context_dropped_doc_ranks": dropped_ranks,
+            "answer_context_truncation_applied": bool(partial or dropped_ranks),
+        }
 
     @staticmethod
     def _first_sentence(text: str) -> str:
@@ -481,8 +630,13 @@ class MemGPTLettaMemoryMethod(RAGMethod):
         t0 = time.perf_counter()
         results, search_ms = self._search_passages(query.question)
         retrieved_docs = [self._result_to_doc(result) for result in results]
+        memory_context, context_audit = self._build_answer_memory_context(
+            retrieved_docs,
+            query.question,
+            format_blocks=self._format_memory_blocks,
+        )
         prompt = self.config.prompt_template.format(
-            memories=self._format_memories(retrieved_docs),
+            memories=memory_context,
             question=query.question,
         )
 
@@ -514,6 +668,7 @@ class MemGPTLettaMemoryMethod(RAGMethod):
                 "n_archival_memories": len(retrieved_docs),
                 "answer_llm_latency_ms": llm_ms,
                 **self._last_prepare_stats,
+                **context_audit,
             },
         )
         return Answer(text=response.text.strip()), trace
@@ -598,9 +753,14 @@ class MemGPTLettaMemoryMethod(RAGMethod):
         elif decision == "search_recall":
             search_source = "recall_disabled"
 
-        # 3. Answer — uses same prompt for archival and recall (like memory-in)
+        # 3. Answer — uses the same memory budget for archival and recall.
+        answer_memory_context, answer_context_audit = self._build_answer_memory_context(
+            retrieved_docs,
+            query.question,
+            format_blocks=self._format_workflow_memory_blocks,
+        )
         answer_prompt = self.config.prompt_template.format(
-            memories=self._workflow_memory_text(retrieved_docs),
+            memories=answer_memory_context,
             question=query.question,
         )
         answer_text, answer_tokens, answer_latency = self._call_llm(answer_prompt, max_tokens=self.config.answer_max_tokens)
@@ -615,13 +775,25 @@ class MemGPTLettaMemoryMethod(RAGMethod):
             results, fl = self._search_passages(query.question)
             retrieved_docs = [self._result_to_doc(r) for r in results]
             search_latency += fl
+            fallback_memory_context, fallback_context_audit = self._build_answer_memory_context(
+                retrieved_docs,
+                query.question,
+                format_blocks=self._format_workflow_memory_blocks,
+            )
             fallback_prompt = self.config.prompt_template.format(
-                memories=self._workflow_memory_text(retrieved_docs),
+                memories=fallback_memory_context,
                 question=query.question,
             )
             answer_text, ftok, al = self._call_llm(fallback_prompt, max_tokens=self.config.answer_max_tokens)
             add_tokens(ftok)
             fallback_latency = fl + al
+            # Trace must describe the final answer request, not the discarded
+            # first attempt.
+            answer_prompt = fallback_prompt
+            answer_context_audit = {
+                **fallback_context_audit,
+                "initial_answer_context": answer_context_audit,
+            }
 
         # 5. Curator
         curator_text, curator_tokens, curator_latency = self._workflow_curator(query.question, answer_text)
@@ -664,6 +836,7 @@ class MemGPTLettaMemoryMethod(RAGMethod):
                 "agent_name": self._current_agent_name,
                 "delete_agent_on_finish": self.config.delete_agent_on_finish,
                 **self._last_prepare_stats,
+                **answer_context_audit,
             },
         )
         return Answer(text=output_text), trace

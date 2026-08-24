@@ -234,6 +234,30 @@ class Mem0GMemoryMethod(RAGMethod):
                     return len(added)
         return 0
 
+    def _extract_graph_prepare_stats(self, add_result: Any) -> dict[str, int]:
+        if not isinstance(add_result, dict):
+            return {}
+        relations = add_result.get("relations")
+        if not isinstance(relations, dict):
+            return {}
+        stats = relations.get("stats")
+        if not isinstance(stats, dict):
+            stats = {}
+        extracted = {
+            key: int(value)
+            for key, value in stats.items()
+            if key in {
+                "entity_type_fallbacks",
+                "invalid_entity_items_skipped",
+                "invalid_relations_skipped",
+                "edge_write_failures",
+            }
+            and isinstance(value, int)
+        }
+        if relations.get("graph_degraded"):
+            extracted["graph_degraded_batches"] = 1
+        return extracted
+
     def _normalize_add_results(self, payload: Any) -> list[dict[str, Any]]:
         if isinstance(payload, list):
             return [item for item in payload if isinstance(item, dict)]
@@ -262,22 +286,33 @@ class Mem0GMemoryMethod(RAGMethod):
         add_call_count = 0
         batch_count = 0
         total_graph_entities = 0
+        graph_prepare_stats: dict[str, int] = defaultdict(int)
+        failed_batch_count = 0
+        failed_batch_error_types: set[str] = set()
         for user_id, speaker, messages in (
             (speaker_a_user_id, speaker_a, speaker_a_messages),
             (speaker_b_user_id, speaker_b, speaker_b_messages),
         ):
             for session_id, timestamp, batch, batch_turn_ids in self._session_batches(sample, messages, turn_ids):
-                result = self.memory.add(
-                    messages=batch,
-                    user_id=user_id,
-                    metadata={
-                        "sample_id": sample_id,
-                        "speaker": speaker,
-                        "session_id": session_id,
-                        "timestamp": timestamp,
-                    },
-                    infer=self.config.infer,
-                )
+                try:
+                    result = self.memory.add(
+                        messages=batch,
+                        user_id=user_id,
+                        metadata={
+                            "sample_id": sample_id,
+                            "speaker": speaker,
+                            "session_id": session_id,
+                            "timestamp": timestamp,
+                        },
+                        infer=self.config.infer,
+                    )
+                except Exception as error:
+                    # A vector-side failure leaves this batch's memory state
+                    # uncertain. Keep the loss local and ingest later batches.
+                    failed_batch_count += 1
+                    failed_batch_error_types.add(type(error).__name__)
+                    batch_count += 1
+                    continue
                 for add_result in self._normalize_add_results(result):
                     memory_id = str(add_result.get("id", "")).strip()
                     if memory_id and batch_turn_ids:
@@ -285,6 +320,8 @@ class Mem0GMemoryMethod(RAGMethod):
                 add_call_count += 1
                 batch_count += 1
                 total_graph_entities += self._extract_add_relations(result)
+                for key, value in self._extract_graph_prepare_stats(result).items():
+                    graph_prepare_stats[key] += value
 
         self._current_sample_id = sample_id
         self._current_speaker_a = speaker_a
@@ -295,6 +332,9 @@ class Mem0GMemoryMethod(RAGMethod):
             "memory_add_batch_count": batch_count,
             "prepare_token_usage_available": False,
             "graph_entities_added": total_graph_entities,
+            "memory_add_failed_batches": failed_batch_count,
+            "memory_add_failed_batch_error_types": sorted(failed_batch_error_types),
+            **dict(graph_prepare_stats),
         }
 
     def _extract_results(self, search_result: Any) -> list[dict[str, Any]]:

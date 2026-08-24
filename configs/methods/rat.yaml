@@ -10,5 +10,6 @@ config:
   query_tokens: 64
   revise_tokens: 512
   answer_max_tokens: 128
+  final_answer_input_budget_tokens: null
   temperature: 0.0
   draft_temperature: 0.2

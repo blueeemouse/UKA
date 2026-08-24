@@ -32,6 +32,14 @@ Answer briefly and directly based only on the context. The answer should be less
 _GRAPHITI_DEFAULT_PREVIOUS_EPISODE_LIMIT = 10
 
 
+def _select_qa_items(qa_items, include_categories: set[str] | None = None):
+    """Select answerable questions without changing the ingested conversation."""
+    items = list(qa_items)
+    if include_categories is None:
+        return items
+    return [qa for qa in items if str(qa.get("category")) in include_categories]
+
+
 def fmt_episode(turn: dict) -> str:
     return f"\n{turn.get('speaker', '')}: {turn.get('content', '')}"
 
@@ -212,6 +220,7 @@ async def process_sample(
     pred_file,
     trace_file,
     llm_model,
+    include_categories: set[str] | None = None,
     skip_community=False,
     answer_max_tokens=128,
     extraction_budgeter: _ExtractionPreviousContextBudget | None = None,
@@ -297,10 +306,13 @@ async def process_sample(
 
     sample_prompt_tokens = 0
     sample_completion_tokens = 0
-    for qa in sample.qa_items:
+    sample_question_count = 0
+    qa_items = _select_qa_items(sample.qa_items, include_categories)
+    for qa in qa_items:
         q = qa.get("question", "")
         if not q:
             continue
+        sample_question_count += 1
         at0 = time.perf_counter()
         search_t0 = time.perf_counter()
         results = await graphiti.search_(q, group_ids=[sample_id])
@@ -361,7 +373,7 @@ async def process_sample(
         sample_prompt_tokens += tok.get("prompt_tokens", 0)
         sample_completion_tokens += tok.get("completion_tokens", 0)
 
-    return sample_prompt_tokens, sample_completion_tokens
+    return sample_prompt_tokens, sample_completion_tokens, sample_question_count
 
 
 def create_graphiti(method_config: dict[str, Any]):
@@ -421,7 +433,14 @@ def create_graphiti(method_config: dict[str, Any]):
     return Graphiti(llm_client=llm, embedder=emb, cross_encoder=ce, graph_driver=drv, store_raw_episode_content=True)
 
 
-async def async_run(samples, method_config: dict[str, Any], output_dir: Path, run_id: str):
+async def async_run(
+    samples,
+    method_config: dict[str, Any],
+    output_dir: Path,
+    run_id: str,
+    *,
+    include_categories: set[str] | None = None,
+):
     from openai import AsyncOpenAI
 
     (output_dir / "predictions").mkdir(parents=True, exist_ok=True)
@@ -449,20 +468,21 @@ async def async_run(samples, method_config: dict[str, Any], output_dir: Path, ru
             sid = s.sample_id or s.qid
             print(f"[{i+1}/{len(samples)}] {sid}...", end=" ", flush=True)
             try:
-                pt, ct = await process_sample(
+                pt, ct, sample_nq = await process_sample(
                     s,
                     g,
                     ac,
                     pf,
                     tf,
                     llm_model,
+                    include_categories=include_categories,
                     skip_community=method_config.get("skip_community", False),
                     answer_max_tokens=int(method_config.get("answer_max_tokens", 128)),
                     extraction_budgeter=extraction_budgeter,
                 )
                 prompt_tokens_total += pt
                 completion_tokens_total += ct
-                nq += len(s.qa_items)
+                nq += sample_nq
                 print("done")
             except Exception as e:
                 errs += 1

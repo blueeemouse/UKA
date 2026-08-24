@@ -33,6 +33,33 @@ def _document_to_dict(document: Document) -> dict[str, Any]:
     }
 
 
+def _trace_token_totals(trace: Trace | None) -> tuple[int, int]:
+    """Return answer-request token totals while tolerating missing usage."""
+    if trace is None:
+        return 0, 0
+    usage = trace.token_usage or {}
+    return (
+        int(usage.get("prompt_tokens", 0) or 0),
+        int(usage.get("completion_tokens", 0) or 0),
+    )
+
+
+def _ensure_unique_sample_ids(samples: list[Sample]) -> None:
+    """Give duplicate raw qids stable runtime identities.
+
+    The benchmark qid remains unchanged in output.  This only prevents
+    sample-local runtimes, traces, and prediction joins from colliding when a
+    source dataset contains duplicate ids (currently one Novel row pair).
+    """
+    counts: dict[str, int] = {}
+    for sample in samples:
+        counts[sample.qid] = counts.get(sample.qid, 0) + 1
+
+    for row_index, sample in enumerate(samples):
+        if counts[sample.qid] > 1:
+            sample.sample_id = f"{sample.qid}__row{row_index:04d}"
+
+
 def run_document_qa_benchmark(
     method: RAGMethod,
     samples: Iterable[Sample],
@@ -54,12 +81,17 @@ def run_document_qa_benchmark(
     metrics_path = metrics_dir / f"{run_id}.json"
     em_scores: list[float] = []
     f1_scores: list[float] = []
+    latencies: list[float] = []
+    prompt_tokens_total = 0
+    completion_tokens_total = 0
     errors = 0
     t0 = time.perf_counter()
     sample_list = list(samples)
+    _ensure_unique_sample_ids(sample_list)
 
     with predictions_path.open("w", encoding="utf-8") as predictions_file, traces_path.open("w", encoding="utf-8") as traces_file:
         for sample in tqdm(sample_list, desc=run_id, disable=not progress):
+            sample_id = sample.sample_id or sample.qid
             trace: Trace | None = None
             prediction = ""
             error: str | None = None
@@ -68,7 +100,7 @@ def run_document_qa_benchmark(
                 query = Query(
                     qid=sample.qid,
                     question=sample.question,
-                    metadata={**sample.metadata, "sample_id": sample.qid, "supporting_doc_ids": sample.supporting_doc_ids},
+                    metadata={**sample.metadata, "sample_id": sample_id, "supporting_doc_ids": sample.supporting_doc_ids},
                 )
                 answer, trace = method.answer(query)
                 prediction = answer.text
@@ -86,8 +118,13 @@ def run_document_qa_benchmark(
             em, f1 = best_score(prediction, sample.answers)
             em_scores.append(em)
             f1_scores.append(f1)
+            if trace is not None and trace.latency_ms is not None:
+                latencies.append(trace.latency_ms)
+            prompt_tokens, completion_tokens = _trace_token_totals(trace)
+            prompt_tokens_total += prompt_tokens
+            completion_tokens_total += completion_tokens
             predictions_file.write(json.dumps({
-                "sample_id": sample.qid,
+                "sample_id": sample_id,
                 "qid": sample.qid,
                 "question": sample.question,
                 "gold_answers": sample.answers,
@@ -99,7 +136,7 @@ def run_document_qa_benchmark(
             }, ensure_ascii=False) + "\n")
             if trace is not None:
                 traces_file.write(json.dumps({
-                    "sample_id": sample.qid,
+                    "sample_id": sample_id,
                     "qid": sample.qid,
                     "retrieved_docs": [_document_to_dict(document) for document in trace.retrieved_docs],
                     "prompt": trace.prompt,
@@ -114,6 +151,9 @@ def run_document_qa_benchmark(
         "n_samples": len(sample_list),
         "n_errors": errors,
         "wall_clock_s": time.perf_counter() - t0,
+        "avg_latency_ms": (sum(latencies) / len(latencies)) if latencies else None,
+        "prompt_tokens_total": prompt_tokens_total,
+        "completion_tokens_total": completion_tokens_total,
         "qa": aggregate(em_scores, f1_scores),
     }
     metrics_path.write_text(json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8")

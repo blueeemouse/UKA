@@ -111,6 +111,27 @@ uv pip install --python .venv-mem0/bin/python -e "third_party/mem0" -e .
 
 上面的环境只用于运行方法和生成 predictions/traces/runtime metrics，不安装完整评估依赖。这样可以避免不同 memory 方法环境和评估环境混在一起。
 
+### Document-QA parquet support
+
+Mem0/A-MEM 的 document-QA 变体读取 HotpotQA 和 TriviaQA 的 parquet
+数据。两个既有方法环境均固定补充 `pyarrow==22.0.0`，安装时必须保留
+`--no-deps`，以避免解析或变更已有方法依赖：
+
+```bash
+uv pip install --python .venv-mem0/bin/python --no-deps pyarrow==22.0.0
+uv pip install --python .venv-amem/bin/python --no-deps pyarrow==22.0.0
+```
+
+安装后的精确环境快照为：
+
+```text
+envs/mem0-docqa-freeze.txt
+envs/amem-docqa-freeze.txt
+```
+
+安装前后已核对：两个环境都仅新增 `pyarrow==22.0.0`，没有升级、降级或
+移除其他 Python 包。
+
 如果后续要复现 Mem0 官方 README 中提到的 enhanced hybrid search、BM25 keyword matching 或 entity extraction，再单独安装 NLP extra 和 spaCy 模型：
 
 ```bash

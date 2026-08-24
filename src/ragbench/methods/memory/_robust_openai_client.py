@@ -210,29 +210,53 @@ def _normalize_edge_items(items) -> dict[str, list[dict[str, Any]]]:
     for item in items or []:
         if not isinstance(item, dict):
             continue
-        src = _coerce_int(item.get("source_entity_id") or item.get("source_id")
-                          or item.get("source") or item.get("source_node_id"))
-        tgt = _coerce_int(item.get("target_entity_id") or item.get("target_id")
-                          or item.get("target") or item.get("target_node_id"))
+
+        # Graphiti <= 0.24 used numeric entity IDs here.  The version pinned by
+        # this repository (0.29.x) uses the entity names from the ENTITIES list
+        # instead.  Keep the current Graphiti schema intact; numeric IDs cannot
+        # be safely converted without the entity list, so legacy ID-only items
+        # are ignored rather than emitted as an invalid response model.
+        src = item.get("source_entity_name") or item.get("source_name")
+        tgt = item.get("target_entity_name") or item.get("target_name")
+        if not isinstance(src, str) or not src.strip():
+            src = item.get("source") if isinstance(item.get("source"), str) else None
+        if not isinstance(tgt, str) or not tgt.strip():
+            tgt = item.get("target") if isinstance(item.get("target"), str) else None
+        if isinstance(src, str):
+            src = src.strip()
+        if isinstance(tgt, str):
+            tgt = tgt.strip()
+
         fact = (item.get("fact") or item.get("description")
                 or item.get("sentence") or item.get("text"))
-        if (src is None or tgt is None or src == tgt
+        if (not src or not tgt or src.casefold() == tgt.casefold()
                 or not isinstance(fact, str) or not fact.strip()):
             continue
         relation = _normalize_relation_type(
             item.get("relation_type") or item.get("predicate")
             or item.get("relation") or item.get("edge_type") or item.get("type"))
-        key = (relation, src, tgt, fact.strip().lower())
+        episode_indices = []
+        raw_episode_indices = item.get("episode_indices")
+        if isinstance(raw_episode_indices, list):
+            episode_indices = [
+                index for index in (_coerce_int(value) for value in raw_episode_indices)
+                if index is not None
+            ]
+        if not episode_indices:
+            episode_indices = [0]
+
+        key = (relation, src.casefold(), tgt.casefold(), fact.strip().lower())
         if key in seen:
             continue
         seen.add(key)
         normalized.append({
+            "source_entity_name": src,
+            "target_entity_name": tgt,
             "relation_type": relation,
-            "source_entity_id": src,
-            "target_entity_id": tgt,
             "fact": fact.strip(),
             "valid_at": item.get("valid_at") or item.get("start_time"),
             "invalid_at": item.get("invalid_at") or item.get("end_time"),
+            "episode_indices": episode_indices,
         })
         if len(normalized) >= 24:
             break
@@ -273,7 +297,9 @@ def _normalize_payload_for_schema(parsed, response_model) -> Any:
                 if k in parsed:
                     return _normalize_edge_items(parsed[k])
             if any(k in parsed for k in ("relation_type", "predicate", "relation",
-                                          "source_entity_id", "target_entity_id", "fact")):
+                                          "source_entity_id", "target_entity_id",
+                                          "source_entity_name", "target_entity_name",
+                                          "source_name", "target_name", "fact")):
                 return _normalize_edge_items([parsed])
         return _normalize_edge_items(parsed if isinstance(parsed, list) else [])
 

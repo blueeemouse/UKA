@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Any
 
 from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
@@ -88,6 +89,10 @@ class RATConfig:
     query_tokens: int = 64
     revise_tokens: int = 512
     answer_max_tokens: int = 128
+    # Optional maximum for the complete final chat request input, after the
+    # answer model's chat template (including FINAL_SYSTEM) is applied. ``None``
+    # preserves historical behavior and does not load a tokenizer.
+    final_answer_input_budget_tokens: int | None = None
     temperature: float = 0.0
     draft_temperature: float = 0.2
 
@@ -102,6 +107,7 @@ class RAT(RAGMethod):
         self.retriever = retriever
         self.llm = llm
         self.config = config or RATConfig()
+        self._answer_tokenizer: Any | None = None
 
     def _chunk(self, docs: list[Document]) -> list[Document]:
         if self.config.chunk_mode == "paragraph":
@@ -133,6 +139,145 @@ class RAT(RAGMethod):
             f"[{index}] Title: {doc.title or doc.doc_id}\n{doc.text}"
             for index, doc in enumerate(docs, start=1)
         )
+
+    def _answer_tokenizer_or_raise(self) -> Any:
+        if self._answer_tokenizer is not None:
+            return self._answer_tokenizer
+        model_name = getattr(self.llm, "model", None)
+        if not isinstance(model_name, str) or not model_name.strip():
+            raise RuntimeError(
+                "final_answer_input_budget_tokens requires an answer LLM with a local `model` path "
+                "so RAT can load the exact answer tokenizer."
+            )
+        from transformers import AutoTokenizer
+
+        self._answer_tokenizer = AutoTokenizer.from_pretrained(model_name, local_files_only=True)
+        return self._answer_tokenizer
+
+    def _final_request_token_count(self, prompt: str) -> int:
+        tokenizer = self._answer_tokenizer_or_raise()
+        input_ids = tokenizer.apply_chat_template(
+            [
+                {"role": "system", "content": FINAL_SYSTEM},
+                {"role": "user", "content": prompt},
+            ],
+            tokenize=True,
+            add_generation_prompt=True,
+        )
+        # Newer ``transformers`` tokenizers may return a BatchEncoding rather
+        # than a bare list from ``apply_chat_template``.  ``len`` on that
+        # mapping is the number of fields (normally ``input_ids`` and
+        # ``attention_mask``), not the number of request tokens.
+        if hasattr(input_ids, "get"):
+            encoded_ids = input_ids.get("input_ids")
+            if encoded_ids is not None:
+                input_ids = encoded_ids
+        if hasattr(input_ids, "tolist"):
+            input_ids = input_ids.tolist()
+        if input_ids and isinstance(input_ids[0], list):
+            input_ids = input_ids[0]
+        return len(input_ids)
+
+    def _plain_token_count(self, text: str) -> int:
+        return len(self._answer_tokenizer_or_raise().encode(text, add_special_tokens=False))
+
+    @staticmethod
+    def _format_context_blocks(blocks: list[tuple[int, Document, str]]) -> str:
+        return RAT._format_context([replace(doc, text=text) for _, doc, text in blocks])
+
+    def _final_prompt(self, blocks: list[tuple[int, Document, str]], draft: str, question: str) -> str:
+        return FINAL_TEMPLATE.format(
+            context=self._format_context_blocks(blocks), draft=draft, question=question
+        )
+
+    def _truncate_doc_to_final_budget(
+        self,
+        *,
+        blocks: list[tuple[int, Document, str]],
+        rank: int,
+        doc: Document,
+        draft: str,
+        question: str,
+        budget: int,
+    ) -> tuple[str, int] | None:
+        """Return the largest leading document prefix that fits the final request."""
+        tokenizer = self._answer_tokenizer_or_raise()
+        doc_token_ids = tokenizer.encode(doc.text, add_special_tokens=False)
+        if not doc_token_ids:
+            return None
+        low, high = 1, len(doc_token_ids)
+        best: tuple[str, int] | None = None
+        while low <= high:
+            middle = (low + high) // 2
+            prefix = tokenizer.decode(doc_token_ids[:middle], skip_special_tokens=False)
+            candidate_prompt = self._final_prompt([*blocks, (rank, doc, prefix)], draft, question)
+            if self._final_request_token_count(candidate_prompt) <= budget:
+                best = (prefix, middle)
+                low = middle + 1
+            else:
+                high = middle - 1
+        return best
+
+    def _build_final_context(
+        self, docs: list[Document], draft: str, question: str
+    ) -> tuple[str, dict[str, Any]]:
+        """Build the final RAT evidence block, optionally bounded by full chat input."""
+        full_blocks = [(rank, doc, doc.text) for rank, doc in enumerate(docs, start=1)]
+        full_context = self._format_context_blocks(full_blocks)
+        budget = self.config.final_answer_input_budget_tokens
+        if budget is None:
+            return full_context, {}
+        if budget <= 0:
+            raise ValueError("final_answer_input_budget_tokens must be positive or null")
+
+        before_prompt = self._final_prompt(full_blocks, draft, question)
+        before_request_tokens = self._final_request_token_count(before_prompt)
+        selected_blocks: list[tuple[int, Document, str]] = []
+        partial: dict[str, Any] | None = None
+        dropped_ranks: list[int] = []
+        for rank, doc, text in full_blocks:
+            candidate_blocks = [*selected_blocks, (rank, doc, text)]
+            if self._final_request_token_count(self._final_prompt(candidate_blocks, draft, question)) <= budget:
+                selected_blocks = candidate_blocks
+                continue
+            truncated = self._truncate_doc_to_final_budget(
+                blocks=selected_blocks,
+                rank=rank,
+                doc=doc,
+                draft=draft,
+                question=question,
+                budget=budget,
+            )
+            if truncated is not None:
+                partial_text, used_tokens = truncated
+                selected_blocks.append((rank, doc, partial_text))
+                partial = {
+                    "rank": rank,
+                    "doc_id": doc.doc_id,
+                    "original_tokens": self._plain_token_count(doc.text),
+                    "used_tokens": used_tokens,
+                }
+            dropped_ranks = list(range(rank + 1 if truncated is not None else rank, len(full_blocks) + 1))
+            break
+
+        sent_context = self._format_context_blocks(selected_blocks)
+        sent_request_tokens = self._final_request_token_count(
+            self._final_prompt(selected_blocks, draft, question)
+        )
+        if sent_request_tokens > budget:
+            raise RuntimeError(f"RAT final answer request remains over budget: {sent_request_tokens} > {budget}")
+        return sent_context, {
+            "final_answer_input_budget_tokens": budget,
+            "final_answer_request_input_tokens_before_budget": before_request_tokens,
+            "final_answer_request_input_tokens_sent": sent_request_tokens,
+            "final_answer_context_tokens_before_budget": self._plain_token_count(full_context),
+            "final_answer_context_tokens_sent": self._plain_token_count(sent_context),
+            "final_answer_context_doc_ranks_sent": [rank for rank, _, _ in selected_blocks],
+            "final_answer_context_doc_ids_sent": [doc.doc_id for _, doc, _ in selected_blocks],
+            "final_answer_context_partially_used_doc": partial,
+            "final_answer_context_dropped_doc_ranks": dropped_ranks,
+            "final_answer_context_truncation_applied": bool(partial or dropped_ranks),
+        }
 
     @staticmethod
     def _add_usage(usage: dict[str, int], response: object) -> None:
@@ -201,8 +346,11 @@ class RAT(RAGMethod):
             )
 
         final_docs = list(retrieved_by_id.values())[: max(self.config.top_k, 1) * self.config.max_steps]
+        final_context, final_context_audit = self._build_final_context(
+            final_docs, answer_draft, query.question
+        )
         final_prompt = FINAL_TEMPLATE.format(
-            context=self._format_context(final_docs), draft=answer_draft, question=query.question
+            context=final_context, draft=answer_draft, question=query.question
         )
         final_response = self.llm.complete(
             final_prompt,
@@ -225,6 +373,7 @@ class RAT(RAGMethod):
                 "generated_queries": generated_queries,
                 "revisions": revisions,
                 "revised_draft": answer_draft,
+                **final_context_audit,
             },
         )
         return Answer(text=final_response.text), trace

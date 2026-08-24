@@ -4,6 +4,7 @@ method:
   ref: configs/methods/mem0_g_neo4j_14b.yaml
   overrides:
     memory_llm_base_url: http://localhost:8007/v1
+    neo4j_url: bolt://localhost:7697
 dataset:
   ref: configs/datasets/locomo.yaml
 llm:

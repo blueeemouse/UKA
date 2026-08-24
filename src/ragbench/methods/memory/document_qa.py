@@ -7,6 +7,7 @@ speaker, user preference, or event-time semantics to fabricate.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from ...core.types import Document, Sample
 
 
@@ -62,6 +63,127 @@ def format_document_qa_context(documents: list[Document]) -> str:
         title = str(source_title or document.title or document.doc_id)
         parts.append(f"[{index}] Title: {title}\n{document.text}")
     return "\n\n".join(parts)
+
+
+def fit_document_qa_answer_prompt(
+    documents: list[Document],
+    *,
+    question: str,
+    system_prompt: str,
+    prompt_template: str,
+    tokenizer: object | None,
+    input_budget_tokens: int | None,
+) -> tuple[str, list[Document], dict[str, object]]:
+    """Fit the complete DocQA chat request while preserving retrieval ranking.
+
+    ``documents`` remains the unmodified retrieval result.  The returned list
+    is only the evidence actually sent to the answer LLM.  Documents are added
+    in rank order; the first document that does not fit may be prefix-truncated
+    and all later documents are dropped.  Counting uses the target tokenizer's
+    chat template, including system prompt and generation prompt.
+    """
+
+    def build_prompt(sent_documents: list[Document]) -> tuple[str, str]:
+        context = format_document_qa_context(sent_documents) or "No retrieved documents."
+        return prompt_template.format(context=context, question=question), context
+
+    def chat_token_count(user_prompt: str) -> int:
+        if tokenizer is None:
+            raise RuntimeError("An answer tokenizer is required when answer input budgeting is enabled.")
+        encoded = tokenizer.apply_chat_template(  # type: ignore[attr-defined]
+            [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            tokenize=True,
+            add_generation_prompt=True,
+        )
+        token_ids = encoded.get("input_ids") if hasattr(encoded, "get") else encoded
+        if hasattr(token_ids, "tolist"):
+            token_ids = token_ids.tolist()
+        if token_ids and isinstance(token_ids[0], list):
+            token_ids = token_ids[0]
+        return len(token_ids)
+
+    def context_token_count(context: str) -> int:
+        if tokenizer is None:
+            return 0
+        return len(tokenizer.encode(context, add_special_tokens=False))  # type: ignore[attr-defined]
+
+    full_prompt, full_context = build_prompt(documents)
+    before_request_tokens = chat_token_count(full_prompt) if input_budget_tokens is not None else None
+    audit: dict[str, object] = {
+        "answer_input_budget_tokens": input_budget_tokens,
+        "answer_request_input_tokens_before_budget": before_request_tokens,
+        "answer_request_input_tokens_sent": before_request_tokens,
+        "answer_context_tokens_before_budget": context_token_count(full_context),
+        "answer_context_tokens_sent": context_token_count(full_context),
+        "answer_context_doc_ranks_sent": list(range(1, len(documents) + 1)),
+        "answer_context_doc_ids_sent": [str(document.doc_id) for document in documents],
+        "answer_context_partially_used_doc": None,
+        "answer_context_dropped_doc_ranks": [],
+    }
+    if input_budget_tokens is None or before_request_tokens is None or before_request_tokens <= input_budget_tokens:
+        return full_prompt, list(documents), audit
+    if input_budget_tokens <= 0:
+        raise ValueError("answer_input_budget_tokens must be positive or null")
+
+    selected: list[Document] = []
+    partial: dict[str, object] | None = None
+    dropped_ranks: list[int] = []
+    for rank, document in enumerate(documents, 1):
+        candidate = [*selected, document]
+        candidate_prompt, _candidate_context = build_prompt(candidate)
+        if chat_token_count(candidate_prompt) <= input_budget_tokens:
+            selected.append(document)
+            continue
+
+        # Only the first overflowing document may be partially included.  This
+        # preserves the higher-ranked evidence and makes the trace auditable.
+        source_tokens = tokenizer.encode(document.text, add_special_tokens=False)  # type: ignore[attr-defined]
+        low, high = 0, len(source_tokens)
+        best_count = 0
+        best_document: Document | None = None
+        while low <= high:
+            middle = (low + high) // 2
+            prefix = tokenizer.decode(  # type: ignore[attr-defined]
+                source_tokens[:middle],
+                skip_special_tokens=True,
+                clean_up_tokenization_spaces=False,
+            ).strip()
+            candidate_document = replace(document, text=prefix)
+            candidate_prompt, _ = build_prompt([*selected, candidate_document])
+            if chat_token_count(candidate_prompt) <= input_budget_tokens:
+                best_count = middle
+                best_document = candidate_document
+                low = middle + 1
+            else:
+                high = middle - 1
+
+        if best_document is not None and best_count > 0:
+            selected.append(best_document)
+            partial = {
+                "rank": rank,
+                "doc_id": str(document.doc_id),
+                "original_tokens": len(source_tokens),
+                "used_tokens": best_count,
+            }
+        dropped_ranks = list(range(rank + 1, len(documents) + 1))
+        break
+
+    sent_prompt, sent_context = build_prompt(selected)
+    sent_request_tokens = chat_token_count(sent_prompt)
+    audit.update(
+        {
+            "answer_request_input_tokens_sent": sent_request_tokens,
+            "answer_context_tokens_sent": context_token_count(sent_context),
+            "answer_context_doc_ranks_sent": list(range(1, len(selected) + 1)),
+            "answer_context_doc_ids_sent": [str(document.doc_id) for document in selected],
+            "answer_context_partially_used_doc": partial,
+            "answer_context_dropped_doc_ranks": dropped_ranks,
+        }
+    )
+    return sent_prompt, selected, audit
 
 
 def render_document(document: Document) -> str:
