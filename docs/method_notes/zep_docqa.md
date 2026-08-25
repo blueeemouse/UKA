@@ -69,6 +69,11 @@ load one subset -> add every corpus chunk once -> search the same Graphiti group
 结果文件中的 qid。global runner 的 `qa` 使用框架相同的 `best_score`/`aggregate`，并附加 GraphRAG-Bench 的
 `long_form` 与 `long_form_by_type` 指标。
 
+question-local runner 现在也在每题 answer 请求结束后直接调用同一个
+`ragbench.metrics.em_f1.best_score`，将逐题 `em`/`f1` 写入 predictions，并在最终 metrics
+写入 `qa` 汇总。这样 HotpotQA、2Wiki、TriviaQA、FRAMES 的新运行不再依赖事后脚本才能得到
+标准 EM/F1；历史运行仍可使用 `scripts/eval_zep_document_qa.py` 重新评估。
+
 真实小语料 smoke（2026-08-22）临时使用 Qwen 7B `8006`、现成 GPU embedding `7994`、现成 Neo4j Bolt `7702`，加载 medical
 subset 的真实问题和 loader 生成的 chunk，仅将 corpus 截为 2 个 chunk 以避免把正式数百次 extraction 当作 smoke：
 `n_samples=1`、`n_corpus_documents=2`、`errors=0`、`n_ingest_failures=0`。这证明了真实 LLM/embedding/Neo4j

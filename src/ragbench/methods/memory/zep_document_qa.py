@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from ...metrics.em_f1 import aggregate, best_score
 from ._run_zep_async import (
     _ExtractionPreviousContextBudget,
     create_graphiti,
@@ -160,10 +161,15 @@ async def process_document_qa_sample(
     }
     if ingestion_budget_summary is not None:
         extra["ingestion_previous_context_budget"] = ingestion_budget_summary
-    pred_file.write(json.dumps({"sample_id": sample_id, "qid": sample.qid, "question": sample.question, "gold_answers": sample.answers, "supporting_doc_ids": sample.supporting_doc_ids, "prediction": pred, "error": error}, ensure_ascii=False) + "\n")
+    # Keep sample-scoped Zep aligned with the regular document-QA runners:
+    # score immediately after the answer is produced, using the best score
+    # over all acceptable gold answers.  This only adds output fields and does
+    # not affect ingestion, retrieval, or answer generation.
+    em, f1 = best_score(pred, sample.answers)
+    pred_file.write(json.dumps({"sample_id": sample_id, "qid": sample.qid, "question": sample.question, "gold_answers": sample.answers, "supporting_doc_ids": sample.supporting_doc_ids, "prediction": pred, "error": error, "em": em, "f1": f1}, ensure_ascii=False) + "\n")
     trace_file.write(json.dumps({"sample_id": sample_id, "qid": sample.qid, "retrieved_docs": docs, "prompt": prompt, "raw_completion": pred, "token_usage": usage, "latency_ms": (time.perf_counter()-t0)*1000.0, "extra": extra}, ensure_ascii=False) + "\n")
     pred_file.flush(); trace_file.flush()
-    return usage
+    return usage, em, f1
 
 
 async def async_run_document_qa(samples, method_config: dict[str, Any], output_dir, run_id: str):
@@ -191,11 +197,13 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
         else None
     )
     t0 = time.perf_counter(); prompt_tokens = completion_tokens = errors = 0
+    em_scores: list[float] = []
+    f1_scores: list[float] = []
     with (output_dir/"predictions"/f"{run_id}.jsonl").open("w") as pf, (output_dir/"traces"/f"{run_id}.jsonl").open("w") as tf:
         for index, sample in enumerate(samples, 1):
             print(f"[{index}/{len(samples)}] {sample.qid}...", end=" ", flush=True)
             try:
-                usage = await process_document_qa_sample(
+                usage, em, f1 = await process_document_qa_sample(
                     sample,
                     graphiti,
                     client,
@@ -212,11 +220,12 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
                     extraction_budgeter=extraction_budgeter,
                 )
                 prompt_tokens += usage["prompt_tokens"]; completion_tokens += usage["completion_tokens"]
+                em_scores.append(em); f1_scores.append(f1)
                 print("done")
             except Exception as exc:
                 errors += 1; print(f"ERROR: {exc}")
     await graphiti.close()
-    metrics = {"run_id": run_id, "n_samples": len(samples), "n_questions": len(samples), "errors": errors, "wall_clock_s": time.perf_counter()-t0, "prompt_tokens_total": prompt_tokens, "completion_tokens_total": completion_tokens}
+    metrics = {"run_id": run_id, "n_samples": len(samples), "n_questions": len(samples), "errors": errors, "wall_clock_s": time.perf_counter()-t0, "prompt_tokens_total": prompt_tokens, "completion_tokens_total": completion_tokens, "qa": aggregate(em_scores, f1_scores)}
     (output_dir/"metrics"/f"{run_id}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     return metrics
 
