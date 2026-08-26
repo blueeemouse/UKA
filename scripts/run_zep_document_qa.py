@@ -11,6 +11,7 @@ from ragbench.data.loaders.hotpotqa import load_hotpotqa
 from ragbench.data.loaders.frames import load_frames
 from ragbench.data.loaders.graphrag_bench import load_graphrag_bench
 from ragbench.data.loaders.multihoprag import load_multihoprag
+from ragbench.data.loaders.natural_questions import load_natural_questions
 from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.core.types import Sample
@@ -76,6 +77,12 @@ def main():
             max_chars=int(dcfg.get("chunk_chars", 1800)),
             overlap_chars=int(dcfg.get("chunk_overlap_chars", 200)),
             attach_corpus=True,
+        )
+    elif dcfg["loader"] == "nq_html":
+        samples = load_natural_questions(
+            dcfg["path"],
+            n_samples=dcfg.get("n_samples"),
+            skip_empty=bool(dcfg.get("skip_empty", True)),
         )
     else:
         raise ValueError(dcfg["loader"])

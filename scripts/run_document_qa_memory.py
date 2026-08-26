@@ -29,6 +29,7 @@ from ragbench.data.loaders.hotpotqa import load_hotpotqa
 from ragbench.data.loaders.frames import load_frames
 from ragbench.data.loaders.graphrag_bench import load_graphrag_bench
 from ragbench.data.loaders.multihoprag import load_multihoprag
+from ragbench.data.loaders.natural_questions import load_natural_questions
 from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.llm.local_vllm import LocalVLLMClient
@@ -120,6 +121,12 @@ def _load_samples(dataset: dict[str, Any]):
             max_chars=int(config.get("chunk_chars", 1800)),
             overlap_chars=int(config.get("chunk_overlap_chars", 200)),
             attach_corpus=True,
+        )
+    if loader == "nq_html":
+        return load_natural_questions(
+            config["path"],
+            n_samples=config.get("n_samples"),
+            skip_empty=bool(config.get("skip_empty", True)),
         )
     raise ValueError(f"Unsupported document-QA loader: {loader}")
 

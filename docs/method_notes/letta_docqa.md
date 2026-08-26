@@ -172,3 +172,11 @@ ss -ltn '( sport = :7990 or sport = :8286 or sport = :5435 )'
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_multihoprag.yaml --n-samples 1000 --scope shared --output-dir "$R" --llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1
 ```
+
+## NQ-HTML 正式运行（n1000，Qwen 7B）
+
+复用已验证的 Letta REST `8284`、PostgreSQL/pgvector `5433` 和 Letta 专用 embedding API `7995`；answer/memory LLM 使用 `8006`。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_nq_html.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
+```

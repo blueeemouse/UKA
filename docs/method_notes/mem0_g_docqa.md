@@ -116,3 +116,19 @@ subset 串行执行：
 .venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_g_docqa_graphrag_bench_medical.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1 &&
 .venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_g_docqa_graphrag_bench_novel.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1
 ```
+
+## NQ-HTML 正式运行（n1000，Qwen 7B）
+
+正式运行使用独立 Neo4j `neo4j-mem0g-docqa-nq-html`（Bolt `7709`，HTTP `7509`），不复用 Zep 或其它 benchmark 的图数据库。
+Mem0-G 使用本地 embedding；answer/memory LLM 使用带 tool-call 的 `8007`。
+
+```bash
+mkdir -p /raid5/lhz/neo4j/mem0g-docqa-nq-html/data /raid5/lhz/neo4j/mem0g-docqa-nq-html/logs
+docker run -d --name neo4j-mem0g-docqa-nq-html -p 7709:7687 -p 7509:7474 -e NEO4J_AUTH=neo4j/neo4jneo4j -v /raid5/lhz/neo4j/mem0g-docqa-nq-html/data:/data -v /raid5/lhz/neo4j/mem0g-docqa-nq-html/logs:/logs neo4j:5
+```
+
+正式 runner 不手动指定 run ID：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_g_docqa_nq_html.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```

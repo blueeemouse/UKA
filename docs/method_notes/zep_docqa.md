@@ -228,3 +228,19 @@ R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_twowikimultihopqa.yaml --output-dir "$R" && \
 .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_triviaqa.yaml --output-dir "$R"
 ```
+
+## NQ-HTML 正式运行（n1000，Qwen 7B）
+
+NQ-HTML 使用独立 Neo4j `neo4j-zep-docqa-nq-html`（Bolt `7708`，HTTP `7508`）和独立 embedding API `7994`。
+启动命令如下：
+
+```bash
+mkdir -p /raid5/lhz/neo4j/zep-docqa-nq-html/data /raid5/lhz/neo4j/zep-docqa-nq-html/logs
+docker run -d --name neo4j-zep-docqa-nq-html -p 7708:7687 -p 7508:7474 -e NEO4J_AUTH=neo4j/neo4jneo4j -v /raid5/lhz/neo4j/zep-docqa-nq-html/data:/data -v /raid5/lhz/neo4j/zep-docqa-nq-html/logs:/logs neo4j:5
+```
+
+embedding API `7994` 已由 `.venv-zep` 使用 GPU 启动；正式 runner 使用 `8006`，不手动指定 run ID：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_nq_html.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1
+```
