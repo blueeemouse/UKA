@@ -13,7 +13,12 @@ from tqdm import tqdm
 from ..core.method import RAGMethod
 from ..core.types import Query, Sample, Trace
 from ..metrics.em_f1 import aggregate, best_score
-from .run_document_qa_benchmark import _document_to_dict, _ensure_unique_sample_ids, _json_default
+from .run_document_qa_benchmark import (
+    _document_to_dict,
+    _ensure_unique_sample_ids,
+    _json_default,
+    _trace_token_totals,
+)
 
 
 def _metric_tokens(text: str) -> list[str]:
@@ -125,6 +130,9 @@ def run_document_qa_global_benchmark(
             )
     em_scores: list[float] = []
     f1_scores: list[float] = []
+    latencies: list[float] = []
+    prompt_tokens_total = 0
+    completion_tokens_total = 0
     errors = 0
     prediction_rows: list[dict[str, Any]] = []
     t0 = time.perf_counter()
@@ -160,6 +168,11 @@ def run_document_qa_global_benchmark(
                 em, f1 = best_score(prediction, sample.answers)
                 em_scores.append(em)
                 f1_scores.append(f1)
+                if trace is not None and trace.latency_ms is not None:
+                    latencies.append(trace.latency_ms)
+                prompt_tokens, completion_tokens = _trace_token_totals(trace)
+                prompt_tokens_total += prompt_tokens
+                completion_tokens_total += completion_tokens
                 prediction_row = {
                     "sample_id": sample_id,
                     "qid": sample.qid,
@@ -205,6 +218,9 @@ def run_document_qa_global_benchmark(
         "corpus_sample_id": corpus_sample.sample_id or corpus_sample.qid,
         "n_corpus_documents": len(corpus_sample.context_docs),
         "wall_clock_s": time.perf_counter() - t0,
+        "avg_latency_ms": (sum(latencies) / len(latencies)) if latencies else None,
+        "prompt_tokens_total": prompt_tokens_total,
+        "completion_tokens_total": completion_tokens_total,
         "qa": aggregate(em_scores, f1_scores),
     }
     metrics.update(_long_form_metrics(prediction_rows))

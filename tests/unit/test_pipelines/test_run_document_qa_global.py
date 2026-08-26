@@ -52,5 +52,8 @@ def test_global_runner_prepares_and_cleans_once(tmp_path: Path):
     assert method.cleanup_calls == 1
     assert metrics["n_samples"] == 2
     assert metrics["corpus_scope"] == "subset"
+    assert metrics["avg_latency_ms"] is None
+    assert metrics["prompt_tokens_total"] == 0
+    assert metrics["completion_tokens_total"] == 0
     assert "long_form" in metrics
     assert metrics["long_form"]["rouge_l"] == 1.0
