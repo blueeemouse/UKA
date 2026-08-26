@@ -147,10 +147,12 @@ async def process_document_qa_sample(
     except Exception as exc:
         error = str(exc)
     llm_ms = (time.perf_counter() - llm_t0) * 1000.0
+    answer_ms = search_ms + llm_ms
     extra = {
         "input_mode": "document_qa", "prepare_latency_ms": (search_t0 - t0) * 1000.0,
         "add_episode_call_count": add_calls, "add_episode_failures": add_failures,
         "search_latency_ms": search_ms, "llm_latency_ms": llm_ms,
+        "answer_latency_ms": answer_ms,
         "episode_source_id_groups": episode_groups,
         "ingest_document_token_budget": ingest_document_token_budget,
         "ingest_truncated_document_count": len(truncations),
@@ -167,9 +169,9 @@ async def process_document_qa_sample(
     # not affect ingestion, retrieval, or answer generation.
     em, f1 = best_score(pred, sample.answers)
     pred_file.write(json.dumps({"sample_id": sample_id, "qid": sample.qid, "question": sample.question, "gold_answers": sample.answers, "supporting_doc_ids": sample.supporting_doc_ids, "prediction": pred, "error": error, "em": em, "f1": f1}, ensure_ascii=False) + "\n")
-    trace_file.write(json.dumps({"sample_id": sample_id, "qid": sample.qid, "retrieved_docs": docs, "prompt": prompt, "raw_completion": pred, "token_usage": usage, "latency_ms": (time.perf_counter()-t0)*1000.0, "extra": extra}, ensure_ascii=False) + "\n")
+    trace_file.write(json.dumps({"sample_id": sample_id, "qid": sample.qid, "retrieved_docs": docs, "prompt": prompt, "raw_completion": pred, "token_usage": usage, "latency_ms": (time.perf_counter()-t0)*1000.0, "answer_latency_ms": answer_ms, "extra": extra}, ensure_ascii=False) + "\n")
     pred_file.flush(); trace_file.flush()
-    return usage, em, f1
+    return usage, em, f1, answer_ms, (time.perf_counter() - t0) * 1000.0
 
 
 async def async_run_document_qa(samples, method_config: dict[str, Any], output_dir, run_id: str):
@@ -197,13 +199,15 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
         else None
     )
     t0 = time.perf_counter(); prompt_tokens = completion_tokens = errors = 0
+    answer_latencies: list[float] = []
+    sample_latencies: list[float] = []
     em_scores: list[float] = []
     f1_scores: list[float] = []
     with (output_dir/"predictions"/f"{run_id}.jsonl").open("w") as pf, (output_dir/"traces"/f"{run_id}.jsonl").open("w") as tf:
         for index, sample in enumerate(samples, 1):
             print(f"[{index}/{len(samples)}] {sample.qid}...", end=" ", flush=True)
             try:
-                usage, em, f1 = await process_document_qa_sample(
+                usage, em, f1, answer_ms, sample_ms = await process_document_qa_sample(
                     sample,
                     graphiti,
                     client,
@@ -221,11 +225,13 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
                 )
                 prompt_tokens += usage["prompt_tokens"]; completion_tokens += usage["completion_tokens"]
                 em_scores.append(em); f1_scores.append(f1)
+                answer_latencies.append(answer_ms)
+                sample_latencies.append(sample_ms)
                 print("done")
             except Exception as exc:
                 errors += 1; print(f"ERROR: {exc}")
     await graphiti.close()
-    metrics = {"run_id": run_id, "n_samples": len(samples), "n_questions": len(samples), "errors": errors, "wall_clock_s": time.perf_counter()-t0, "prompt_tokens_total": prompt_tokens, "completion_tokens_total": completion_tokens, "qa": aggregate(em_scores, f1_scores)}
+    metrics = {"run_id": run_id, "n_samples": len(samples), "n_questions": len(samples), "errors": errors, "n_errors": errors, "wall_clock_s": time.perf_counter()-t0, "avg_latency_ms": (sum(answer_latencies) / len(answer_latencies)) if answer_latencies else None, "avg_sample_latency_ms": (sum(sample_latencies) / len(sample_latencies)) if sample_latencies else None, "prompt_tokens_total": prompt_tokens, "completion_tokens_total": completion_tokens, "qa": aggregate(em_scores, f1_scores)}
     (output_dir/"metrics"/f"{run_id}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     return metrics
 
@@ -361,6 +367,8 @@ async def async_run_document_qa_global(
     rows: list[dict[str, Any]] = []
     errors = 0
     prompt_tokens = completion_tokens = 0
+    answer_latencies: list[float] = []
+    sample_latencies: list[float] = []
     t0 = time.perf_counter()
     with (output_dir / "predictions" / f"{run_id}.jsonl").open("w") as pf, (
         output_dir / "traces" / f"{run_id}.jsonl"
@@ -399,6 +407,7 @@ async def async_run_document_qa_global(
                 error = str(exc)
                 errors += 1
             llm_ms = (time.perf_counter() - llm_t0) * 1000.0
+            answer_ms = search_ms + llm_ms
             em, f1 = best_score(pred, sample.answers)
             em_scores.append(em)
             f1_scores.append(f1)
@@ -414,6 +423,7 @@ async def async_run_document_qa_global(
                 "add_episode_failures": add_failures,
                 "search_latency_ms": search_ms,
                 "llm_latency_ms": llm_ms,
+                "answer_latency_ms": answer_ms,
                 "episode_source_id_groups": [
                     [name[len("Document "):]]
                     for episode in (getattr(results, "episodes", []) or [])
@@ -457,6 +467,7 @@ async def async_run_document_qa_global(
                         "raw_completion": pred,
                         "token_usage": usage,
                         "latency_ms": (time.perf_counter() - search_t0) * 1000.0,
+                        "answer_latency_ms": answer_ms,
                         "extra": extra,
                     },
                     ensure_ascii=False,
@@ -465,6 +476,8 @@ async def async_run_document_qa_global(
             )
             pf.flush()
             tf.flush()
+            answer_latencies.append(answer_ms)
+            sample_latencies.append((time.perf_counter() - search_t0) * 1000.0)
             print(f"[{row_index + 1}/{len(samples)}] {sample_id} done", flush=True)
 
     await graphiti.close()
@@ -479,6 +492,8 @@ async def async_run_document_qa_global(
         "n_corpus_documents": len(corpus_sample.context_docs),
         "n_ingest_failures": len(add_failures),
         "wall_clock_s": time.perf_counter() - t0 + ingest_s,
+        "avg_latency_ms": (sum(answer_latencies) / len(answer_latencies)) if answer_latencies else None,
+        "avg_sample_latency_ms": (sum(sample_latencies) / len(sample_latencies)) if sample_latencies else None,
         "prompt_tokens_total": prompt_tokens,
         "completion_tokens_total": completion_tokens,
         "qa": aggregate(em_scores, f1_scores),

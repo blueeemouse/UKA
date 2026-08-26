@@ -307,6 +307,8 @@ async def process_sample(
     sample_prompt_tokens = 0
     sample_completion_tokens = 0
     sample_question_count = 0
+    sample_answer_latencies: list[float] = []
+    sample_trace_latencies: list[float] = []
     qa_items = _select_qa_items(sample.qa_items, include_categories)
     for qa in qa_items:
         q = qa.get("question", "")
@@ -344,11 +346,13 @@ async def process_sample(
             except Exception as e:
                 import traceback; err = traceback.format_exc()
         lat = (time.perf_counter() - at0) * 1000.0
+        answer_ms = search_ms + llm_ms
         extra: dict[str, Any] = {
             "n_docs": len(docs),
             "prepare_s": prep_s,
             "search_latency_ms": search_ms,
             "llm_latency_ms": llm_ms,
+            "answer_latency_ms": answer_ms,
             "add_episode_call_count": add_call_count,
             "build_communities_latency_ms": community_s if not skip_community else 0.0,
             "prepare_token_usage_available": False,
@@ -368,12 +372,24 @@ async def process_sample(
             gold_answers = [qa.get("answer", "")]
         pred_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "question": q, "gold_answers": gold_answers, "supporting_doc_ids": qa.get("supporting_doc_ids", []), "prediction": pred, "category": qa.get("category"), "error": err}, ensure_ascii=False) + "\n")
         pred_file.flush()
-        trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": tok, "latency_ms": lat, "extra": extra}, ensure_ascii=False) + "\n")
+        trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": tok, "latency_ms": lat, "answer_latency_ms": answer_ms, "extra": extra}, ensure_ascii=False) + "\n")
         trace_file.flush()
         sample_prompt_tokens += tok.get("prompt_tokens", 0)
         sample_completion_tokens += tok.get("completion_tokens", 0)
+        sample_answer_latencies.append(answer_ms)
+        sample_trace_latencies.append(lat)
 
-    return sample_prompt_tokens, sample_completion_tokens, sample_question_count
+    return (
+        sample_prompt_tokens,
+        sample_completion_tokens,
+        sample_question_count,
+        (sum(sample_answer_latencies) / len(sample_answer_latencies))
+        if sample_answer_latencies
+        else None,
+        (sum(sample_trace_latencies) / len(sample_trace_latencies))
+        if sample_trace_latencies
+        else None,
+    )
 
 
 def create_graphiti(method_config: dict[str, Any]):
@@ -463,12 +479,14 @@ async def async_run(
     t0 = time.perf_counter()
     nq, errs = 0, 0
     prompt_tokens_total, completion_tokens_total = 0, 0
+    answer_latencies: list[float] = []
+    trace_latencies: list[float] = []
     with (output_dir / "predictions" / f"{run_id}.jsonl").open("w") as pf, (output_dir / "traces" / f"{run_id}.jsonl").open("w") as tf:
         for i, s in enumerate(samples):
             sid = s.sample_id or s.qid
             print(f"[{i+1}/{len(samples)}] {sid}...", end=" ", flush=True)
             try:
-                pt, ct, sample_nq = await process_sample(
+                pt, ct, sample_nq, sample_answer_ms, sample_trace_ms = await process_sample(
                     s,
                     g,
                     ac,
@@ -483,6 +501,10 @@ async def async_run(
                 prompt_tokens_total += pt
                 completion_tokens_total += ct
                 nq += sample_nq
+                if sample_answer_ms is not None:
+                    answer_latencies.append(sample_answer_ms)
+                if sample_trace_ms is not None:
+                    trace_latencies.append(sample_trace_ms)
                 print("done")
             except Exception as e:
                 errs += 1
@@ -496,7 +518,10 @@ async def async_run(
         "n_samples": len(samples),
         "n_questions": nq,
         "errors": errs,
+        "n_errors": errs,
         "wall_clock_s": wall,
+        "avg_latency_ms": (sum(answer_latencies) / len(answer_latencies)) if answer_latencies else None,
+        "avg_sample_latency_ms": (sum(trace_latencies) / len(trace_latencies)) if trace_latencies else None,
         "prompt_tokens_total": prompt_tokens_total,
         "completion_tokens_total": completion_tokens_total,
     }
