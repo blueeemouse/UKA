@@ -229,6 +229,23 @@ R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_triviaqa.yaml --output-dir "$R"
 ```
 
+## MultiHop-RAG 正式运行（共享 corpus，n1000，Qwen 7B）
+
+MultiHop-RAG 使用独立 Neo4j `neo4j-zep-docqa-multihoprag`（Bolt `7710`，HTTP `7510`）和独立 embedding API `7991`；answer/memory LLM 使用 `8008`。
+Neo4j 与 embedding 服务启动命令如下：
+
+```bash
+mkdir -p /raid5/lhz/neo4j/zep-docqa-multihoprag/data /raid5/lhz/neo4j/zep-docqa-multihoprag/logs
+docker run -d --name neo4j-zep-docqa-multihoprag -p 7710:7687 -p 7510:7474 -e NEO4J_AUTH=neo4j/neo4jneo4j -v /raid5/lhz/neo4j/zep-docqa-multihoprag/data:/data -v /raid5/lhz/neo4j/zep-docqa-multihoprag/logs:/logs neo4j:5
+CUDA_VISIBLE_DEVICES=0 .venv-zep/bin/python -u scripts/serve_openai_embeddings.py --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --host 127.0.0.1 --port 7991 --device cuda:0
+```
+
+MultiHop-RAG 按 main/adapter 的全局 corpus 协议只 ingest 一次，不手动指定 run ID：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_multihoprag.yaml --n-samples 1000 --scope shared --output-dir "$R" --llm-base-url http://localhost:8008/v1
+```
+
 ## NQ-HTML 正式运行（n1000，Qwen 7B）
 
 NQ-HTML 使用独立 Neo4j `neo4j-zep-docqa-nq-html`（Bolt `7708`，HTTP `7508`）和独立 embedding API `7994`。
