@@ -132,3 +132,12 @@ MemoryBank 使用本地 `all-MiniLM-L6-v2`，不需要 embedding API。
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memorybank_docqa_nq_html.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
 ```
+
+## Qwen2.5-14B HotpotQA 正式运行（n1000）
+
+本轮 answer/memory LLM 使用无 tool-call 的 `8007`；MemoryBank 使用 `.venv-amem` 的本地
+`all-MiniLM-L6-v2`，不需要额外 embedding API 或 Docker 服务。正式结果写入统一结果目录。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memorybank_docqa_hotpotqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```

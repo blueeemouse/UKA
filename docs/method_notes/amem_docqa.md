@@ -87,3 +87,12 @@ NQ-HTML 每题使用自己的完整 HTML 文档；A-MEM 使用既有 `.venv-amem
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_nq_html.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
 ```
+
+## Qwen2.5-14B HotpotQA 正式运行（n1000）
+
+使用独立的 14B experiment YAML，answer/memory LLM 均指向无 tool-call 的 `8007`。A-MEM 继续使用
+`.venv-amem` 和本地 CPU embedding，不需要额外 embedding API 或 Docker 服务；正式结果写入统一结果目录。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_hotpotqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```

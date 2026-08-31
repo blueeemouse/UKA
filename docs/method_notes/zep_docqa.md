@@ -261,3 +261,14 @@ embedding API `7994` 已由 `.venv-zep` 使用 GPU 启动；正式 runner 使用
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_nq_html.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1
 ```
+
+## Qwen2.5-14B HotpotQA 正式运行（n1000）
+
+本轮使用独立 experiment YAML，answer/memory LLM 指向无 tool-call 的 `8007`，embedding API 使用
+独立端口 `8011`，HotpotQA 使用独立 Neo4j `neo4j-zep-docqa-hotpotqa-rerun`（Bolt `7705`）。
+Neo4j 已在宿主机运行，不与 Letta 或 Mem0-G 共用；embedding 和 Neo4j 服务不需要在每道题之间重启。
+Zep 使用专用异步 runner，而不是通用 `run_document_qa_memory.py`。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_hotpotqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1
+```

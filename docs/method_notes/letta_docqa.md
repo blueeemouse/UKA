@@ -180,3 +180,13 @@ cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFF
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_nq_html.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
 ```
+
+## Qwen2.5-14B HotpotQA 正式运行（n1000）
+
+本轮使用独立的 Letta REST `8285`、PostgreSQL/pgvector `5434` 和 GPU embedding API `8011`；
+answer/memory LLM 均为无 tool-call 的 Qwen2.5-14B `8007`。服务由 `docqa14b-services` session
+管理，PostgreSQL 容器为 `letta-pgvector-14b`。正式结果写入统一结果目录，run ID 自动生成。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_hotpotqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```

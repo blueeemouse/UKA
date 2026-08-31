@@ -108,3 +108,12 @@ MemoChat 的内部 memory LLM 复用 answer LLM，使用本地 `all-MiniLM-L6-v2
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memochat_docqa_nq_html.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
 ```
+
+## Qwen2.5-14B HotpotQA 正式运行（n1000）
+
+MemoChat 的内部 memory LLM 复用 answer LLM；本轮统一使用无 tool-call 的 `8007`，本地 embedding
+随 `.venv-amem` 使用，不需要额外 embedding API 或 Docker 服务。正式结果写入统一结果目录。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memochat_docqa_hotpotqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1
+```
