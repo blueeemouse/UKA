@@ -175,7 +175,61 @@ cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFF
 
 ## NQ-HTML 正式运行（n1000，Qwen 7B）
 
-复用已验证的 Letta REST `8284`、PostgreSQL/pgvector `5433` 和 Letta 专用 embedding API `7995`；answer/memory LLM 使用 `8006`。
+本轮使用 NQ-HTML 专用的、全新初始化的 Letta 服务实例，不复用旧实验数据库中的数据：
+
+- PostgreSQL/pgvector 容器：`letta-pgvector-nq-html-smoke`
+- PostgreSQL 宿主机端口：`5433`
+- Letta REST：`127.0.0.1:8284`
+- Letta 专用 embedding API：`7995`
+- answer/memory LLM：`8006`
+
+旧的 `letta-pgvector-70b` 若仍保留，其容器应先停止；不要让两个实例同时占用
+`5433`。下面的命令在独立 tmux session/window 中依次执行。
+
+### 启动 NQ-HTML 专用 PostgreSQL/pgvector
+
+```bash
+mkdir -p /raid5/lhz/letta-pgvector-nq-html-smoke-data
+docker run -d --name letta-pgvector-nq-html-smoke \
+  -e POSTGRES_DB=letta \
+  -e POSTGRES_USER=letta \
+  -e POSTGRES_PASSWORD=letta \
+  -p 127.0.0.1:5433:5432 \
+  -v /raid5/lhz/letta-pgvector-nq-html-smoke-data:/var/lib/postgresql/data \
+  pgvector/pgvector:pg16
+```
+
+等待数据库 ready 后，在空数据库中启用 pgvector，并执行 Letta 官方 Alembic migration：
+
+```bash
+docker exec letta-pgvector-nq-html-smoke \
+  psql -U letta -d letta -c "CREATE EXTENSION IF NOT EXISTS vector;"
+
+cd /home/lhz/code/LLM-KnowledgeArena/third_party/letta
+LETTA_PG_URI='postgresql://letta:letta@127.0.0.1:5433/letta' \
+LETTA_PG_USER=letta \
+LETTA_PG_PASSWORD=letta \
+LETTA_PG_HOST=127.0.0.1 \
+LETTA_PG_PORT=5433 \
+/home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/alembic upgrade head
+```
+
+### 启动 NQ-HTML 专用 Letta REST
+
+在另一个 tmux window 中执行；正常启动标志是
+`Uvicorn running on http://127.0.0.1:8284`：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+LETTA_PG_DB=letta \
+LETTA_PG_USER=letta \
+LETTA_PG_PASSWORD=letta \
+LETTA_PG_HOST=127.0.0.1 \
+LETTA_PG_PORT=5433 \
+.venv-letta/bin/letta server --host 127.0.0.1 --port 8284
+```
+
+启动并确认 REST 后，再运行下面的正式命令：
 
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_nq_html.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
