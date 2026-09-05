@@ -117,3 +117,13 @@ MemoChat 的内部 memory LLM 复用 answer LLM；本轮统一使用无 tool-cal
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memochat_docqa_hotpotqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1
 ```
+
+## Qwen2.5-14B 2WikiMultihopQA-dev 正式运行（n1000）
+
+本轮使用 `configs/experiments/memochat_docqa_twowikimultihopqa_14b.yaml`；MemoChat 的内部 memory LLM
+复用 answer LLM，统一使用无 tool-call 的 `8007`，并继续使用 `.venv-amem` 的 CPU hash embedding/fallback。
+run ID 自动生成，结果写入统一结果目录。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memochat_docqa_twowikimultihopqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1
+```

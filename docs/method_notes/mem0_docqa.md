@@ -94,3 +94,13 @@ tool-call 的 Qwen2.5-14B 服务 `8007`。Mem0 使用本地 `all-MiniLM-L6-v2`�
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_docqa_hotpotqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
 ```
+
+## Qwen2.5-14B 2WikiMultihopQA-dev 正式运行（n1000）
+
+本轮使用 `configs/experiments/mem0_docqa_twowikimultihopqa_14b.yaml`，answer/memory LLM 均指向无
+tool-call 的 Qwen2.5-14B 服务 `8007`。Mem0 使用本地 `all-MiniLM-L6-v2`，不需要额外 embedding API
+或 Docker 服务；run ID 自动生成，结果写入统一结果目录。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_docqa_twowikimultihopqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```

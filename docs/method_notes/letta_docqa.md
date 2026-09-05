@@ -244,3 +244,26 @@ answer/memory LLM 均为无 tool-call 的 Qwen2.5-14B `8007`。服务由 `docqa1
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_hotpotqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
 ```
+
+## Qwen2.5-14B 2WikiMultihopQA-dev 正式运行（n1000）
+
+本轮使用全新隔离的 Letta REST `8287`、PostgreSQL/pgvector `5436` 和 GPU embedding API `8012`；
+answer/memory LLM 均为无 tool-call 的 Qwen2.5-14B `8007`。PostgreSQL 容器为
+`letta-pgvector-2wiki-14b`，数据位于 `/raid5/lhz/letta-pgvector-2wiki-14b-data`。Letta 与 Zep 串行运行，
+因此可以共享无状态的 embedding API `8012`。
+
+### 服务启动命令
+
+```bash
+docker run -d --name letta-pgvector-2wiki-14b -e POSTGRES_DB=letta -e POSTGRES_USER=letta -e POSTGRES_PASSWORD=letta -p 127.0.0.1:5436:5432 -v /raid5/lhz/letta-pgvector-2wiki-14b-data:/var/lib/postgresql/data pgvector/pgvector:pg16
+docker exec letta-pgvector-2wiki-14b psql -U letta -d letta -c "CREATE EXTENSION IF NOT EXISTS vector;"
+cd /home/lhz/code/LLM-KnowledgeArena/third_party/letta && LETTA_PG_URI=postgresql://letta:letta@127.0.0.1:5436/letta LETTA_PG_USER=letta LETTA_PG_PASSWORD=letta LETTA_PG_HOST=127.0.0.1 LETTA_PG_PORT=5436 /home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/alembic upgrade head
+cd /home/lhz/code/LLM-KnowledgeArena && LETTA_PG_URI=postgresql://letta:letta@127.0.0.1:5436/letta LETTA_PG_USER=letta LETTA_PG_PASSWORD=letta LETTA_PG_HOST=127.0.0.1 LETTA_PG_PORT=5436 .venv-letta/bin/letta server --host 127.0.0.1 --port 8287
+CUDA_VISIBLE_DEVICES=0 .venv-zep/bin/python -u scripts/serve_openai_embeddings.py --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --host 127.0.0.1 --port 8012 --device cuda:0
+```
+
+### 正式运行命令
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_twowikimultihopqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```

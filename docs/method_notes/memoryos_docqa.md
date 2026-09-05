@@ -130,3 +130,13 @@ embedding，不需要额外 embedding API 或 Docker 服务。正式结果写入
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_hotpotqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
 ```
+
+## Qwen2.5-14B 2WikiMultihopQA-dev 正式运行（n1000）
+
+本轮使用 `configs/experiments/memoryos_docqa_twowikimultihopqa_14b.yaml`，answer/memory LLM 使用无
+tool-call 的 `8007`；MemoryOS 继续使用 `.venv-amem` 的本地 CPU embedding，不需要额外 embedding API
+或 Docker 服务。run ID 自动生成，结果写入统一结果目录。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_twowikimultihopqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```

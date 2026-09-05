@@ -272,3 +272,23 @@ Zep 使用专用异步 runner，而不是通用 `run_document_qa_memory.py`。
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_hotpotqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1
 ```
+
+## Qwen2.5-14B 2WikiMultihopQA-dev 正式运行（n1000）
+
+本轮使用独立的 Neo4j `neo4j-zep-docqa-twowikimultihopqa-14b`（Bolt `7712`，HTTP `7512`）和 GPU
+embedding API `8012`；answer/memory LLM 指向无 tool-call 的 Qwen2.5-14B `8007`。embedding API 与
+Letta 串行使用，不发生并发写入；Zep 使用专用异步 runner，run ID 自动生成，结果写入统一结果目录。
+
+### 服务启动命令
+
+```bash
+mkdir -p /raid5/lhz/neo4j/zep-docqa-twowikimultihopqa-14b/data /raid5/lhz/neo4j/zep-docqa-twowikimultihopqa-14b/logs
+docker run -d --name neo4j-zep-docqa-twowikimultihopqa-14b -p 7712:7687 -p 7512:7474 -e NEO4J_AUTH=neo4j/neo4jneo4j -v /raid5/lhz/neo4j/zep-docqa-twowikimultihopqa-14b/data:/data -v /raid5/lhz/neo4j/zep-docqa-twowikimultihopqa-14b/logs:/logs neo4j:5
+CUDA_VISIBLE_DEVICES=0 .venv-zep/bin/python -u scripts/serve_openai_embeddings.py --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --host 127.0.0.1 --port 8012 --device cuda:0
+```
+
+### 正式运行命令
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_twowikimultihopqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1
+```
