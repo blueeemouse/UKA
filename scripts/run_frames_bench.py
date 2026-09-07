@@ -19,8 +19,13 @@ from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.methods.agentic.react import ReActConfig, ReActRAG
 from ragbench.methods.classic.naive_rag import NaiveRAG, NaiveRAGConfig
 from ragbench.methods.process.adaptive_rag import AdaptiveRAG, AdaptiveRAGConfig
+from ragbench.methods.process.graph_memory_subquery import (
+    GraphMemorySubQueryConfig,
+    GraphMemorySubQueryRAG,
+)
 from ragbench.methods.process.ircot import IRCoTConfig, IRCoTRAG
 from ragbench.methods.process.rat import RAT, RATConfig
+from ragbench.methods.process.rerank_ircot import RerankIRCoT, RerankIRCoTConfig
 from ragbench.methods.process.rerank_rag import RerankRAG, RerankRAGConfig
 from ragbench.methods.process.subquery_rag import SubQueryRAG, SubQueryRAGConfig
 from ragbench.pipelines.run_method import run_method
@@ -33,7 +38,9 @@ METHOD_CHOICES = [
     "rerank_rag",
     "subquery_rag",
     "adaptive_rag",
+    "graph_memory_subquery",
     "ircot",
+    "rerank_ircot",
     "rat",
     "react",
 ]
@@ -160,12 +167,42 @@ def _build_method(args: argparse.Namespace) -> Any:
                 answer_template=FRAMES_PROMPT,
             ),
         )
+    if args.method == "graph_memory_subquery":
+        return GraphMemorySubQueryRAG(
+            retriever=retriever,
+            llm=llm,
+            config=GraphMemorySubQueryConfig(
+                top_k=args.top_k,
+                graph_expand_k=2,
+                max_context_docs=max(args.rerank_top_k * 2, args.top_k),
+                max_tokens=args.max_tokens,
+                system_prompt=FRAMES_SYSTEM,
+                prompt_template=(
+                    "Graph memory:\n{memory}\n\nEvidence:\n{context}\n\n"
+                    "Question: {question}\nAnswer:"
+                ),
+            ),
+        )
     if args.method == "ircot":
         return IRCoTRAG(
             retriever=retriever,
             llm=llm,
             config=IRCoTConfig(
                 top_k=args.top_k,
+                max_steps=args.ircot_max_steps,
+                max_answer_tokens=args.max_tokens,
+            ),
+        )
+    if args.method == "rerank_ircot":
+        print(f"[3/4] Loading rerank model: {args.rerank_model}")
+        reranker = CrossEncoderReranker(args.rerank_model, device=args.rerank_device)
+        return RerankIRCoT(
+            retriever=retriever,
+            reranker=reranker,
+            llm=llm,
+            config=RerankIRCoTConfig(
+                retrieve_top_k=args.retrieve_top_k,
+                rerank_top_k=args.rerank_top_k,
                 max_steps=args.ircot_max_steps,
                 max_answer_tokens=args.max_tokens,
             ),

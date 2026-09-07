@@ -126,6 +126,7 @@ def run_method(
                 "judge_error": judge_error,
             }
             fpred.write(json.dumps(pred_record, ensure_ascii=False) + "\n")
+            fpred.flush()
 
             if save_traces and trace is not None:
                 trace_record = {
@@ -139,6 +140,7 @@ def run_method(
                     "llm_as_a_judge_raw": judge_result.raw if judge_result else None,
                 }
                 ftrace.write(json.dumps(trace_record, ensure_ascii=False, default=_json_default) + "\n")
+                ftrace.flush()
 
     wall_s = time.perf_counter() - t0
 

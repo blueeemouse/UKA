@@ -1,0 +1,354 @@
+\section{A Unified Design Space for Retrieval-Augmented Systems}
+
+We organize the evaluated methods as design points in a unified
+retrieval-augmented system space, rather than as a flat leaderboard of method
+names.  The purpose of this taxonomy is to separate \emph{what knowledge is
+stored}, \emph{how knowledge is retrieved}, \emph{who controls the retrieval
+process}, and \emph{what state is preserved while answering}.  Under this
+view, RAG, agentic search, and memory systems are not mutually exclusive
+families.  They are different configurations of the same underlying system
+axes.
+
+\begin{table*}[t]
+  \centering
+  \caption{
+    Unified design space for retrieval-augmented systems.  Instead of
+    treating RAG, agentic search, and memory systems as disjoint method
+    families, we characterize each method by the knowledge substrate it
+    operates on, the retrieval policy it uses, the controller that decides
+    the computation, and the state that is preserved across the answering
+    process.
+  }
+  \label{tab:framework}
+  \setlength{\tabcolsep}{3.0pt}
+  \renewcommand{\arraystretch}{1.08}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llllll}
+    \toprule
+    Design region
+      & Method
+      & Knowledge substrate
+      & Retrieval policy
+      & Controller
+      & State / memory unit
+      \\
+    \midrule
+    Classic RAG
+      & Naive RAG
+      & Flat text chunks
+      & One-shot dense retrieval
+      & Fixed pipeline
+      & Stateless top-$k$ context
+      \\
+    \midrule
+    Advanced RAG
+      & Rerank RAG
+      & Flat chunks with relevance scores
+      & Retrieve-then-rerank
+      & Fixed pipeline
+      & Stateless reranked context
+      \\
+    Advanced RAG
+      & SubQuery RAG
+      & Flat text chunks
+      & Parallel query decomposition
+      & LLM planner
+      & Temporary sub-query state
+      \\
+    Advanced RAG
+      & Adaptive-RAG
+      & Flat text chunks
+      & Complexity-routed retrieval
+      & LLM classifier / planner
+      & Route state and retrieved evidence
+      \\
+    Advanced RAG
+      & RAPTOR
+      & Hierarchical summaries and leaves
+      & Tree or leaf retrieval
+      & Fixed pipeline
+      & Persistent hierarchical memory
+      \\
+    Advanced RAG
+      & GraphRAG
+      & Text units plus entity-relation graph
+      & Graph-expanded or hybrid retrieval
+      & Graph query / hybrid controller
+      & Persistent graph memory
+      \\
+    \midrule
+    Agentic RAG
+      & ReAct
+      & Local search observations
+      & Action-loop search
+      & LLM agent
+      & Thought-action-observation trace
+      \\
+    Agentic RAG
+      & IRCoT
+      & Flat chunks plus reasoning trace
+      & Iterative reasoning-guided retrieval
+      & LLM planner
+      & Accumulated reasoning memory
+      \\
+    Agentic RAG
+      & RAT
+      & Flat chunks plus answer draft
+      & Draft-guided retrieve-and-revise
+      & LLM planner
+      & Evolving draft memory
+      \\
+    \midrule
+    Memory RAG
+      & Mem0
+      & Extracted textual memories
+      & Memory recall
+      & Memory manager and retriever
+      & Persistent fact / event memory
+      \\
+    Memory RAG
+      & Mem0\_g
+      & Vector memory plus graph memory
+      & Vector and graph recall
+      & Memory manager
+      & Entity, relation, and fact memory
+      \\
+    Memory RAG
+      & Zep
+      & Episodes, nodes, and graph memory
+      & Episode and node recall
+      & Memory service
+      & Persistent conversational episodes
+      \\
+    Memory RAG
+      & A-MEM
+      & Adaptive memory notes
+      & Memory retrieval and update
+      & Memory updater / retriever
+      & Evolving memory items
+      \\
+    Memory RAG
+      & MemGPT / Letta
+      & Archival memory
+      & Archival search
+      & Agentic workflow controller
+      & Session or passage memory
+      \\
+    Memory RAG
+      & MemoryBank
+      & Session and user summaries
+      & Summary retrieval
+      & Memory updater
+      & Long-term summary memory
+      \\
+    Memory RAG
+      & MemoryOS
+      & Layered memory
+      & Layer-specific retrieval
+      & Memory OS controller
+      & Short-, mid-, and long-term memory
+      \\
+    Memory RAG
+      & MemoChat
+      & Topic and session memories
+      & Topic-based recall
+      & Memory selector
+      & Topic / session summary memory
+      \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table*}
+
+\subsection{Design Axes}
+
+\paragraph{Knowledge substrate.}
+This axis describes the form in which external information is made available
+to the model.  Classic RAG uses flat text chunks.  Reranking keeps the same
+substrate but changes the relevance ordering.  RAPTOR builds a hierarchical
+summary structure, while GraphRAG constructs an entity-relation graph over
+text units.  Memory systems go further by creating persistent memory units,
+such as extracted facts, events, episodes, session summaries, archival
+passages, or layered memories.
+
+\paragraph{Retrieval policy.}
+This axis describes how the system selects information.  Policies range from
+one-shot retrieval, retrieve-then-rerank, and parallel query decomposition to
+adaptive routing, iterative retrieval, action-loop search, and memory recall.
+This distinction is important because many gains attributed to a method name
+are actually gains from a retrieval policy.  For example, IRCoT and RAT both
+use multiple LLM calls, but IRCoT updates the retrieval query through
+intermediate reasoning, while RAT retrieves evidence to revise an evolving
+answer draft.
+
+\paragraph{Controller.}
+This axis describes which component decides the computation.  Some methods
+use a fixed pipeline, where the retrieval and answering sequence is
+predefined.  Other methods use an LLM planner to decompose questions, route
+queries, generate intermediate reasoning, or revise drafts.  ReAct uses an
+LLM agent that decides actions such as search, lookup, and finish.  Memory
+systems often include a memory manager that decides how information is
+written, retrieved, summarized, or updated.
+
+\paragraph{State and memory.}
+This axis describes whether the system preserves information beyond a single
+retrieved context.  Stateless systems answer from the current query and
+top-$k$ passages.  Agentic systems maintain temporary working state, such as
+sub-queries, observations, reasoning steps, or drafts.  Memory systems
+maintain persistent state across turns, sessions, or ingestion phases.  This
+state can be textual, summarized, graph-structured, or archival.
+
+\paragraph{Granularity.}
+The unit of storage and retrieval strongly affects performance.  Document QA
+methods usually retrieve paragraphs or chunks.  Conversation-memory systems
+may store turns, sessions, extracted events, user facts, topic summaries, or
+archival passages.  A unit that is too small can miss necessary context, while
+a unit that is too large can introduce noise or exceed the context budget.
+Temporal QA exposes this issue clearly: a retrieved turn containing
+``yesterday'' is not self-contained unless the timestamp of the conversation
+session is also preserved.
+
+\paragraph{Cost profile.}
+Different design choices move cost to different parts of the system.  Naive
+RAG is dominated by one retrieval call and one generation call.  Rerank RAG
+adds cross-encoder reranking.  SubQuery, IRCoT, ReAct, and RAT increase cost
+through additional LLM calls.  RAPTOR and GraphRAG introduce indexing cost.
+Memory methods add ingestion, extraction, summarization, or memory-update
+costs that may not be reflected by answer-time latency alone.
+
+\begin{table*}[t]
+  \centering
+  \caption{
+    Core design axes used to compare RAG, agentic search, and memory systems.
+  }
+  \label{tab:design-axes}
+  \setlength{\tabcolsep}{4.0pt}
+  \renewcommand{\arraystretch}{1.10}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lll}
+    \toprule
+    Axis & What it asks & Typical values \\
+    \midrule
+    Knowledge substrate
+      & What form does external knowledge take?
+      & Flat chunks; reranked chunks; summary tree; graph; episodic memory; archival memory
+      \\
+    Retrieval policy
+      & How does the system select useful information?
+      & One-shot; rerank; decomposed; adaptive; iterative; agentic; memory recall
+      \\
+    Controller
+      & Who decides the next computation step?
+      & Fixed pipeline; LLM planner; LLM agent; memory manager
+      \\
+    State / memory
+      & What information persists during or before answering?
+      & Stateless context; sub-queries; observations; reasoning trace; draft; persistent memory
+      \\
+    Granularity
+      & What is the minimum storage and retrieval unit?
+      & Chunk; sentence; turn; session; event; fact; summary; graph node
+      \\
+    Cost profile
+      & Where is the main computational cost introduced?
+      & Reranking; LLM planning; multi-step generation; indexing; ingestion; extraction
+      \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table*}
+
+\subsection{Design Regions}
+
+The main result table groups methods into four design regions.  These regions
+should be interpreted as areas of the design space, not as strict method
+boundaries.
+
+\paragraph{Classic RAG: stateless flat retrieval.}
+Classic RAG retrieves a small set of flat text chunks and feeds them directly
+to the answer model.  Its main advantage is efficiency.  Its main limitation
+is that retrieved chunks must already contain all information needed to answer
+the query.
+
+\paragraph{Advanced RAG: improved retrieval or context organization.}
+Advanced RAG methods keep the overall retrieve-then-answer interface but
+improve one component of the pipeline.  Rerank RAG improves evidence
+precision.  SubQuery RAG improves query coverage by decomposing the question.
+Adaptive-RAG selects a retrieval strategy based on predicted complexity.
+RAPTOR and GraphRAG change the organization of the knowledge substrate through
+hierarchical summaries or graph structures.
+
+\paragraph{Agentic RAG: search with working state.}
+Agentic methods allow the model to maintain and update intermediate state
+while answering.  ReAct maintains an observation trajectory, IRCoT maintains
+intermediate reasoning steps that guide later retrieval, and RAT maintains an
+evolving answer draft.  These mechanisms can help on multi-step or
+constraint-heavy tasks, but they also increase latency, token cost, and the
+risk of error propagation.
+
+\paragraph{Memory RAG: persistent memory construction and recall.}
+Memory methods change the unit of knowledge before answering.  They may
+extract facts or events, build graph memory, store archival passages, summarize
+sessions, or maintain layered memory.  Their advantage is most visible when
+the answer depends on persistent context, temporal anchors, user-specific
+facts, or cross-session evidence.  Their limitations come from memory
+ingestion cost, extraction errors, storage granularity, and retrieval noise.
+
+\begin{table*}[t]
+  \centering
+  \caption{
+    Four design regions covered by the benchmark and their expected strengths
+    and weaknesses.
+  }
+  \label{tab:design-regions}
+  \setlength{\tabcolsep}{4.0pt}
+  \renewcommand{\arraystretch}{1.10}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llll}
+    \toprule
+    Design region & Representative methods & Expected strengths & Common limitations \\
+    \midrule
+    Classic RAG
+      & Naive RAG
+      & Efficient single-hop factual lookup
+      & Weak when retrieved chunks are incomplete or require linking
+      \\
+    Advanced RAG
+      & Rerank, SubQuery, Adaptive, RAPTOR, GraphRAG
+      & Better precision, coverage, or structured context
+      & Added retrieval/indexing cost; gains depend on task structure
+      \\
+    Agentic RAG
+      & ReAct, IRCoT, RAT
+      & Multi-step search, constraint handling, working memory
+      & High LLM cost; unstable actions; error propagation
+      \\
+    Memory RAG
+      & Mem0, Zep, A-MEM, Letta, MemoryBank, MemoryOS, MemoChat
+      & Temporal anchoring, cross-session recall, persistent user/event context
+      & Ingestion cost; extraction errors; memory granularity and noise
+      \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table*}
+
+\subsection{How This Taxonomy Changes Result Interpretation}
+
+This taxonomy changes the role of the main result table.  The table is not
+only a ranking of algorithms; it is an empirical map of which design choices
+work under which task demands.  Single-hop factual QA mainly tests evidence
+precision, so stateless retrieval or reranking can be strong.  Multi-hop QA
+tests evidence linking, so iterative retrieval and graph-structured context
+can be more useful.  Long-form QA tests evidence coverage and synthesis, so
+hierarchical or graph memory can improve recall.  Conversational memory
+benchmarks test temporal anchoring and cross-session recall, where persistent
+memory units have an advantage over isolated retrieved dialogue turns.
+
+The key conclusion is therefore not that one method family dominates all
+others.  Instead, RAG, agentic search, and memory systems cover complementary
+regions of the retrieval-augmented design space.  A strong system should
+route queries across these regions: direct retrieval for simple factual
+queries, reranking for precision-sensitive tasks, iterative or graph-based
+retrieval for multi-hop questions, and persistent memory for temporal or
+cross-session reasoning.

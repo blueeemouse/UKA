@@ -468,11 +468,7 @@ def _start_embedding_server(args: argparse.Namespace, workspace: Path) -> subpro
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / "embedding-server.log"
     cmd = [
-        "conda",
-        "run",
-        "-n",
-        "adaptiverag",
-        "python",
+        "/raid5/zhiyangli/anaconda3/envs/adaptiverag/bin/python",
         str(ROOT / "scripts" / "serve_openai_embeddings.py"),
         "--model",
         args.embed_model,
