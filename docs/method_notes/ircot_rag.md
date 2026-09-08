@@ -46,6 +46,16 @@ IRCoT (Interleaving Retrieval with Chain-of-Thought) 来自 Trivedi et al.。核
 
 A-H 均已完成。改动后的 IRCoT **需要重新跑实验**（当前 MEMORY_SUMMARY.md 中三组 IRCoT 结果均已标注 `⚠️ 待更新`）。
 
+### 2026-09-08 信息充分性退出控制
+
+每轮检索并生成一条推理后，新增独立的 exit controller 调用，由 LLM 判断当前累积上下文和推理是否已经足以回答问题：
+
+- `YES`：停止迭代，进入最终回答；
+- `NO`：将原问题与累积推理一起作为下一轮检索 query；
+- 无法解析的结果按 `NO` 处理，避免异常输出导致过早退出。
+
+`max_steps` 仍作为异常情况下的硬上限，空的推理输出仍作为调用失败时的兜底。充分性判断的 token 上限和温度分别由 `sufficiency_max_tokens`、`sufficiency_temperature` 控制，判断结果会记录在 trace 的 `extra.sufficiency_checks` 中。
+
 B/C 的 prompt 改动与我们之前的 memory 适配（`"context"` → `"conversation history context"`）**正交**——前者改指令内容，后者改领域措辞，两者可直接合并。
 
 ### 参数约定
@@ -56,8 +66,10 @@ B/C 的 prompt 改动与我们之前的 memory 适配（`"context"` → `"conver
 | `max_steps` | 4 | 最多 4 轮检索-推理循环 |
 | `max_context_docs` | 25 | 累积上下文文档上限（10 × 2.5，保持 main 上相对 top_k 的比例） |
 | `max_tokens_per_step` | 96 | 每步 CoT 推理最大 tokens |
+| `sufficiency_max_tokens` | 8 | 信息充分性退出判断最大 tokens |
 | `max_answer_tokens` | 128 | 最终回答最大 tokens |
 | `temperature` | 0.0 | 所有 LLM 调用 |
+| `sufficiency_temperature` | 0.0 | 信息充分性判断温度 |
 
 ### 运行命令
 

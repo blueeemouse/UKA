@@ -22,7 +22,6 @@ from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
 from ...retrievers.dense import DenseRetriever
 
-
 COT_SYSTEM = (
     "You are an iterative retrieval question-answering assistant. Generate one "
     "short factual reasoning sentence at a time from the provided conversation "
@@ -36,6 +35,26 @@ Question: {question}
 Reasoning so far: {reasoning}
 
 Generate exactly one next factual reasoning sentence that helps answer the question. Do not write "So the answer is" and do not say that information is unavailable; use the best currently supported intermediate fact."""
+
+SUFFICIENCY_SYSTEM = (
+    "You are an exit controller for iterative retrieval question answering. "
+    "Decide whether the provided conversation history context and reasoning "
+    "contain all information needed to answer the question accurately. Return "
+    "ONLY YES or NO. Return YES when another retrieval step is unlikely to "
+    "add information needed for the answer; otherwise return NO. Do not answer "
+    "the question and do not use outside knowledge."
+)
+
+SUFFICIENCY_TEMPLATE = """Conversation history context:
+{context}
+
+Reasoning so far:
+{reasoning}
+
+Question: {question}
+
+Is the available information sufficient to answer the question accurately?
+Return ONLY YES or NO:"""
 
 ANSWER_SYSTEM = (
     "You are a precise question-answering assistant. Use ONLY the provided "
@@ -80,10 +99,14 @@ class IRCoTConfig:
     max_context_docs: int = 25
     chunk_mode: str = "paragraph"
     max_tokens_per_step: int = 96
+    sufficiency_max_tokens: int = 8
     max_answer_tokens: int = 128
     temperature: float = 0.0
+    sufficiency_temperature: float = 0.0
     cot_system_prompt: str = COT_SYSTEM
     cot_prompt_template: str = COT_TEMPLATE
+    sufficiency_system_prompt: str = SUFFICIENCY_SYSTEM
+    sufficiency_prompt_template: str = SUFFICIENCY_TEMPLATE
     answer_system_prompt: str = ANSWER_SYSTEM
     answer_prompt_template: str = ANSWER_TEMPLATE
 
@@ -146,6 +169,48 @@ class IRCoTRAG(RAGMethod):
                 break
         return merged
 
+    @staticmethod
+    def _parse_sufficiency(text: str) -> bool:
+        """Return whether an exit-controller response explicitly says YES.
+
+        The prompt asks for a strict answer, but local models occasionally add
+        punctuation or a short explanation. Unknown responses conservatively
+        mean that more retrieval is needed so a malformed controller response
+        cannot terminate the search prematurely.
+        """
+        normalized = text.strip().upper()
+        if re.match(r"^\[?YES\b", normalized):
+            return True
+        if re.match(r"^\[?NO\b", normalized):
+            return False
+        return False
+
+    def _check_sufficiency(
+        self,
+        *,
+        context: str,
+        reasoning: str,
+        question: str,
+    ) -> tuple[bool, str, int, int]:
+        """Ask the exit controller whether another retrieval round is needed."""
+        prompt = self.config.sufficiency_prompt_template.format(
+            context=context,
+            reasoning=reasoning or "(none)",
+            question=question,
+        )
+        resp = self.llm.complete(
+            prompt,
+            system=self.config.sufficiency_system_prompt,
+            max_tokens=self.config.sufficiency_max_tokens,
+            temperature=self.config.sufficiency_temperature,
+        )
+        return (
+            self._parse_sufficiency(resp.text),
+            resp.text,
+            resp.prompt_tokens,
+            resp.completion_tokens,
+        )
+
     def answer(self, query: Query) -> tuple[Answer, Trace]:
         t0 = time.perf_counter()
         retrieved: list[Document] = []
@@ -154,6 +219,7 @@ class IRCoTRAG(RAGMethod):
         prompt_tokens = 0
         completion_tokens = 0
         raw_generations: list[str] = []
+        sufficiency_checks: list[dict[str, object]] = []
 
         retrieval_query = query.question
         for step in range(1, self.config.max_steps + 1):
@@ -191,6 +257,27 @@ class IRCoTRAG(RAGMethod):
             reasoning_steps.append(sentence)
 
             reasoning_query = " ".join(reasoning_steps).strip()
+
+            sufficient, raw_sufficiency, sufficiency_prompt_tokens, sufficiency_completion_tokens = (
+                self._check_sufficiency(
+                    context=context,
+                    reasoning=reasoning_query,
+                    question=query.question,
+                )
+            )
+            prompt_tokens += sufficiency_prompt_tokens
+            completion_tokens += sufficiency_completion_tokens
+            sufficiency_checks.append(
+                {
+                    "step": step,
+                    "sufficient": sufficient,
+                    "raw_response": raw_sufficiency,
+                }
+            )
+            raw_generations.append("SUFFICIENCY: " + raw_sufficiency)
+            if sufficient:
+                break
+
             retrieval_query = f"{query.question}\n{reasoning_query}".strip()
 
         context = self._format_context(retrieved)
@@ -230,6 +317,7 @@ class IRCoTRAG(RAGMethod):
                 "max_steps": self.config.max_steps,
                 "max_context_docs": self.config.max_context_docs,
                 "retrieval_rounds": retrieval_rounds,
+                "sufficiency_checks": sufficiency_checks,
             },
         )
         return Answer(text=final_answer), trace
