@@ -85,8 +85,8 @@ IRCoT 的 ingest 只执行本地 embedding/indexing，不调用 LLM，因此不�
 ### 运行命令
 
 ```bash
-# 7B LOCOMO (port 8006)
-source .venv/bin/activate && python scripts/run_ircot_rag_locomo.py \
+# 7B LOCOMO (answer LLM port 8006, embedding device cuda:0)
+source .venv/bin/activate && CUDA_VISIBLE_DEVICES=0 python scripts/run_ircot_rag_locomo.py \
   --config configs/experiments/ircot_rag_locomo.yaml \
   --llm-base-url http://localhost:8006/v1
 
@@ -102,6 +102,16 @@ source .venv/bin/activate && python scripts/run_ircot_rag_longmemeval.py \
 # LME full
 source .venv/bin/activate && python scripts/run_ircot_rag_longmemeval.py \
   --config configs/experiments/ircot_rag_longmemeval.yaml
+```
+
+当前 7B LoCoMo 和 MAB-LME 实验配置将本地 `all-MiniLM-L6-v2` embedding 固定在 `cuda:0`；8006 的 Qwen2.5-7B answer service 使用物理 GPU 2。其它 IRCoT 配置如需运行，应按实际资源显式设置 embedder `device`。
+
+本轮 7B MAB-LME 使用以下命令将 answer LLM 临时切换到 8006：
+
+```bash
+CUDA_VISIBLE_DEVICES=0 .venv/bin/python scripts/run_ircot_rag_longmemeval.py \
+  --config configs/experiments/ircot_rag_mab_lme.yaml \
+  --llm-base-url http://localhost:8006/v1
 ```
 
 ## 与 Adaptive RAG 的关系
