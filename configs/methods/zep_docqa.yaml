@@ -2,6 +2,9 @@ name: zep_docqa
 description: Graphiti Zep over factual reference documents.
 config:
   method_name: zep_docqa
+  # Graphiti SearchConfig.limit, applied independently to each result scope.
+  # The QA benchmark therefore uses per-granularity limit=5, not a global
+  # five-document context budget.
   top_k: 5
   memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
   memory_llm_base_url: http://localhost:8009/v1

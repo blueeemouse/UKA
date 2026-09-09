@@ -2,6 +2,8 @@ name: zep
 description: Zep (Graphiti) temporal knowledge graph memory adapter.
 class: ragbench.methods.memory.zep:ZepMemoryMethod
 config:
+  # Graphiti SearchConfig.limit, applied independently to edges/nodes/
+  # episodes/communities (not a global total across the four scopes).
   top_k: 10
   method_name: zep
   memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct

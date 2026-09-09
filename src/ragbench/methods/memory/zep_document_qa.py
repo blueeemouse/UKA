@@ -10,6 +10,7 @@ from typing import Any
 from ...metrics.em_f1 import aggregate, best_score
 from ._run_zep_async import (
     _ExtractionPreviousContextBudget,
+    build_search_config,
     create_graphiti,
     extract_docs,
     search_ctx,
@@ -49,6 +50,7 @@ async def process_document_qa_sample(
     ingest_tokenizer=None,
     ingest_document_token_budget: int | None = None,
     extraction_budgeter: _ExtractionPreviousContextBudget | None = None,
+    retrieval_top_k: int = 5,
 ):
     from graphiti_core.nodes import EpisodeType
 
@@ -121,7 +123,8 @@ async def process_document_qa_sample(
             add_failures.append({"source_id": document.doc_id, "error": str(exc)})
 
     search_t0 = time.perf_counter()
-    results = await graphiti.search_(sample.question, group_ids=[sample_id])
+    search_config = build_search_config(retrieval_top_k)
+    results = await graphiti.search_(sample.question, config=search_config, group_ids=[sample_id])
     search_ms = (time.perf_counter() - search_t0) * 1000.0
     context = search_ctx(results)
     docs = extract_docs(results)
@@ -160,6 +163,7 @@ async def process_document_qa_sample(
         "n_edges": len(getattr(results, "edges", []) or []), "n_nodes": len(getattr(results, "nodes", []) or []),
         "n_episodes": len(getattr(results, "episodes", []) or []), "n_communities": len(getattr(results, "communities", []) or []),
         "zep_episode_type": "text", "zep_reference_time": reference_time.isoformat(),
+        "zep_search_limit_per_granularity": retrieval_top_k,
     }
     if ingestion_budget_summary is not None:
         extra["ingestion_previous_context_budget"] = ingestion_budget_summary
@@ -198,6 +202,8 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
         if raw_extraction_budget is not None
         else None
     )
+    retrieval_top_k = int(method_config.get("top_k", 5))
+    build_search_config(retrieval_top_k)  # validate before starting ingestion
     t0 = time.perf_counter(); prompt_tokens = completion_tokens = errors = 0
     answer_latencies: list[float] = []
     sample_latencies: list[float] = []
@@ -222,6 +228,7 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
                         else None
                     ),
                     extraction_budgeter=extraction_budgeter,
+                    retrieval_top_k=retrieval_top_k,
                 )
                 prompt_tokens += usage["prompt_tokens"]; completion_tokens += usage["completion_tokens"]
                 em_scores.append(em); f1_scores.append(f1)
@@ -284,6 +291,8 @@ async def async_run_document_qa_global(
         if raw_extraction_budget is not None
         else None
     )
+    retrieval_top_k = int(method_config.get("top_k", 5))
+    search_config = build_search_config(retrieval_top_k)
 
     # A run-specific group prevents a rerun from searching stale episodes in
     # the same Neo4j instance.  It does not alter the benchmark qids.
@@ -376,7 +385,7 @@ async def async_run_document_qa_global(
         for row_index, sample in enumerate(samples):
             sample_id = sample.sample_id or sample.qid or f"row{row_index:04d}"
             search_t0 = time.perf_counter()
-            results = await graphiti.search_(sample.question, group_ids=[group_id])
+            results = await graphiti.search_(sample.question, config=search_config, group_ids=[group_id])
             search_ms = (time.perf_counter() - search_t0) * 1000.0
             context = search_ctx(results)
             docs = extract_docs(results)
@@ -433,6 +442,7 @@ async def async_run_document_qa_global(
                 "ingest_document_token_budget": ingest_document_token_budget,
                 "ingest_truncated_document_count": len(truncations),
                 "ingest_truncations": truncations,
+                "zep_search_limit_per_granularity": retrieval_top_k,
                 "n_edges": len(getattr(results, "edges", []) or []),
                 "n_nodes": len(getattr(results, "nodes", []) or []),
                 "n_episodes": len(getattr(results, "episodes", []) or []),

@@ -12,6 +12,7 @@ from typing import Any
 from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
+from ._run_zep_async import build_search_config
 
 logger = logging.getLogger(__name__)
 
@@ -346,9 +347,11 @@ class ZepMemoryMethod(RAGMethod):
         graphiti = self.graphiti
 
         search_t0 = time.perf_counter()
+        search_config = build_search_config(self.config.top_k)
         results = self._run_async(
             graphiti.search_(
                 query.question,
+                config=search_config,
                 group_ids=[sample_id],
             )
         )

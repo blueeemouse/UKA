@@ -81,16 +81,16 @@ answer(query):
 
 ### Answer Context 的各粒度 limits
 
-zep 检索返回四种粒度（edges、nodes、episodes、communities），每种粒度独立取 top 条拼入 answer prompt。与 Memory-in-the-LLM-Era 和 MemoryData zep_local 一致，各粒度 limits **硬编码**，不受 `top_k` 参数控制：
+zep 检索返回四种粒度（edges、nodes、episodes、communities），每种粒度独立取 top 条拼入 answer prompt。`top_k` 会显式传给 Graphiti 的 `SearchConfig.limit`；Graphiti 对四种粒度分别应用这个 limit，因此这里的 `top_k` 是 **per-granularity limit**，不是四种结果合计的总上限。answer context 仍沿用 Memory-in-the-LLM-Era 和 MemoryData zep_local 的 5/5/all/3 结构：
 
 | 粒度 | limit | 说明 |
 |------|-------|------|
 | Edges | 5 | 实体关系（name: fact） |
 | Nodes | 5 | 实体节点（name: summary） |
-| Episodes | **ALL**（不截断） | 原始对话轮次（source_description: content）。source_ids 仅从此粒度提取，保留全部是为了最大化 recall 计算基数 |
+| Episodes | **ALL（在 Graphiti 返回结果内）** | 原始对话轮次（source_description: content）。因此最多为 `top_k` 条；source_ids 仅从此粒度提取 |
 | Communities | 3 | 社区摘要（name: summary） |
 
-与 RAG 方法不同，zep 不是"取 top-k 个 doc"，而是"每种粒度各取若干条"。这是 zep 方法本身的特征——edges/nodes/episodes 是三种不同性质的信息，不混合排序。answer context 按 `Edges → Nodes → Episodes → Communities` 顺序拼接为章节。
+与 RAG 方法不同，zep 不是"取总共 top-k 个 doc"，而是"每种粒度各取最多 top-k 条，再按 5/5/all/3 组织 context"。这是 Graphiti 的多粒度 SearchResults 结构；edges/nodes/episodes 是不同性质的信息，不在 Graphiti 内混合排序。answer context 按 `Edges → Nodes → Episodes → Communities` 顺序拼接为章节。
 
 ## Prompt
 

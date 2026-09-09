@@ -32,6 +32,24 @@ Answer briefly and directly based only on the context. The answer should be less
 _GRAPHITI_DEFAULT_PREVIOUS_EPISODE_LIMIT = 10
 
 
+def build_search_config(top_k: int):
+    """Build Graphiti config with an explicit per-granularity result limit."""
+    top_k = int(top_k)
+    if top_k <= 0:
+        raise ValueError(f"Zep top_k must be positive, got {top_k}")
+
+    import copy
+    from graphiti_core.search.search_config_recipes import (
+        COMBINED_HYBRID_SEARCH_CROSS_ENCODER,
+    )
+
+    # Graphiti applies SearchConfig.limit independently to edges, nodes,
+    # episodes, and communities; it is not a global four-scope total.
+    search_config = copy.deepcopy(COMBINED_HYBRID_SEARCH_CROSS_ENCODER)
+    search_config.limit = top_k
+    return search_config
+
+
 def _select_qa_items(qa_items, include_categories: set[str] | None = None):
     """Select answerable questions without changing the ingested conversation."""
     items = list(qa_items)
@@ -224,6 +242,7 @@ async def process_sample(
     skip_community=False,
     answer_max_tokens=128,
     extraction_budgeter: _ExtractionPreviousContextBudget | None = None,
+    retrieval_top_k: int = 10,
 ):
     sample_id = sample.sample_id or sample.qid
     speaker_a = str(sample.metadata.get("speaker_a", "Speaker A"))
@@ -310,6 +329,7 @@ async def process_sample(
     sample_answer_latencies: list[float] = []
     sample_trace_latencies: list[float] = []
     qa_items = _select_qa_items(sample.qa_items, include_categories)
+    search_config = build_search_config(retrieval_top_k)
     for qa in qa_items:
         q = qa.get("question", "")
         if not q:
@@ -317,7 +337,7 @@ async def process_sample(
         sample_question_count += 1
         at0 = time.perf_counter()
         search_t0 = time.perf_counter()
-        results = await graphiti.search_(q, group_ids=[sample_id])
+        results = await graphiti.search_(q, config=search_config, group_ids=[sample_id])
         search_ms = (time.perf_counter() - search_t0) * 1000.0
         ctx = search_ctx(results)
         docs = extract_docs(results)
@@ -360,6 +380,7 @@ async def process_sample(
             "n_nodes": len(getattr(results, "nodes", []) or []),
             "n_episodes": len(getattr(results, "episodes", []) or []),
             "n_communities": len(getattr(results, "communities", []) or []),
+            "zep_search_limit_per_granularity": retrieval_top_k,
         }
         if episode_source_id_groups:
             extra["episode_source_id_groups"] = episode_source_id_groups
@@ -475,6 +496,8 @@ async def async_run(
         if raw_extraction_budget is not None
         else None
     )
+    retrieval_top_k = int(method_config.get("top_k", 10))
+    build_search_config(retrieval_top_k)  # validate before starting ingestion
 
     t0 = time.perf_counter()
     nq, errs = 0, 0
@@ -497,6 +520,7 @@ async def async_run(
                     skip_community=method_config.get("skip_community", False),
                     answer_max_tokens=int(method_config.get("answer_max_tokens", 128)),
                     extraction_budgeter=extraction_budgeter,
+                    retrieval_top_k=retrieval_top_k,
                 )
                 prompt_tokens_total += pt
                 completion_tokens_total += ct
