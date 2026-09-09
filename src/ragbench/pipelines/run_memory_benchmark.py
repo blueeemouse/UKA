@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterable
+from contextlib import suppress
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from tqdm import tqdm
 
 from ..core.method import RAGMethod
 from ..core.types import Document, Query, Sample, Trace
+from .prepare_tracking import prepare_with_metadata
 
 
 def _doc_to_dict(document: Document) -> dict[str, Any]:
@@ -90,33 +93,45 @@ def run_memory_benchmark(
     predictions_dir = output_dir / "predictions"
     metrics_dir = output_dir / "metrics"
     traces_dir = output_dir / "traces"
-    for directory in (predictions_dir, metrics_dir, traces_dir):
+    metadata_dir = output_dir / "metadata"
+    for directory in (predictions_dir, metrics_dir, traces_dir, metadata_dir):
         directory.mkdir(parents=True, exist_ok=True)
 
     pred_path = predictions_dir / f"{run_id}.jsonl"
     trace_path = traces_dir / f"{run_id}.jsonl"
     metric_path = metrics_dir / f"{run_id}.json"
+    metadata_path = metadata_dir / f"{run_id}.jsonl"
 
     latencies: list[float] = []
     prompt_tokens_total = 0
     completion_tokens_total = 0
     n_seen = 0
     category_counts: dict[str, int] = {}
+    ingest_records = 0
+    ingest_errors = 0
+    ingest_latencies: list[float] = []
 
     samples_list = list(samples)
     iterator = tqdm(samples_list, desc=run_id, disable=not progress)
 
     t0 = time.perf_counter()
-    with pred_path.open("w", encoding="utf-8") as pred_file, trace_path.open(
-        "w", encoding="utf-8"
-    ) as trace_file:
+    with (
+        pred_path.open("w", encoding="utf-8") as pred_file,
+        trace_path.open("w", encoding="utf-8") as trace_file,
+        metadata_path.open("w", encoding="utf-8") as metadata_file,
+    ):
         for sample in iterator:
             sample_id = sample.sample_id or sample.qid
-            prepare_error = None
-            try:
-                method.prepare_sample(sample)
-            except Exception as exc:
-                prepare_error = repr(exc)
+            ingest_record, prepare_error = prepare_with_metadata(
+                method,
+                sample,
+                scope="sample",
+            )
+            metadata_file.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
+            ingest_records += 1
+            ingest_latencies.append(float(ingest_record["prepare_latency_ms"]))
+            if prepare_error is not None:
+                ingest_errors += 1
 
             qa_items = sample.qa_items
             if include_categories is not None:
@@ -166,6 +181,12 @@ def run_memory_benchmark(
                 pred_file.write(json.dumps(pred_record, ensure_ascii=False) + "\n")
 
                 if save_traces and trace is not None:
+                    trace_prepare_metadata = {
+                        key: value
+                        for key, value in ingest_record.items()
+                        if key not in {"record_type", "scope", "sample_id", "error"}
+                    }
+                    trace_prepare_metadata["prepare_scope"] = ingest_record["scope"]
                     trace_record = {
                         "sample_id": sample_id,
                         "qid": query.qid,
@@ -176,7 +197,7 @@ def run_memory_benchmark(
                         "raw_completion": trace.raw_completion,
                         "token_usage": trace.token_usage,
                         "latency_ms": trace.latency_ms,
-                        "extra": trace.extra,
+                        "extra": {**trace.extra, **trace_prepare_metadata},
                     }
                     trace_file.write(
                         json.dumps(trace_record, ensure_ascii=False, default=_json_default)
@@ -185,10 +206,8 @@ def run_memory_benchmark(
 
             cleanup_sample = getattr(method, "cleanup_sample", None)
             if cleanup_sample is not None:
-                try:
+                with suppress(Exception):
                     cleanup_sample(sample)
-                except Exception:
-                    pass
 
             if max_questions is not None and n_seen >= max_questions:
                 break
@@ -203,6 +222,10 @@ def run_memory_benchmark(
         "avg_latency_ms": (sum(latencies) / len(latencies)) if latencies else None,
         "prompt_tokens_total": prompt_tokens_total,
         "completion_tokens_total": completion_tokens_total,
+        "ingest_records": ingest_records,
+        "ingest_errors": ingest_errors,
+        "ingest_latency_total_ms": sum(ingest_latencies),
+        "ingest_latency_avg_ms": (sum(ingest_latencies) / len(ingest_latencies)) if ingest_latencies else None,
     }
     metric_path.write_text(json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8")
     return metrics
