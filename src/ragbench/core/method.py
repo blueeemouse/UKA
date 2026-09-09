@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import Any
 
 from .types import Answer, Query, Sample, Trace
 
@@ -22,6 +23,10 @@ class RAGMethod(ABC):
     def prepare_sample(self, sample: Sample) -> None:
         """Hook called before `answer` to let methods prepare sample-local state."""
         return None
+
+    def get_prepare_metadata(self) -> dict[str, Any]:
+        """Return metadata collected by the latest prepare call, if any."""
+        return dict(getattr(self, "_last_prepare_stats", {}))
 
     def prepare_corpus(self, corpus_sample: Sample) -> None:
         """Prepare a corpus once for a corpus-scoped QA run.

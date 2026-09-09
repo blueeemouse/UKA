@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from ragbench.core.method import RAGMethod
@@ -55,5 +56,14 @@ def test_global_runner_prepares_and_cleans_once(tmp_path: Path):
     assert metrics["avg_latency_ms"] is None
     assert metrics["prompt_tokens_total"] == 0
     assert metrics["completion_tokens_total"] == 0
+    assert metrics["ingest_records"] == 1
+    assert metrics["ingest_errors"] == 0
+    metadata_rows = [
+        json.loads(line)
+        for line in (tmp_path / "metadata" / "global-smoke.jsonl").read_text().splitlines()
+    ]
+    assert len(metadata_rows) == 1
+    assert metadata_rows[0]["scope"] == "corpus"
+    assert metadata_rows[0]["sample_id"] == "medical::corpus"
     assert "long_form" in metrics
     assert metrics["long_form"]["rouge_l"] == 1.0

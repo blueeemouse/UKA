@@ -46,21 +46,11 @@ IRCoT (Interleaving Retrieval with Chain-of-Thought) 来自 Trivedi et al.。核
 
 A-H 均已完成。改动后的 IRCoT **需要重新跑实验**（当前 MEMORY_SUMMARY.md 中三组 IRCoT 结果均已标注 `⚠️ 待更新`）。
 
-### 2026-09-08 信息充分性退出控制
+### 2026-09-08 信息充分性退出控制（已移除）
 
-当前 commit `509cdef5` 曾加入独立的 sufficiency LLM 判断。该实现是对原始 IRCoT 的实验性扩展，不是源码中的控制流；下一次 source-alignment 修改将移除它。
+commit `509cdef5` 曾加入独立的 sufficiency LLM 判断。这是一次实验性扩展，不是原始 IRCoT 源码中的控制流；在本次对齐中已经移除 `SUFFICIENCY_*` prompt、配置、额外 LLM 调用和 `trace.extra["sufficiency_checks"]`。
 
-每轮检索并生成一条推理后，新增独立的 exit controller 调用，由 LLM 判断当前累积上下文和推理是否已经足以回答问题：
-
-- `YES`：停止迭代，进入最终回答；
-- `NO`：将原问题与累积推理一起作为下一轮检索 query；
-- 无法解析的结果按 `NO` 处理，避免异常输出导致过早退出。
-
-`max_steps` 仍作为异常情况下的硬上限，空的推理输出仍作为调用失败时的兜底。充分性判断的 token 上限和温度分别由 `sufficiency_max_tokens`、`sufficiency_temperature` 控制，判断结果会记录在 trace 的 `extra.sufficiency_checks` 中。
-
-### 2026-09-09 IRCoT 源码对齐计划（待实施）
-
-本节记录下一次 IRCoT 逻辑修改的目标；在对应代码 commit 完成前，不应将下列行为视为当前实现已经生效。
+### 2026-09-09 IRCoT 源码对齐（已实施）
 
 对齐参照：
 
@@ -69,15 +59,21 @@ A-H 均已完成。改动后的 IRCoT **需要重新跑实验**（当前 MEMORY_
 - 退出控制：同文件中的 `StepByStepExitControllerParticipant.query()`；
 - 实际 IRCoT 配置：`/raid5/lhz/code/all_rag/ircot/base_configs/ircot_qa_flan_t5_xxl_hotpotqa.jsonnet`。
 
-目标行为如下：
+当前实现的目标行为如下：
 
 1. **移除 sufficiency judge**：删除 `SUFFICIENCY_*` prompt、相关配置、额外 LLM 调用以及 `trace.extra["sufficiency_checks"]`。
-2. **使用源码式 query**：第一轮使用原始问题；后续使用最近一条有效的 CoT 句子，而不是“原始问题 + 全部累积推理”。源码会过滤以 `thus`、`therefore`、`hence`、`so` 等开头的纯推理句；如果没有有效句子，则回退到原始问题。
+2. **使用源码式 query**：第一轮使用移除 WH 词后的原始问题；后续使用最近一条有效的 CoT 句子，而不是“原始问题 + 全部累积推理”。源码会过滤以 `thus`、`therefore`、`hence`、`so` 等开头的纯推理句以及简单算术推理句；如果没有有效句子，则回退到原始问题。
 3. **保留源码式 CoT 输入**：每次生成下一条 CoT 时，输入仍然包含累积检索上下文、原始问题和截至当前的全部 CoT。这部分当前实现已经基本对齐，只保留 memory benchmark 的上下文格式。
-4. **恢复 answer marker**：CoT prompt 不再禁止最终答案标记；如果生成句匹配源码使用的 `answer is` 模式（例如 `So the answer is: ...`），立即停止迭代。
+4. **恢复 answer marker**：CoT prompt 不再禁止最终答案标记；如果首句匹配源码使用的 `answer is` 模式（例如 `So the answer is: ...`），立即停止迭代。
 5. **保留硬上限**：达到 `max_steps` 时停止。源码还把空生成作为防御性停止条件；本地实现计划保留该兜底，并在 trace 中记录停止原因。
 
 本次只对齐控制流和 prompt 所需的终止语义，不修改当前 memory benchmark 参数：`top_k=10`、`max_steps=4`、`max_context_docs=25`、`max_tokens_per_step=96`、`max_answer_tokens=128` 和 `temperature=0.0` 均保持不变。源码的 `retrieval_count`、`global_max_num_paras` 和默认最大句数不直接移植，因为当前方法使用的是本地 dense retriever 和 memory benchmark 配置。
+
+### Ingest metadata
+
+`IRCoTRAG.prepare_sample()` 现在记录文档数、chunk 数以及 token 使用状态。IRCoT 的 prepare 阶段只执行 DenseRetriever 的 embedding/indexing，没有 LLM 调用，因此 `prepare_llm_*_tokens` 使用 `null`，并将 `prepare_token_usage_source` 标记为 `not_applicable`。
+
+QA runner 会围绕实际的 `prepare_sample()` 或 `prepare_corpus()` 调用测量 `prepare_latency_ms`，并按生命周期写入 `metadata/{run_id}.jsonl`：逐题 corpus 每个 sample 一条，共享 corpus 每个 corpus 一条。汇总 metrics 同时记录 ingest record 数、错误数和 latency 总/平均值。
 
 B/C 的 prompt 改动与我们之前的 memory 适配（`"context"` → `"conversation history context"`）**正交**——前者改指令内容，后者改领域措辞，两者可直接合并。
 
@@ -92,7 +88,7 @@ B/C 的 prompt 改动与我们之前的 memory 适配（`"context"` → `"conver
 | `max_answer_tokens` | 128 | 最终回答最大 tokens |
 | `temperature` | 0.0 | 所有 LLM 调用 |
 
-> 当前参数表不再将 sufficiency judge 作为目标配置；`sufficiency_max_tokens` 和 `sufficiency_temperature` 仅存在于过渡 commit `509cdef5`，将在源码对齐 commit 中删除。
+> 当前参数表不包含 sufficiency judge；`sufficiency_max_tokens` 和 `sufficiency_temperature` 仅存在于历史过渡 commit `509cdef5`。
 
 ### 运行命令
 

@@ -5,14 +5,16 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from tqdm import tqdm
 
 from ..core.method import RAGMethod
 from ..core.types import Query, Sample, Trace
 from ..metrics.em_f1 import aggregate, best_score
+from .prepare_tracking import prepare_with_metadata
 from .run_document_qa_benchmark import (
     _document_to_dict,
     _ensure_unique_sample_ids,
@@ -114,12 +116,14 @@ def run_document_qa_global_benchmark(
     predictions_dir = output / "predictions"
     traces_dir = output / "traces"
     metrics_dir = output / "metrics"
-    for directory in (predictions_dir, traces_dir, metrics_dir):
+    metadata_dir = output / "metadata"
+    for directory in (predictions_dir, traces_dir, metrics_dir, metadata_dir):
         directory.mkdir(parents=True, exist_ok=True)
 
     predictions_path = predictions_dir / f"{run_id}.jsonl"
     traces_path = traces_dir / f"{run_id}.jsonl"
     metrics_path = metrics_dir / f"{run_id}.json"
+    metadata_path = metadata_dir / f"{run_id}.jsonl"
     sample_list = list(samples)
     _ensure_unique_sample_ids(sample_list)
     corpus_doc_ids = [document.doc_id for document in corpus_sample.context_docs]
@@ -134,11 +138,27 @@ def run_document_qa_global_benchmark(
     prompt_tokens_total = 0
     completion_tokens_total = 0
     errors = 0
+    ingest_records = 0
+    ingest_errors = 0
+    ingest_latencies: list[float] = []
     prediction_rows: list[dict[str, Any]] = []
     t0 = time.perf_counter()
 
     # This is the only prepare call for the entire subset.
-    method.prepare_corpus(corpus_sample)
+    with metadata_path.open("w", encoding="utf-8") as metadata_file:
+        ingest_record, prepare_error = prepare_with_metadata(
+            method,
+            corpus_sample,
+            scope="corpus",
+            use_corpus_prepare=True,
+        )
+        metadata_file.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
+    ingest_records = 1
+    ingest_latencies.append(float(ingest_record["prepare_latency_ms"]))
+    if prepare_error is not None:
+        ingest_errors = 1
+        raise RuntimeError(f"prepare_corpus failed: {prepare_error}")
+
     try:
         with predictions_path.open("w", encoding="utf-8") as predictions_file, traces_path.open(
             "w", encoding="utf-8"
@@ -221,6 +241,10 @@ def run_document_qa_global_benchmark(
         "avg_latency_ms": (sum(latencies) / len(latencies)) if latencies else None,
         "prompt_tokens_total": prompt_tokens_total,
         "completion_tokens_total": completion_tokens_total,
+        "ingest_records": ingest_records,
+        "ingest_errors": ingest_errors,
+        "ingest_latency_total_ms": sum(ingest_latencies),
+        "ingest_latency_avg_ms": (sum(ingest_latencies) / len(ingest_latencies)) if ingest_latencies else None,
         "qa": aggregate(em_scores, f1_scores),
     }
     metrics.update(_long_form_metrics(prediction_rows))

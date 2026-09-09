@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterable
+from contextlib import suppress
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from tqdm import tqdm
 
 from ..core.method import RAGMethod
 from ..core.types import Document, Query, Sample, Trace
 from ..metrics.em_f1 import aggregate, best_score
+from .prepare_tracking import prepare_with_metadata
 
 
 def _json_default(value: Any) -> Any:
@@ -73,47 +76,74 @@ def run_document_qa_benchmark(
     predictions_dir = output / "predictions"
     traces_dir = output / "traces"
     metrics_dir = output / "metrics"
-    for directory in (predictions_dir, traces_dir, metrics_dir):
+    metadata_dir = output / "metadata"
+    for directory in (predictions_dir, traces_dir, metrics_dir, metadata_dir):
         directory.mkdir(parents=True, exist_ok=True)
 
     predictions_path = predictions_dir / f"{run_id}.jsonl"
     traces_path = traces_dir / f"{run_id}.jsonl"
     metrics_path = metrics_dir / f"{run_id}.json"
+    metadata_path = metadata_dir / f"{run_id}.jsonl"
     em_scores: list[float] = []
     f1_scores: list[float] = []
     latencies: list[float] = []
     prompt_tokens_total = 0
     completion_tokens_total = 0
     errors = 0
+    ingest_records = 0
+    ingest_errors = 0
+    ingest_latencies: list[float] = []
     t0 = time.perf_counter()
     sample_list = list(samples)
     _ensure_unique_sample_ids(sample_list)
 
-    with predictions_path.open("w", encoding="utf-8") as predictions_file, traces_path.open("w", encoding="utf-8") as traces_file:
+    with (
+        predictions_path.open("w", encoding="utf-8") as predictions_file,
+        traces_path.open("w", encoding="utf-8") as traces_file,
+        metadata_path.open("w", encoding="utf-8") as metadata_file,
+    ):
         for sample in tqdm(sample_list, desc=run_id, disable=not progress):
             sample_id = sample.sample_id or sample.qid
             trace: Trace | None = None
             prediction = ""
             error: str | None = None
             try:
-                method.prepare_sample(sample)
-                query = Query(
-                    qid=sample.qid,
-                    question=sample.question,
-                    metadata={**sample.metadata, "sample_id": sample_id, "supporting_doc_ids": sample.supporting_doc_ids},
+                ingest_record, prepare_error = prepare_with_metadata(
+                    method,
+                    sample,
+                    scope="sample",
                 )
-                answer, trace = method.answer(query)
-                prediction = answer.text
+                metadata_file.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
+                ingest_records += 1
+                ingest_latencies.append(float(ingest_record["prepare_latency_ms"]))
+                if prepare_error is not None:
+                    ingest_errors += 1
+                    error = prepare_error
+                    errors += 1
+                else:
+                    query = Query(
+                        qid=sample.qid,
+                        question=sample.question,
+                        metadata={
+                            **sample.metadata,
+                            "sample_id": sample_id,
+                            "supporting_doc_ids": sample.supporting_doc_ids,
+                        },
+                    )
+                    try:
+                        answer, trace = method.answer(query)
+                        prediction = answer.text
+                    except Exception as exc:
+                        error = repr(exc)
+                        errors += 1
             except Exception as exc:
                 error = repr(exc)
                 errors += 1
             finally:
                 cleanup = getattr(method, "cleanup_sample", None)
                 if cleanup is not None:
-                    try:
+                    with suppress(Exception):
                         cleanup(sample)
-                    except Exception:
-                        pass
 
             em, f1 = best_score(prediction, sample.answers)
             em_scores.append(em)
@@ -154,6 +184,10 @@ def run_document_qa_benchmark(
         "avg_latency_ms": (sum(latencies) / len(latencies)) if latencies else None,
         "prompt_tokens_total": prompt_tokens_total,
         "completion_tokens_total": completion_tokens_total,
+        "ingest_records": ingest_records,
+        "ingest_errors": ingest_errors,
+        "ingest_latency_total_ms": sum(ingest_latencies),
+        "ingest_latency_avg_ms": (sum(ingest_latencies) / len(ingest_latencies)) if ingest_latencies else None,
         "qa": aggregate(em_scores, f1_scores),
     }
     metrics_path.write_text(json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8")

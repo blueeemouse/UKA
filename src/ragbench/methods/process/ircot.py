@@ -3,9 +3,9 @@
 This adapts the core control flow from Trivedi et al.'s IRCoT codebase to the
 local-evidence memory benchmark setting:
 
-retrieve -> generate one CoT sentence -> retrieve using the question plus
-accumulated reasoning -> ... then answer from accumulated evidence and
-generated reasoning.
+retrieve -> generate one CoT sentence -> retrieve using the latest valid
+generated sentence -> ... then answer from accumulated evidence and generated
+reasoning.
 
 For memory benchmarks, ``chunk_mode='paragraph'`` means using
 ``sample.context_docs`` exactly as provided by the dataset loader.
@@ -25,36 +25,18 @@ from ...retrievers.dense import DenseRetriever
 COT_SYSTEM = (
     "You are an iterative retrieval question-answering assistant. Generate one "
     "short factual reasoning sentence at a time from the provided conversation "
-    "history context. Do not give the final answer during intermediate reasoning."
+    "history context. Follow the question-and-answer reasoning format and use "
+    "only the supplied context. When the answer is ready, you may finish with "
+    "'So the answer is: ...'."
 )
 
 COT_TEMPLATE = """Conversation history context:
 {context}
 
-Question: {question}
-Reasoning so far: {reasoning}
+Q: {question}
+A: {reasoning}
 
-Generate exactly one next factual reasoning sentence that helps answer the question. Do not write "So the answer is" and do not say that information is unavailable; use the best currently supported intermediate fact."""
-
-SUFFICIENCY_SYSTEM = (
-    "You are an exit controller for iterative retrieval question answering. "
-    "Decide whether the provided conversation history context and reasoning "
-    "contain all information needed to answer the question accurately. Return "
-    "ONLY YES or NO. Return YES when another retrieval step is unlikely to "
-    "add information needed for the answer; otherwise return NO. Do not answer "
-    "the question and do not use outside knowledge."
-)
-
-SUFFICIENCY_TEMPLATE = """Conversation history context:
-{context}
-
-Reasoning so far:
-{reasoning}
-
-Question: {question}
-
-Is the available information sufficient to answer the question accurately?
-Return ONLY YES or NO:"""
+Generate exactly one next factual reasoning sentence that helps answer the question. If the answer is ready, end the sentence with "So the answer is: <answer>."""
 
 ANSWER_SYSTEM = (
     "You are a precise question-answering assistant. Use ONLY the provided "
@@ -73,22 +55,50 @@ Reasoning:
 Question: {question}
 Answer:"""
 
-ANSWER_RE = re.compile(r"(?:so\s+)?the answer is:?\s*(.*?)(?:\.|$)", re.IGNORECASE | re.DOTALL)
+ANSWER_MARKER_RE = re.compile(r"\banswer\s+is\s*: ?", re.IGNORECASE)
+REASONING_STARTERS = ("thus ", "thus,", "so ", "so,", "that is,", "therefore", "hence")
+ARITHMETIC_REASONING_RE = re.compile(
+    r"(.*)(\d[\d,]*\.?\d+|\d+) ([+-]) (\d[\d,]*\.?\d+|\d+) = (\d[\d,]*\.?\d+|\d+)(.*)"
+)
+WH_WORDS = {"who", "what", "when", "where", "why", "which", "how", "does", "is"}
 
 
 def _first_sentence(text: str) -> str:
+    """Return the first generated sentence, matching the source behavior."""
     text = re.sub(r"\s+", " ", text.strip())
     if not text:
         return ""
-    answer_match = ANSWER_RE.search(text)
-    if answer_match:
-        return text[: answer_match.end()].strip()
     match = re.search(r"(?<=[.!?])\s+", text)
     if match:
         return text[: match.start()].strip()
     return text
 
 
+def _is_reasoning_sentence(sentence: str) -> bool:
+    """Match the source filter for sentences unsuitable as retrieval queries."""
+    normalized = sentence.strip().lower()
+    if any(normalized.startswith(starter) for starter in REASONING_STARTERS):
+        return True
+    return bool(ARITHMETIC_REASONING_RE.match(sentence))
+
+
+def _remove_reasoning_sentences(sentences: list[str]) -> list[str]:
+    return [sentence for sentence in sentences if not _is_reasoning_sentence(sentence)]
+
+
+def _remove_wh_words(text: str) -> str:
+    return " ".join(word for word in text.split(" ") if word.strip().lower() not in WH_WORDS)
+
+
+def _retrieval_query(question: str, generated_sentences: list[str]) -> str:
+    """Use the latest valid generated sentence, falling back to the question."""
+    valid_sentences = _remove_reasoning_sentences(generated_sentences)
+    candidate = valid_sentences[-1].strip() if valid_sentences else question
+    return _remove_wh_words(candidate)
+
+
+def _has_answer_marker(sentence: str) -> bool:
+    return bool(ANSWER_MARKER_RE.search(sentence))
 
 
 @dataclass
@@ -99,14 +109,10 @@ class IRCoTConfig:
     max_context_docs: int = 25
     chunk_mode: str = "paragraph"
     max_tokens_per_step: int = 96
-    sufficiency_max_tokens: int = 8
     max_answer_tokens: int = 128
     temperature: float = 0.0
-    sufficiency_temperature: float = 0.0
     cot_system_prompt: str = COT_SYSTEM
     cot_prompt_template: str = COT_TEMPLATE
-    sufficiency_system_prompt: str = SUFFICIENCY_SYSTEM
-    sufficiency_prompt_template: str = SUFFICIENCY_TEMPLATE
     answer_system_prompt: str = ANSWER_SYSTEM
     answer_prompt_template: str = ANSWER_TEMPLATE
 
@@ -124,6 +130,7 @@ class IRCoTRAG(RAGMethod):
         self.retriever = retriever
         self.llm = llm
         self.config = config or IRCoTConfig()
+        self._last_prepare_stats: dict[str, object] = {}
 
     def _chunk(self, docs: list[Document]) -> list[Document]:
         if self.config.chunk_mode == "paragraph":
@@ -148,7 +155,18 @@ class IRCoTRAG(RAGMethod):
         raise ValueError(f"Unknown chunk_mode: {self.config.chunk_mode}")
 
     def prepare_sample(self, sample: Sample) -> None:
-        self.retriever.index_documents(self._chunk(sample.context_docs))
+        chunks = self._chunk(sample.context_docs)
+        self.retriever.index_documents(chunks)
+        self._last_prepare_stats = {
+            "prepare_document_count": len(sample.context_docs),
+            "prepare_chunk_count": len(chunks),
+            "prepare_token_usage_available": False,
+            "prepare_token_usage_source": "not_applicable",
+            "prepare_llm_call_count": 0,
+            "prepare_llm_prompt_tokens": None,
+            "prepare_llm_completion_tokens": None,
+            "prepare_llm_total_tokens": None,
+        }
 
     def _format_context(self, docs: list[Document]) -> str:
         parts: list[str] = []
@@ -169,48 +187,6 @@ class IRCoTRAG(RAGMethod):
                 break
         return merged
 
-    @staticmethod
-    def _parse_sufficiency(text: str) -> bool:
-        """Return whether an exit-controller response explicitly says YES.
-
-        The prompt asks for a strict answer, but local models occasionally add
-        punctuation or a short explanation. Unknown responses conservatively
-        mean that more retrieval is needed so a malformed controller response
-        cannot terminate the search prematurely.
-        """
-        normalized = text.strip().upper()
-        if re.match(r"^\[?YES\b", normalized):
-            return True
-        if re.match(r"^\[?NO\b", normalized):
-            return False
-        return False
-
-    def _check_sufficiency(
-        self,
-        *,
-        context: str,
-        reasoning: str,
-        question: str,
-    ) -> tuple[bool, str, int, int]:
-        """Ask the exit controller whether another retrieval round is needed."""
-        prompt = self.config.sufficiency_prompt_template.format(
-            context=context,
-            reasoning=reasoning or "(none)",
-            question=question,
-        )
-        resp = self.llm.complete(
-            prompt,
-            system=self.config.sufficiency_system_prompt,
-            max_tokens=self.config.sufficiency_max_tokens,
-            temperature=self.config.sufficiency_temperature,
-        )
-        return (
-            self._parse_sufficiency(resp.text),
-            resp.text,
-            resp.prompt_tokens,
-            resp.completion_tokens,
-        )
-
     def answer(self, query: Query) -> tuple[Answer, Trace]:
         t0 = time.perf_counter()
         retrieved: list[Document] = []
@@ -219,9 +195,9 @@ class IRCoTRAG(RAGMethod):
         prompt_tokens = 0
         completion_tokens = 0
         raw_generations: list[str] = []
-        sufficiency_checks: list[dict[str, object]] = []
+        stop_reason = "max_steps"
 
-        retrieval_query = query.question
+        retrieval_query = _retrieval_query(query.question, [])
         for step in range(1, self.config.max_steps + 1):
             docs = self.retriever.search(retrieval_query, top_k=self.config.top_k)
             retrieved = self._merge_docs(retrieved, docs)
@@ -253,32 +229,16 @@ class IRCoTRAG(RAGMethod):
             sentence = _first_sentence(resp.text)
             raw_generations.append(resp.text)
             if not sentence:
+                stop_reason = "empty_generation"
                 break
+
             reasoning_steps.append(sentence)
-
-            reasoning_query = " ".join(reasoning_steps).strip()
-
-            sufficient, raw_sufficiency, sufficiency_prompt_tokens, sufficiency_completion_tokens = (
-                self._check_sufficiency(
-                    context=context,
-                    reasoning=reasoning_query,
-                    question=query.question,
-                )
-            )
-            prompt_tokens += sufficiency_prompt_tokens
-            completion_tokens += sufficiency_completion_tokens
-            sufficiency_checks.append(
-                {
-                    "step": step,
-                    "sufficient": sufficient,
-                    "raw_response": raw_sufficiency,
-                }
-            )
-            raw_generations.append("SUFFICIENCY: " + raw_sufficiency)
-            if sufficient:
+            if _has_answer_marker(sentence):
+                stop_reason = "answer_marker"
                 break
 
-            retrieval_query = f"{query.question}\n{reasoning_query}".strip()
+            if step < self.config.max_steps:
+                retrieval_query = _retrieval_query(query.question, reasoning_steps)
 
         context = self._format_context(retrieved)
         reasoning = " ".join(reasoning_steps).strip()
@@ -297,8 +257,7 @@ class IRCoTRAG(RAGMethod):
         completion_tokens += final_resp.completion_tokens
         raw_generations.append("FINAL: " + final_resp.text)
 
-        final_answer = final_resp.text.strip()
-        final_answer = final_answer.strip(" .\"'")
+        final_answer = final_resp.text.strip().strip(" .\"'")
 
         total_ms = (time.perf_counter() - t0) * 1000.0
         trace = Trace(
@@ -317,7 +276,9 @@ class IRCoTRAG(RAGMethod):
                 "max_steps": self.config.max_steps,
                 "max_context_docs": self.config.max_context_docs,
                 "retrieval_rounds": retrieval_rounds,
-                "sufficiency_checks": sufficiency_checks,
+                "stop_reason": stop_reason,
+                "cot_step_count": len(reasoning_steps),
+                **self._last_prepare_stats,
             },
         )
         return Answer(text=final_answer), trace

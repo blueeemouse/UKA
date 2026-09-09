@@ -8,7 +8,5 @@ config:
   max_context_docs: 25
   chunk_mode: paragraph
   max_tokens_per_step: 96
-  sufficiency_max_tokens: 8
   max_answer_tokens: 128
   temperature: 0.0
-  sufficiency_temperature: 0.0
