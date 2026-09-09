@@ -17,7 +17,7 @@ export HF_HUB_OFFLINE=1
 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260728-1049.jsonl --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --simplify --simplify-base-url http://localhost:8010/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
 
-IRCoT (Interleaving Retrieval with Chain-of-Thought) 来自 Trivedi et al.。核心思路：检索不是一次性的，而是与推理交替进行——每步检索后用检索到的上下文生成一句推理，然后用这句推理作为下一次检索的 query，如此循环直到得出答案。
+IRCoT (Interleaving Retrieval with Chain-of-Thought) 来自 Trivedi et al.。核心思路：检索不是一次性的，而是与推理交替进行——每步检索后用检索到的上下文生成一句推理，再用最近一条有效推理句作为下一次检索的 query，如此循环直到得出答案。
 
 ## Memory Benchmark 迁移适配
 
@@ -28,27 +28,6 @@ IRCoT (Interleaving Retrieval with Chain-of-Thought) 来自 Trivedi et al.。核
 - **CoT 推理 prompt**（`COT_SYSTEM` / `COT_TEMPLATE`）：`"provided context"` → `"provided conversation history context"`；`"Context:"` → `"Conversation history context:"`。职责是生成从对话历史中推导出的单句事实推理。
 - **最终回答 prompt**（`ANSWER_SYSTEM` / `ANSWER_TEMPLATE`）：替换为 memory-aware `DEFAULT_SYSTEM` / `DEFAULT_PROMPT_TEMPLATE`，与 naive/rerank/subquery/adaptive 完全一致。IRCoT 的 template 额外包含 `{reasoning}` 字段用于传入累积 CoT 推理。
 - **上下文格式化**（`_format_context()`）：移除 `"Wikipedia Title:"` 前缀改为 `"Title:"`（与 naive_rag 保持一致）。
-
-### 2026-07-23 方法更新（sync main `75a2ba70`）
-
-从 main 分支最新 commit 同步了 8 项改动：
-
-| # | 变更 | 类型 |
-|---|------|------|
-| A | docstring：`sentence` → `question + accumulated reasoning` | 文档 |
-| B | `COT_SYSTEM`：`"end with 'So the answer is...'"` → `"Do not give the final answer during intermediate reasoning"` | prompt 指令 |
-| C | `COT_TEMPLATE`：`"include So the answer is"` → `"Do not write So the answer is; do not say info is unavailable"` | prompt 指令 |
-| D | 删除 `_extract_answer()` | 逻辑简化 |
-| E | 删除 `answer` 局部变量 | 逻辑简化 |
-| F | 删除 early break（不再从中间 step 提取答案） | 逻辑简化 |
-| G | `retrieval_query = sentence` → `f"{query.question}\n{reasoning_query}"`（问题 + 累积推理一起检索） | 检索逻辑 |
-| H | `final_answer = (answer or final_resp.text)` → `final_answer = final_resp.text` | 逻辑简化 |
-
-A-H 均已完成。改动后的 IRCoT **需要重新跑实验**（当前 MEMORY_SUMMARY.md 中三组 IRCoT 结果均已标注 `⚠️ 待更新`）。
-
-### 2026-09-08 信息充分性退出控制（已移除）
-
-commit `509cdef5` 曾加入独立的 sufficiency LLM 判断。这是一次实验性扩展，不是原始 IRCoT 源码中的控制流；在本次对齐中已经移除 `SUFFICIENCY_*` prompt、配置、额外 LLM 调用和 `trace.extra["sufficiency_checks"]`。
 
 ### 2026-09-09 IRCoT 源码对齐（已实施）
 
@@ -61,11 +40,11 @@ commit `509cdef5` 曾加入独立的 sufficiency LLM 判断。这是一次实验
 
 当前实现的目标行为如下：
 
-1. **移除 sufficiency judge**：删除 `SUFFICIENCY_*` prompt、相关配置、额外 LLM 调用以及 `trace.extra["sufficiency_checks"]`。
+1. **移除 sufficiency judge**：删除实验性 `SUFFICIENCY_*` prompt、相关配置、额外 LLM 调用以及 `trace.extra["sufficiency_checks"]`；这不是原始 IRCoT 源码的控制流。
 2. **使用源码式 query**：第一轮使用移除 WH 词后的原始问题；后续使用最近一条有效的 CoT 句子，而不是“原始问题 + 全部累积推理”。源码会过滤以 `thus`、`therefore`、`hence`、`so` 等开头的纯推理句以及简单算术推理句；如果没有有效句子，则回退到原始问题。
 3. **保留源码式 CoT 输入**：每次生成下一条 CoT 时，输入仍然包含累积检索上下文、原始问题和截至当前的全部 CoT。这部分当前实现已经基本对齐，只保留 memory benchmark 的上下文格式。
 4. **恢复 answer marker**：CoT prompt 不再禁止最终答案标记；如果首句匹配源码使用的 `answer is` 模式（例如 `So the answer is: ...`），立即停止迭代。
-5. **保留硬上限**：达到 `max_steps` 时停止。源码还把空生成作为防御性停止条件；本地实现计划保留该兜底，并在 trace 中记录停止原因。
+5. **保留硬上限**：达到 `max_steps` 时停止。空生成作为防御性停止条件，并在 trace 中记录停止原因。
 
 本次只对齐控制流和 prompt 所需的终止语义，不修改当前 memory benchmark 参数：`top_k=10`、`max_steps=4`、`max_context_docs=25`、`max_tokens_per_step=96`、`max_answer_tokens=128` 和 `temperature=0.0` 均保持不变。源码的 `retrieval_count`、`global_max_num_paras` 和默认最大句数不直接移植，因为当前方法使用的是本地 dense retriever 和 memory benchmark 配置。
 
@@ -75,7 +54,20 @@ commit `509cdef5` 曾加入独立的 sufficiency LLM 判断。这是一次实验
 
 QA runner 会围绕实际的 `prepare_sample()` 或 `prepare_corpus()` 调用测量 `prepare_latency_ms`，并按生命周期写入 `metadata/{run_id}.jsonl`：逐题 corpus 每个 sample 一条，共享 corpus 每个 corpus 一条。汇总 metrics 同时记录 ingest record 数、错误数和 latency 总/平均值。
 
-B/C 的 prompt 改动与我们之前的 memory 适配（`"context"` → `"conversation history context"`）**正交**——前者改指令内容，后者改领域措辞，两者可直接合并。
+CoT prompt 同时保留源码的问答结构和 memory benchmark 所需的 conversation-history 措辞；最终回答 prompt 沿用当前 memory-aware 约定。
+
+### Smoke validation（2026-09-09）
+
+已使用 Qwen2.5-7B-Instruct（端口 8009）完成短 smoke。结果只用于验证执行链路，不代表正式 benchmark 效果。
+
+| 场景 | 样本/问题 | ingest scope | `prepare_latency_ms` | token 口径 |
+|------|-----------|--------------|----------------------|------------|
+| LoCoMo memory | 1 / 1 | sample | 583.64 ms | `not_applicable` |
+| MAB-LME | 1 / 1 | sample | 988.45 ms | `not_applicable` |
+| MultiHop-RAG QA | 1 / 1 | corpus | 397.23 ms | `not_applicable` |
+| GraphRAG-Bench medical QA | 1 / 1 | corpus | 346.53 ms | `not_applicable` |
+
+IRCoT 的 ingest 只执行本地 embedding/indexing，不调用 LLM，因此不会产生可从 LLM API 获取的 ingest token；metadata 仍明确记录 `prepare_token_usage_available=false`、`prepare_llm_call_count=0` 和各 token 字段为 `null`。回答阶段 token 仍记录在 trace 和 metrics 中。
 
 ### 参数约定
 
@@ -91,8 +83,6 @@ B/C 的 prompt 改动与我们之前的 memory 适配（`"context"` → `"conver
 > 当前参数表不包含 sufficiency judge；`sufficiency_max_tokens` 和 `sufficiency_temperature` 仅存在于历史过渡 commit `509cdef5`。
 
 ### 运行命令
-
-> 2026-07-23 方法更新后需重新运行。
 
 ```bash
 # 7B LOCOMO (port 8006)
@@ -114,89 +104,11 @@ source .venv/bin/activate && python scripts/run_ircot_rag_longmemeval.py \
   --config configs/experiments/ircot_rag_longmemeval.yaml
 ```
 
-### 评估命令
-
-#### 2026-07-23 方法更新后的当前评估
-
-以下四组结果均使用 Qwen2.5-7B-Instruct 在 `http://localhost:8006/v1` 执行 simplify；四个命令在 `eval` tmux 会话的独立窗口中直接运行。
-
-评估脚本未显式传入 `--semantic-model` 时，默认仍使用 `/raid5/zhiyangli/model/Qwen3-Embedding-0.6B`。这是评估阶段计算 semantic similarity 的本地模型，不是 simplify LLM，也不是检索阶段的 embedding 配置。下面的当前命令统一依赖脚本默认值。
-
-```bash
-# 7B LOCOMO
-bash scripts/eval_memory_predictions.sh \
-    --benchmark locomo \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__locomo__qwen2.5-7b-instruct__seed42__top10__20260723-0638.jsonl \
-    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8006/v1 \
-    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-# 7B LME full
-bash scripts/eval_memory_predictions.sh \
-    --benchmark longmemeval \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260723-0725.jsonl \
-    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8006/v1 \
-    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-# 14B LOCOMO
-bash scripts/eval_memory_predictions.sh \
-    --benchmark locomo \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__locomo__qwen2.5-14b-instruct__seed42__top10__20260723-0637.jsonl \
-    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8006/v1 \
-    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-# 14B LME full
-bash scripts/eval_memory_predictions.sh \
-    --benchmark longmemeval \
-    --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__longmemeval__qwen2.5-14b-instruct__seed42__top10__20260723-0725.jsonl \
-    --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-    --simplify --simplify-base-url http://localhost:8006/v1 \
-    --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-```
-
-```bash
-# LME sample100
-bash scripts/eval_memory_predictions.sh \
-  --benchmark longmemeval \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__longmemeval-sample100__qwen2.5-7b-instruct__seed42__top10__20260618-0435.jsonl \
-  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
-  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-# LME full
-bash scripts/eval_memory_predictions.sh \
-  --benchmark longmemeval \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__longmemeval__qwen2.5-7b-instruct__seed42__top10__20260618-0436.jsonl \
-  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
-  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-
-# LOCOMO
-bash scripts/eval_memory_predictions.sh \
-  --benchmark locomo \
-  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/ircot__locomo__qwen2.5-7b-instruct__seed42__top10__20260618-0445.jsonl \
-  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-  --semantic-model /raid5/zhiyangli/model/Qwen3-Embedding-0.6B \
-  --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-```
-
-### 评估结果
-
-运行日期：2026-06-18；answer LLM：Qwen2.5-7B-Instruct @ localhost:8006。
-
-| Benchmark | F1 | EM | BERT_F1 |
-|-----------|-----|------|---------|
-| LME sample100 | 0.457 | 0.330 | 0.607 |
-| LME full (500) | 0.374 | 0.242 | 0.507 |
-| LOCOMO (1540 QA) | 0.255 | 0.133 | 0.354 |
-
 ## 与 Adaptive RAG 的关系
 
 IRCoT 可以看作是 Adaptive RAG 的 multi-step 策略的简化版——不做分类，所有问题都走迭代检索。区别在于：
 
-- **IRCoT**：直接用每步的推理结果作为下一轮的检索 query（`retrieval_query = sentence`），检索-推理交替，不需要额外的 evidence extraction/query planning。
+- **IRCoT**：第一轮使用移除 WH 词后的问题，后续使用最近一条有效 CoT 句子作为检索 query，并过滤纯推理句；检索-推理交替，不需要额外的 evidence extraction/query planning。
 - **Adaptive multi-step**：先检索 → 提取 evidence → 用 planner 生成下一个 query → 再检索，有两个额外的 LLM 调用（evidence extraction + query planning）。
 
 IRCoT 更精简，LLM 调用更少，但可能不如 Adaptive 的 planning + extraction 精确。

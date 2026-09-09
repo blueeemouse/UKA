@@ -277,7 +277,7 @@ bash scripts/eval_memory_predictions.sh \
 | `src/ragbench/methods/process/rerank_rag.py` | 同路径 | 同上 prompt 替换；`retrieve_top_k` 默认 20，`rerank_top_k` 默认 10；`method_name` 改为 `rerank_rag` |
 | `src/ragbench/methods/process/subquery_rag.py` | 同路径 | 回答 prompt 替换同上；分解 prompt（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`）照搬不做修改；`top_k` 默认 10（per sub-query），`rerank_top_k` 默认 10（merge 后 top-k）；`method_name` 改为 `subquery_rag`；新增 `method_name` 字段到 `SubQueryRAGConfig` |
 | `src/ragbench/methods/process/adaptive_rag.py` | 同路径 | 回答 prompt（`ANSWER_SYSTEM`/`ANSWER_TEMPLATE`）替换为 memory-aware `DEFAULT_SYSTEM`/`DEFAULT_PROMPT_TEMPLATE`；`CLASSIFY_SYSTEM`/`CLASSIFY_TEMPLATE` 从泛用 "external information/documents" 适配为 "conversation history/conversation turns"；其余 prompt（`NO_RETRIEVAL`/`NEXT_QUERY`/`EVIDENCE`）照搬不做修改；`top_k` 默认 10；新增 `_format_context()`；`method_name` 改为 `adaptive_rag` |
-| `src/ragbench/methods/process/ircot.py` | 同路径 | CoT prompt（`COT_SYSTEM`/`COT_TEMPLATE`）中 `"provided context"` → `"provided conversation history context"`，`"Context:"` → `"Conversation history context:"`；回答 prompt（`ANSWER_SYSTEM`/`ANSWER_TEMPLATE`）替换为 memory-aware 版本；`_format_context()` 移除 `"Wikipedia Title:"` 前缀改为 `"Title:"`；`top_k` 默认 6 → 10；`max_context_docs` 默认 15 → 25（保持 main 上相对 top_k 的 2.5x 比例）；新增 `method_name` 字段 `ircot`；`class.name` 改为 `ircot` |
+| `src/ragbench/methods/process/ircot.py` | 同路径 | CoT/回答 prompt 适配 conversation history；`_format_context()` 移除 `"Wikipedia Title:"` 前缀；`top_k` 默认 6 → 10；`max_context_docs` 默认 15 → 25；新增 `method_name` 字段 `ircot`。当前实现另按 IRCoT 源码对齐中间 query、纯推理句过滤和停止条件；prepare metadata 由方法提供，runner 统一记录 sample/corpus 级 ingest latency。详见 [`ircot_rag.md`](ircot_rag.md)。 |
 
 ## 14B 实验
 
