@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -329,6 +330,41 @@ class RobustOpenAIGenericClient(OpenAIGenericClient):
     result so ingestion can continue.
     """
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.reset_usage_stats()
+
+    def reset_usage_stats(self) -> None:
+        """Reset low-level Graphiti LLM accounting for the next prepare stage."""
+        self._usage_stats = {
+            "call_count": 0,
+            "successful_call_count": 0,
+            "failed_call_count": 0,
+            "usage_call_count": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "latency_ms": 0.0,
+        }
+
+    def get_usage_stats(self) -> dict[str, int | float]:
+        """Return a snapshot of API calls made by Graphiti's LLM client."""
+        return dict(self._usage_stats)
+
+    def _record_usage(self, response, latency_ms: float, *, failed: bool = False) -> None:
+        usage = getattr(response, "usage", None) if response is not None else None
+        prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+        completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+        self._usage_stats["call_count"] += 1
+        self._usage_stats["latency_ms"] += float(latency_ms)
+        if failed:
+            self._usage_stats["failed_call_count"] += 1
+        else:
+            self._usage_stats["successful_call_count"] += 1
+        if usage is not None:
+            self._usage_stats["usage_call_count"] += 1
+        self._usage_stats["prompt_tokens"] += prompt_tokens
+        self._usage_stats["completion_tokens"] += completion_tokens
+
     def _model_name(self) -> str:
         return str(getattr(self, "model", "") or "")
 
@@ -380,7 +416,13 @@ class RobustOpenAIGenericClient(OpenAIGenericClient):
         except Exception:
             pass
 
-        response = await self.client.chat.completions.create(**request_kwargs)
+        request_t0 = time.perf_counter()
+        try:
+            response = await self.client.chat.completions.create(**request_kwargs)
+        except Exception:
+            self._record_usage(None, (time.perf_counter() - request_t0) * 1000.0, failed=True)
+            raise
+        self._record_usage(response, (time.perf_counter() - request_t0) * 1000.0)
         result = _extract_text(response.choices[0].message)
         if not result:
             from graphiti_core.llm_client.errors import EmptyResponseError
@@ -426,7 +468,13 @@ class RobustOpenAIGenericClient(OpenAIGenericClient):
         except Exception:
             pass
 
-        repair_resp = await self.client.chat.completions.create(**repair_kwargs)
+        repair_t0 = time.perf_counter()
+        try:
+            repair_resp = await self.client.chat.completions.create(**repair_kwargs)
+        except Exception:
+            self._record_usage(None, (time.perf_counter() - repair_t0) * 1000.0, failed=True)
+            raise
+        self._record_usage(repair_resp, (time.perf_counter() - repair_t0) * 1000.0)
         repaired = _extract_text(repair_resp.choices[0].message)
         try:
             repaired_parsed = _parse_json_payload(repaired)

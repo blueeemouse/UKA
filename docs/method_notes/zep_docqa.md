@@ -292,3 +292,76 @@ CUDA_VISIBLE_DEVICES=0 .venv-zep/bin/python -u scripts/serve_openai_embeddings.p
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_twowikimultihopqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1
 ```
+
+## Qwen2.5-7B 2WikiMultihopQA-dev top-k=5 重跑（进行中）
+
+本轮用于验证 Zep QA 修复后的 `Graphiti SearchConfig.limit` 传递。使用独立的
+experiment YAML `configs/experiments/zep_docqa_twowikimultihopqa_7b.yaml`，读取
+2Wiki dev 前 1,000 条；QA 的 `top_k=5` 作为 Graphiti 每个 result scope 的独立 limit，
+不是跨 edges/nodes/episodes/communities 的全局总数。
+
+为避免 question-local 路径使用 `group_id=sample_id` 时混入旧 14B 图数据，本轮使用全新的
+Neo4j `neo4j-zep-docqa-twowikimultihopqa-7b-final`（Bolt `7716`，HTTP `7516`），数据和日志分别位于
+`/raid5/lhz/neo4j/zep-docqa-twowikimultihopqa-7b-final/data` 和 `.../logs`。此前误用旧 7712 实例的
+3 条启动记录，以及随后在 7713 上启动但为隐藏式 pane 的 run，均已停止，不计入正式结果。
+
+### 依赖服务
+
+本轮复用已运行的服务，不重复启动：
+
+- answer/extraction LLM：8007，进程为 `python -m vllm.entrypoints.openai.api_server --model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --host 0.0.0.0 --port 8007`；
+- embedding：8012，`.venv-zep/bin/python -u scripts/serve_openai_embeddings.py --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --host 127.0.0.1 --port 8012 --device cuda:0`，返回 384 维向量；
+- Neo4j：`neo4j:5`，容器名和数据路径如上。
+
+新建 Neo4j 实例的命令为：
+
+```bash
+mkdir -p /raid5/lhz/neo4j/zep-docqa-twowikimultihopqa-7b-final/data /raid5/lhz/neo4j/zep-docqa-twowikimultihopqa-7b-final/logs
+docker run -d --name neo4j-zep-docqa-twowikimultihopqa-7b-final -p 7716:7687 -p 7516:7474 -e NEO4J_AUTH=neo4j/neo4jneo4j -e NEO4J_dbms_transaction_timeout=300s -e NEO4J_db_transaction_timeout=300s -v /raid5/lhz/neo4j/zep-docqa-twowikimultihopqa-7b-final/data:/data -v /raid5/lhz/neo4j/zep-docqa-twowikimultihopqa-7b-final/logs:/logs neo4j:5
+```
+
+### 启动和监控命令
+
+完整 run 放在 tmux 会话 `zep-qa-2wiki-7b` 中，实际启动命令为：
+
+```bash
+tmux new-session -d -s zep-qa-2wiki-7b
+tmux send-keys -t zep-qa-2wiki-7b:0 'cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_twowikimultihopqa_7b.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results 2>&1 | tee /tmp/zep-qa-2wiki-7b.log' C-m
+```
+
+查看状态或日志：
+
+```bash
+tmux list-sessions | grep zep-qa-2wiki-7b
+tail -f /tmp/zep-qa-2wiki-7b.log
+```
+
+2 条 smoke 已成功完成（`errors=0`，EM/F1 均为 1.0）。此前两次完整启动均未作为正式结果
+保留：第一次误指向旧 7712，第二次虽使用 7713 但采用了不可见的直接启动方式，随后按可审查要求停止。
+正式 run 使用新 7716，并通过 `tmux send-keys` 输入命令；run ID 以正式启动时实际输出为准。
+
+### Ingest 开销统计口径
+
+本轮及之后的 Zep run 会像 iRCoT 的 `prepare_with_metadata()` 一样，把 ingest 作为独立的
+sample/corpus 生命周期记录到 `metadata/{run_id}.jsonl`，并在 metrics 中汇总。统计由
+`RobustOpenAIGenericClient` 在每次 Graphiti 内部 OpenAI-compatible 请求返回时直接读取
+`response.usage`，因此覆盖 entity/edge extraction、dedup、timestamp、repair/retry 等实际
+LLM 请求，而不是用 tokenizer 估算：
+
+- `prepare_latency_ms` / `ingest_latency_ms`：从开始 ingest 到全部 episode 写入完成的 wall-clock 时间，包含 Graphiti 的 embedding 和 Neo4j 写入；
+- `ingest_llm_latency_ms`：所有 Graphiti ingest LLM API 请求耗时之和；
+- `prepare_llm_prompt_tokens`、`prepare_llm_completion_tokens`、`prepare_llm_total_tokens`：ingest 阶段 LLM 输入/输出/合计 token；
+- `ingest_llm_call_count`、`ingest_llm_failed_call_count`：底层请求次数，repair 和 retry 作为实际额外请求计入。
+
+QA trace 的 `extra` 也复制同一组 ingest 字段，方便按问题查看；answer LLM 的 token 和 latency
+仍单独保留在 trace 的 `token_usage`、`answer_latency_ms` 中，不与 ingest 混加。
+
+### 实验启动固定检查项
+
+每个方法在每个 benchmark 启动前，先确认：
+
+1. answer/memory/extraction 模型已在目标端口启动，且服务返回的模型 ID 与配置一致；
+2. embedding 服务已启动，模型路径、端口和向量维度与方法配置一致；
+3. Neo4j/数据库等依赖已启动，端口、认证和数据目录正确，并与其它 run 隔离；
+4. 使用独立 tmux shell，通过 `tmux send-keys` 输入可见的实际运行命令；
+5. 同时保留 pane 输出和日志文件，先完成 smoke，再启动正式规模，并记录 run ID、进度和异常。

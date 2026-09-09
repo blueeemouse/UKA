@@ -416,6 +416,14 @@ src/ragbench/methods/memory/_run_zep_async.py
 
 该文件包含完整的 async ingest → community building → search → answer 流程，不经过 `RAGMethod` 接口。`scripts/run_zep_locomo.py` 和 `scripts/run_zep_longmemeval.py` 都导入并调用它。
 
+Zep 的 Graphiti ingest LLM 开销由 adapter 侧的 `RobustOpenAIGenericClient` 直接读取每次
+OpenAI-compatible response 的 `usage` 并计时。每个 sample 在 ingest 开始时 reset，完成后将
+`prepare_latency_ms`、`prepare_llm_prompt_tokens`、`prepare_llm_completion_tokens`、
+`prepare_llm_total_tokens`、`prepare_llm_call_count` 及对应的 `ingest_*` 别名写入 trace；
+runner 同时写入 `metadata/{run_id}.jsonl` 并在 metrics 汇总。统计包含 Graphiti 内部的
+extraction/dedup/community/repair/retry LLM 请求；embedding、Neo4j 写入包含在 wall-clock
+ingest latency 中，但不冒充 LLM token。
+
 ### 可选优化
 
 - **跳过 `build_communities`**：省掉 ~50 次 LLM 调用/sample，速度提升 ~3x，但丢失社区摘要信息

@@ -13,6 +13,9 @@ from ._run_zep_async import (
     build_search_config,
     create_graphiti,
     extract_docs,
+    format_ingest_stats,
+    get_graphiti_llm_usage,
+    reset_graphiti_llm_usage,
     search_ctx,
 )
 from .document_qa import (
@@ -57,6 +60,7 @@ async def process_document_qa_sample(
     sample_id = sample.sample_id or sample.qid
     # Graphiti requires a datetime. Sources are coeval so loader order never denotes recency.
     reference_time = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    reset_graphiti_llm_usage(graphiti)
     t0 = time.perf_counter()
     add_calls, add_failures = 0, []
     truncations: list[dict[str, Any]] = []
@@ -122,6 +126,20 @@ async def process_document_qa_sample(
         except Exception as exc:
             add_failures.append({"source_id": document.doc_id, "error": str(exc)})
 
+    ingest_stats = format_ingest_stats(
+        (time.perf_counter() - t0) * 1000.0,
+        get_graphiti_llm_usage(graphiti),
+    )
+    ingest_record = {
+        "record_type": "ingest",
+        "scope": "sample",
+        "sample_id": sample_id,
+        "error": None,
+        "add_episode_call_count": add_calls,
+        "add_episode_failure_count": len(add_failures),
+        **ingest_stats,
+    }
+
     search_t0 = time.perf_counter()
     search_config = build_search_config(retrieval_top_k)
     results = await graphiti.search_(sample.question, config=search_config, group_ids=[sample_id])
@@ -152,7 +170,7 @@ async def process_document_qa_sample(
     llm_ms = (time.perf_counter() - llm_t0) * 1000.0
     answer_ms = search_ms + llm_ms
     extra = {
-        "input_mode": "document_qa", "prepare_latency_ms": (search_t0 - t0) * 1000.0,
+        "input_mode": "document_qa",
         "add_episode_call_count": add_calls, "add_episode_failures": add_failures,
         "search_latency_ms": search_ms, "llm_latency_ms": llm_ms,
         "answer_latency_ms": answer_ms,
@@ -164,6 +182,7 @@ async def process_document_qa_sample(
         "n_episodes": len(getattr(results, "episodes", []) or []), "n_communities": len(getattr(results, "communities", []) or []),
         "zep_episode_type": "text", "zep_reference_time": reference_time.isoformat(),
         "zep_search_limit_per_granularity": retrieval_top_k,
+        **ingest_stats,
     }
     if ingestion_budget_summary is not None:
         extra["ingestion_previous_context_budget"] = ingestion_budget_summary
@@ -175,13 +194,13 @@ async def process_document_qa_sample(
     pred_file.write(json.dumps({"sample_id": sample_id, "qid": sample.qid, "question": sample.question, "gold_answers": sample.answers, "supporting_doc_ids": sample.supporting_doc_ids, "prediction": pred, "error": error, "em": em, "f1": f1}, ensure_ascii=False) + "\n")
     trace_file.write(json.dumps({"sample_id": sample_id, "qid": sample.qid, "retrieved_docs": docs, "prompt": prompt, "raw_completion": pred, "token_usage": usage, "latency_ms": (time.perf_counter()-t0)*1000.0, "answer_latency_ms": answer_ms, "extra": extra}, ensure_ascii=False) + "\n")
     pred_file.flush(); trace_file.flush()
-    return usage, em, f1, answer_ms, (time.perf_counter() - t0) * 1000.0
+    return usage, em, f1, answer_ms, (time.perf_counter() - t0) * 1000.0, ingest_record
 
 
 async def async_run_document_qa(samples, method_config: dict[str, Any], output_dir, run_id: str):
     from openai import AsyncOpenAI
     output_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("predictions", "traces", "metrics"):
+    for name in ("predictions", "traces", "metrics", "metadata"):
         (output_dir / name).mkdir(exist_ok=True)
     graphiti = create_graphiti(method_config)
     client = AsyncOpenAI(api_key="EMPTY", base_url=str(method_config["memory_llm_base_url"]).rstrip("/"))
@@ -209,11 +228,11 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
     sample_latencies: list[float] = []
     em_scores: list[float] = []
     f1_scores: list[float] = []
-    with (output_dir/"predictions"/f"{run_id}.jsonl").open("w") as pf, (output_dir/"traces"/f"{run_id}.jsonl").open("w") as tf:
+    with (output_dir/"predictions"/f"{run_id}.jsonl").open("w") as pf, (output_dir/"traces"/f"{run_id}.jsonl").open("w") as tf, (output_dir/"metadata"/f"{run_id}.jsonl").open("w") as mf:
         for index, sample in enumerate(samples, 1):
             print(f"[{index}/{len(samples)}] {sample.qid}...", end=" ", flush=True)
             try:
-                usage, em, f1, answer_ms, sample_ms = await process_document_qa_sample(
+                usage, em, f1, answer_ms, sample_ms, ingest_record = await process_document_qa_sample(
                     sample,
                     graphiti,
                     client,
@@ -231,6 +250,8 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
                     retrieval_top_k=retrieval_top_k,
                 )
                 prompt_tokens += usage["prompt_tokens"]; completion_tokens += usage["completion_tokens"]
+                mf.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
+                mf.flush()
                 em_scores.append(em); f1_scores.append(f1)
                 answer_latencies.append(answer_ms)
                 sample_latencies.append(sample_ms)
@@ -238,7 +259,11 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
             except Exception as exc:
                 errors += 1; print(f"ERROR: {exc}")
     await graphiti.close()
-    metrics = {"run_id": run_id, "n_samples": len(samples), "n_questions": len(samples), "errors": errors, "n_errors": errors, "wall_clock_s": time.perf_counter()-t0, "avg_latency_ms": (sum(answer_latencies) / len(answer_latencies)) if answer_latencies else None, "avg_sample_latency_ms": (sum(sample_latencies) / len(sample_latencies)) if sample_latencies else None, "prompt_tokens_total": prompt_tokens, "completion_tokens_total": completion_tokens, "qa": aggregate(em_scores, f1_scores)}
+    ingest_records = []
+    metadata_path = output_dir / "metadata" / f"{run_id}.jsonl"
+    if metadata_path.exists():
+        ingest_records = [json.loads(line) for line in metadata_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    metrics = {"run_id": run_id, "n_samples": len(samples), "n_questions": len(samples), "errors": errors, "n_errors": errors, "wall_clock_s": time.perf_counter()-t0, "avg_latency_ms": (sum(answer_latencies) / len(answer_latencies)) if answer_latencies else None, "avg_sample_latency_ms": (sum(sample_latencies) / len(sample_latencies)) if sample_latencies else None, "prompt_tokens_total": prompt_tokens, "completion_tokens_total": completion_tokens, "ingest_records": len(ingest_records), "ingest_errors": sum(int(item.get("add_episode_failure_count", 0) or 0) for item in ingest_records), "ingest_latency_total_ms": sum(float(item.get("ingest_latency_ms", 0.0) or 0.0) for item in ingest_records), "ingest_latency_avg_ms": (sum(float(item.get("ingest_latency_ms", 0.0) or 0.0) for item in ingest_records) / len(ingest_records)) if ingest_records else None, "ingest_llm_call_count_total": sum(int(item.get("ingest_llm_call_count", 0) or 0) for item in ingest_records), "ingest_llm_prompt_tokens_total": sum(int(item.get("ingest_llm_prompt_tokens", 0) or 0) for item in ingest_records), "ingest_llm_completion_tokens_total": sum(int(item.get("ingest_llm_completion_tokens", 0) or 0) for item in ingest_records), "ingest_llm_total_tokens": sum(int(item.get("ingest_llm_total_tokens", 0) or 0) for item in ingest_records), "qa": aggregate(em_scores, f1_scores)}
     (output_dir/"metrics"/f"{run_id}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     return metrics
 
@@ -266,7 +291,7 @@ async def async_run_document_qa_global(
     from ragbench.pipelines.run_document_qa_global import _long_form_metrics
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("predictions", "traces", "metrics"):
+    for name in ("predictions", "traces", "metrics", "metadata"):
         (output_dir / name).mkdir(exist_ok=True)
 
     graphiti = create_graphiti(method_config)
@@ -313,6 +338,7 @@ async def async_run_document_qa_global(
             "max_request_input_tokens_sent": 0,
         }
 
+    reset_graphiti_llm_usage(graphiti)
     ingest_t0 = time.perf_counter()
     for document in corpus_sample.context_docs:
         if not document.text.strip():
@@ -371,6 +397,19 @@ async def async_run_document_qa_global(
             add_failures.append({"source_id": document.doc_id, "error": str(exc)})
 
     ingest_s = time.perf_counter() - ingest_t0
+    ingest_stats = format_ingest_stats(ingest_s * 1000.0, get_graphiti_llm_usage(graphiti))
+    ingest_record = {
+        "record_type": "ingest",
+        "scope": corpus_scope,
+        "sample_id": corpus_id,
+        "error": None,
+        "add_episode_call_count": add_calls,
+        "add_episode_failure_count": len(add_failures),
+        **ingest_stats,
+    }
+    (output_dir / "metadata" / f"{run_id}.jsonl").write_text(
+        json.dumps(ingest_record, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
     em_scores: list[float] = []
     f1_scores: list[float] = []
     rows: list[dict[str, Any]] = []
@@ -427,7 +466,6 @@ async def async_run_document_qa_global(
                 "corpus_scope": corpus_scope,
                 "corpus_sample_id": corpus_id,
                 "zep_group_id": group_id,
-                "prepare_latency_ms": ingest_s * 1000.0,
                 "add_episode_call_count": add_calls,
                 "add_episode_failures": add_failures,
                 "search_latency_ms": search_ms,
@@ -449,6 +487,7 @@ async def async_run_document_qa_global(
                 "n_communities": len(getattr(results, "communities", []) or []),
                 "zep_episode_type": "text",
                 "zep_reference_time": reference_time.isoformat(),
+                **ingest_stats,
             }
             if ingestion_budget_summary is not None:
                 extra["ingestion_previous_context_budget"] = ingestion_budget_summary
@@ -506,6 +545,14 @@ async def async_run_document_qa_global(
         "avg_sample_latency_ms": (sum(sample_latencies) / len(sample_latencies)) if sample_latencies else None,
         "prompt_tokens_total": prompt_tokens,
         "completion_tokens_total": completion_tokens,
+        "ingest_records": 1,
+        "ingest_errors": len(add_failures),
+        "ingest_latency_total_ms": ingest_stats["ingest_latency_ms"],
+        "ingest_latency_avg_ms": ingest_stats["ingest_latency_ms"],
+        "ingest_llm_call_count_total": ingest_stats["ingest_llm_call_count"],
+        "ingest_llm_prompt_tokens_total": ingest_stats["ingest_llm_prompt_tokens"],
+        "ingest_llm_completion_tokens_total": ingest_stats["ingest_llm_completion_tokens"],
+        "ingest_llm_total_tokens": ingest_stats["ingest_llm_total_tokens"],
         "qa": aggregate(em_scores, f1_scores),
     }
     metrics.update(_long_form_metrics(rows))

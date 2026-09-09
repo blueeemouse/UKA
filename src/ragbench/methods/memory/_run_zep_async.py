@@ -50,6 +50,54 @@ def build_search_config(top_k: int):
     return search_config
 
 
+def reset_graphiti_llm_usage(graphiti) -> None:
+    """Reset adapter-side accounting before one sample/corpus is ingested."""
+    client = getattr(graphiti, "llm_client", None)
+    reset = getattr(client, "reset_usage_stats", None)
+    if reset is not None:
+        reset()
+
+
+def get_graphiti_llm_usage(graphiti) -> dict[str, int | float]:
+    """Return adapter-side Graphiti LLM accounting, or an empty snapshot."""
+    client = getattr(graphiti, "llm_client", None)
+    getter = getattr(client, "get_usage_stats", None)
+    if getter is None:
+        return {
+            "call_count": 0,
+            "successful_call_count": 0,
+            "failed_call_count": 0,
+            "usage_call_count": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "latency_ms": 0.0,
+        }
+    return dict(getter())
+
+
+def format_ingest_stats(latency_ms: float, llm_usage: dict[str, int | float]) -> dict[str, Any]:
+    """Use the shared prepare metadata names used by the IRCoT runners."""
+    prompt_tokens = int(llm_usage.get("prompt_tokens", 0) or 0)
+    completion_tokens = int(llm_usage.get("completion_tokens", 0) or 0)
+    call_count = int(llm_usage.get("call_count", 0) or 0)
+    return {
+        "prepare_latency_ms": float(latency_ms),
+        "ingest_latency_ms": float(latency_ms),
+        "ingest_llm_latency_ms": float(llm_usage.get("latency_ms", 0.0) or 0.0),
+        "prepare_token_usage_available": bool(llm_usage.get("usage_call_count", 0)),
+        "prepare_llm_call_count": call_count,
+        "prepare_llm_prompt_tokens": prompt_tokens,
+        "prepare_llm_completion_tokens": completion_tokens,
+        "prepare_llm_total_tokens": prompt_tokens + completion_tokens,
+        "ingest_llm_call_count": call_count,
+        "ingest_llm_prompt_tokens": prompt_tokens,
+        "ingest_llm_completion_tokens": completion_tokens,
+        "ingest_llm_total_tokens": prompt_tokens + completion_tokens,
+        "ingest_llm_successful_call_count": int(llm_usage.get("successful_call_count", 0) or 0),
+        "ingest_llm_failed_call_count": int(llm_usage.get("failed_call_count", 0) or 0),
+    }
+
+
 def _select_qa_items(qa_items, include_categories: set[str] | None = None):
     """Select answerable questions without changing the ingested conversation."""
     items = list(qa_items)
@@ -251,6 +299,7 @@ async def process_sample(
     # The flag is set only by the MAB loader. Keep the existing
     # LOCOMO/LongMemEval parsing path unchanged.
     timestamp_parser = parse_mab_lme_ts if mab_lme_compat else parse_ts
+    reset_graphiti_llm_usage(graphiti)
     t0 = time.perf_counter()
 
     from graphiti_core.nodes import EpisodeType
@@ -322,6 +371,16 @@ async def process_sample(
         await graphiti.build_communities(group_ids=[sample_id])
     community_s = time.perf_counter() - community_t0 if community_t0 else 0.0
     prep_s = time.perf_counter() - t0
+    ingest_stats = format_ingest_stats(prep_s * 1000.0, get_graphiti_llm_usage(graphiti))
+    ingest_record = {
+        "record_type": "ingest",
+        "scope": "sample",
+        "sample_id": sample_id,
+        "error": None,
+        "add_episode_call_count": add_call_count,
+        "build_communities_latency_ms": community_s * 1000.0 if not skip_community else 0.0,
+        **ingest_stats,
+    }
 
     sample_prompt_tokens = 0
     sample_completion_tokens = 0
@@ -375,7 +434,7 @@ async def process_sample(
             "answer_latency_ms": answer_ms,
             "add_episode_call_count": add_call_count,
             "build_communities_latency_ms": community_s if not skip_community else 0.0,
-            "prepare_token_usage_available": False,
+            **ingest_stats,
             "n_edges": len(getattr(results, "edges", []) or []),
             "n_nodes": len(getattr(results, "nodes", []) or []),
             "n_episodes": len(getattr(results, "episodes", []) or []),
@@ -410,6 +469,7 @@ async def process_sample(
         (sum(sample_trace_latencies) / len(sample_trace_latencies))
         if sample_trace_latencies
         else None,
+        ingest_record,
     )
 
 
@@ -483,6 +543,7 @@ async def async_run(
     (output_dir / "predictions").mkdir(parents=True, exist_ok=True)
     (output_dir / "traces").mkdir(parents=True, exist_ok=True)
     (output_dir / "metrics").mkdir(parents=True, exist_ok=True)
+    (output_dir / "metadata").mkdir(parents=True, exist_ok=True)
 
     g = create_graphiti(method_config)
     llm_base = str(method_config.get("memory_llm_base_url", "http://localhost:8004/v1")).rstrip("/")
@@ -502,14 +563,15 @@ async def async_run(
     t0 = time.perf_counter()
     nq, errs = 0, 0
     prompt_tokens_total, completion_tokens_total = 0, 0
+    ingest_records: list[dict[str, Any]] = []
     answer_latencies: list[float] = []
     trace_latencies: list[float] = []
-    with (output_dir / "predictions" / f"{run_id}.jsonl").open("w") as pf, (output_dir / "traces" / f"{run_id}.jsonl").open("w") as tf:
+    with (output_dir / "predictions" / f"{run_id}.jsonl").open("w") as pf, (output_dir / "traces" / f"{run_id}.jsonl").open("w") as tf, (output_dir / "metadata" / f"{run_id}.jsonl").open("w") as mf:
         for i, s in enumerate(samples):
             sid = s.sample_id or s.qid
             print(f"[{i+1}/{len(samples)}] {sid}...", end=" ", flush=True)
             try:
-                pt, ct, sample_nq, sample_answer_ms, sample_trace_ms = await process_sample(
+                pt, ct, sample_nq, sample_answer_ms, sample_trace_ms, ingest_record = await process_sample(
                     s,
                     g,
                     ac,
@@ -524,6 +586,9 @@ async def async_run(
                 )
                 prompt_tokens_total += pt
                 completion_tokens_total += ct
+                ingest_records.append(ingest_record)
+                mf.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
+                mf.flush()
                 nq += sample_nq
                 if sample_answer_ms is not None:
                     answer_latencies.append(sample_answer_ms)
@@ -548,6 +613,14 @@ async def async_run(
         "avg_sample_latency_ms": (sum(trace_latencies) / len(trace_latencies)) if trace_latencies else None,
         "prompt_tokens_total": prompt_tokens_total,
         "completion_tokens_total": completion_tokens_total,
+        "ingest_records": len(ingest_records),
+        "ingest_errors": sum(int(record.get("ingest_llm_failed_call_count", 0) or 0) for record in ingest_records),
+        "ingest_latency_total_ms": sum(float(record.get("ingest_latency_ms", 0.0) or 0.0) for record in ingest_records),
+        "ingest_latency_avg_ms": (sum(float(record.get("ingest_latency_ms", 0.0) or 0.0) for record in ingest_records) / len(ingest_records)) if ingest_records else None,
+        "ingest_llm_call_count_total": sum(int(record.get("ingest_llm_call_count", 0) or 0) for record in ingest_records),
+        "ingest_llm_prompt_tokens_total": sum(int(record.get("ingest_llm_prompt_tokens", 0) or 0) for record in ingest_records),
+        "ingest_llm_completion_tokens_total": sum(int(record.get("ingest_llm_completion_tokens", 0) or 0) for record in ingest_records),
+        "ingest_llm_total_tokens": sum(int(record.get("ingest_llm_total_tokens", 0) or 0) for record in ingest_records),
     }
     import json as _json
     with (output_dir / "metrics" / f"{run_id}.json").open("w") as mf:
