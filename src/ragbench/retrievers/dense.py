@@ -57,7 +57,9 @@ class DenseRetriever:
             dim = self.model.get_sentence_embedding_dimension()
             self._embeddings = np.zeros((0, dim), dtype=np.float32)
             return
-        self._embeddings = self._clean_embeddings(self.encode([doc.text for doc in docs]))
+        self._embeddings = self._clean_embeddings(
+            self.encode([str(doc.metadata.get("retrieval_text") or doc.text) for doc in docs])
+        )
 
     def search(self, query: str, top_k: int = 5) -> list[Document]:
         if not self._corpus or self._embeddings is None or len(self._corpus) == 0:

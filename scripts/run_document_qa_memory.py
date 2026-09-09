@@ -29,7 +29,11 @@ from ragbench.data.loaders.hotpotqa import load_hotpotqa
 from ragbench.data.loaders.frames import load_frames
 from ragbench.data.loaders.graphrag_bench import load_graphrag_bench
 from ragbench.data.loaders.multihoprag import load_multihoprag
-from ragbench.data.loaders.natural_questions import load_natural_questions
+from ragbench.data.loaders.natural_questions import (
+    load_natural_questions,
+    load_nq_open,
+    load_nq_rear,
+)
 from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.llm.local_vllm import LocalVLLMClient
@@ -128,6 +132,23 @@ def _load_samples(dataset: dict[str, Any]):
             n_samples=config.get("n_samples"),
             skip_empty=bool(config.get("skip_empty", True)),
         )
+    if loader == "nq_open":
+        return load_nq_open(
+            config["path"],
+            config["corpus_path"],
+            n_samples=config.get("n_samples"),
+            skip_empty=bool(config.get("skip_empty", True)),
+            corpus_format=str(config.get("corpus_format", "auto")),
+            corpus_max_docs=config.get("corpus_max_docs"),
+        )
+    if loader == "nq_rear":
+        return load_nq_rear(
+            config["path"],
+            config["corpus_path"],
+            n_samples=config.get("n_samples"),
+            skip_empty=bool(config.get("skip_empty", True)),
+            corpus_max_docs=config.get("corpus_max_docs"),
+        )
     raise ValueError(f"Unsupported document-QA loader: {loader}")
 
 
@@ -147,8 +168,8 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--scope",
         choices=["sample", "subset", "shared"],
-        default="sample",
-        help="Preparation scope. Use shared/subset for one global corpus ingest.",
+        default=None,
+        help="NQ-Open/NQ-REAR default to shared; other datasets default to sample.",
     )
     return parser.parse_args()
 
@@ -169,6 +190,8 @@ def main() -> int:
 
     if args.n_samples is not None:
         dataset_config["n_samples"] = args.n_samples
+    if args.max_corpus_docs is not None and dataset_config.get("loader") in {"nq_open", "nq_rear"}:
+        dataset_config["corpus_max_docs"] = args.max_corpus_docs
     dataset_payload["config"] = dataset_config
     if args.llm_base_url:
         llm_config["base_url"] = args.llm_base_url
@@ -185,10 +208,11 @@ def main() -> int:
     dataset_name = str(experiment.get("dataset_name") or dataset_payload["name"])
     samples = _load_samples(dataset_payload)
     dataset_loader = str(dataset_config.get("loader"))
-    if args.scope in {"subset", "shared"} and dataset_loader not in {"graphrag_bench", "multihoprag"}:
+    scope = args.scope or ("shared" if dataset_loader in {"nq_open", "nq_rear"} else "sample")
+    if scope in {"subset", "shared"} and dataset_loader not in {"graphrag_bench", "multihoprag", "nq_open", "nq_rear"}:
         raise ValueError("--scope subset/shared is supported only for shared-corpus document-QA loaders")
     if args.max_corpus_docs is not None:
-        if args.scope not in {"subset", "shared"}:
+        if scope not in {"subset", "shared"}:
             raise ValueError("--max-corpus-docs requires --scope subset or --scope shared")
         if args.max_corpus_docs <= 0:
             raise ValueError("--max-corpus-docs must be positive")
@@ -218,7 +242,7 @@ def main() -> int:
     answer_llm = LocalVLLMClient(**llm_config)
     method = method_cls(config=config_cls(**method_config), answer_llm=answer_llm)
     print(f"Loaded {len(samples)} {dataset_name} samples; running {method_name}: {run_id}")
-    if args.scope in {"subset", "shared"}:
+    if scope in {"subset", "shared"}:
         if not samples:
             raise ValueError("Cannot run a subset-scoped benchmark with zero samples")
         corpus_sample = Sample(
@@ -229,7 +253,7 @@ def main() -> int:
             metadata={
                 "dataset": dataset_name,
                 "subset": dataset_config.get("subset"),
-                "corpus_scope": "shared" if dataset_loader == "multihoprag" else "subset",
+                "corpus_scope": "shared" if dataset_loader in {"multihoprag", "nq_open", "nq_rear"} else "subset",
                 "smoke_corpus_doc_limit": args.max_corpus_docs,
             },
             sample_id=f"{dataset_name}::corpus",
@@ -240,7 +264,7 @@ def main() -> int:
             corpus_sample,
             output_dir,
             run_id,
-            corpus_scope="shared" if dataset_loader == "multihoprag" else "subset",
+            corpus_scope="shared" if dataset_loader in {"multihoprag", "nq_open", "nq_rear"} else "subset",
         )
     else:
         metrics = run_document_qa_benchmark(method, samples, output_dir, run_id)

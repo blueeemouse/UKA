@@ -11,7 +11,7 @@ from ragbench.data.loaders.hotpotqa import load_hotpotqa
 from ragbench.data.loaders.frames import load_frames
 from ragbench.data.loaders.graphrag_bench import load_graphrag_bench
 from ragbench.data.loaders.multihoprag import load_multihoprag
-from ragbench.data.loaders.natural_questions import load_natural_questions
+from ragbench.data.loaders.natural_questions import load_natural_questions, load_nq_open, load_nq_rear
 from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.core.types import Sample
@@ -36,13 +36,15 @@ def main():
     ap.add_argument(
         "--scope",
         choices=["sample", "subset", "shared"],
-        default="sample",
-        help="Prepare one memory per sample, or ingest one shared corpus.",
+        default=None,
+        help="NQ-Open/NQ-REAR default to shared; other datasets default to sample.",
     )
     args=ap.parse_args()
     exp=load(args.config); method=ref(exp["method"]); dataset=ref(exp["dataset"]); llm=ref(exp["llm"])
     cfg=dict(method["config"]); dcfg=dict(dataset["config"])
     if args.n_samples is not None: dcfg["n_samples"]=args.n_samples
+    if args.max_corpus_docs is not None and dcfg.get("loader") in {"nq_open", "nq_rear"}:
+        dcfg["corpus_max_docs"] = args.max_corpus_docs
     if args.llm_base_url: cfg["memory_llm_base_url"]=args.llm_base_url; llm["config"]["base_url"]=args.llm_base_url
     if dcfg["loader"] == "hotpotqa":
         samples = load_hotpotqa(dcfg["path"], n_samples=dcfg.get("n_samples"))
@@ -84,12 +86,30 @@ def main():
             n_samples=dcfg.get("n_samples"),
             skip_empty=bool(dcfg.get("skip_empty", True)),
         )
+    elif dcfg["loader"] == "nq_open":
+        samples = load_nq_open(
+            dcfg["path"],
+            dcfg["corpus_path"],
+            n_samples=dcfg.get("n_samples"),
+            skip_empty=bool(dcfg.get("skip_empty", True)),
+            corpus_format=str(dcfg.get("corpus_format", "auto")),
+            corpus_max_docs=dcfg.get("corpus_max_docs"),
+        )
+    elif dcfg["loader"] == "nq_rear":
+        samples = load_nq_rear(
+            dcfg["path"],
+            dcfg["corpus_path"],
+            n_samples=dcfg.get("n_samples"),
+            skip_empty=bool(dcfg.get("skip_empty", True)),
+            corpus_max_docs=dcfg.get("corpus_max_docs"),
+        )
     else:
         raise ValueError(dcfg["loader"])
-    if args.scope in {"subset", "shared"} and dcfg["loader"] not in {"graphrag_bench", "multihoprag"}:
+    scope = args.scope or ("shared" if dcfg["loader"] in {"nq_open", "nq_rear"} else "sample")
+    if scope in {"subset", "shared"} and dcfg["loader"] not in {"graphrag_bench", "multihoprag", "nq_open", "nq_rear"}:
         raise ValueError("--scope subset/shared is supported only with shared-corpus document-QA loaders")
     if args.max_corpus_docs is not None:
-        if args.scope not in {"subset", "shared"}:
+        if scope not in {"subset", "shared"}:
             raise ValueError("--max-corpus-docs requires --scope subset or --scope shared")
         if args.max_corpus_docs <= 0:
             raise ValueError("--max-corpus-docs must be positive")
@@ -114,7 +134,7 @@ def main():
         async_run_document_qa_global,
     )
     print(f"Loaded {len(samples)} {exp['dataset_name']} samples; running {run_id}")
-    if args.scope in {"subset", "shared"}:
+    if scope in {"subset", "shared"}:
         if not samples:
             raise ValueError("Cannot run a subset-scoped benchmark with zero samples")
         # Keep the benchmark qid unchanged, but make duplicate question rows
@@ -133,7 +153,7 @@ def main():
             metadata={
                 "dataset": exp["dataset_name"],
                 "subset": dcfg.get("subset"),
-                "corpus_scope": "shared" if dcfg["loader"] == "multihoprag" else "subset",
+                "corpus_scope": "shared" if dcfg["loader"] in {"multihoprag", "nq_open", "nq_rear"} else "subset",
                 "smoke_corpus_doc_limit": args.max_corpus_docs,
             },
             sample_id=f"{exp['dataset_name']}::corpus",
@@ -145,7 +165,7 @@ def main():
                 cfg,
                 out,
                 run_id,
-                corpus_scope="shared" if dcfg["loader"] == "multihoprag" else "subset",
+                corpus_scope="shared" if dcfg["loader"] in {"multihoprag", "nq_open", "nq_rear"} else "subset",
             )
         )
     else:
