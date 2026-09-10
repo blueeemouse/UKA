@@ -165,9 +165,9 @@ for neighbor in neighborhood:
     memory_str += "talk start time:" + ...
 ```
 
-本项目跟随参考仓库，默认展开（`expand_linked_neighbors: true`），每个 root memory 的 neighbor 上限为 `max_linked_neighbors=10`（语义等同 MemoryData 的 per-root `retrieve_k` 上限）。
+本项目跟随参考仓库，默认展开（`expand_linked_neighbors: true`），每个 root memory 的 neighbor 上限为 `max_linked_neighbors=10`。官方源码和 MemoryData 的边界判断写在 append 之后，实际最多可能加入 `retrieve_k+1` 个 neighbor；本项目显式限制为 10 个，属于边界差异。
 
-由于展开后最终 answer 上下文可能超过 `top_k`，`Trace.extra` 中区分 `n_retrieved`（root search 数量）和 `n_context_memories`（含展开后的总数）。
+官方 A-MEM 评测脚本和 MemoryData 会把展开后的 root + neighbors 全部交给 answer；Memory-in 的 `simple_qa.py` 额外按 `retrieve_k` 截断展开后的字符串。本项目保留全部展开结果，并在 `Trace.extra` 中区分 `n_retrieved`（root search 数量）和 `n_context_memories`（含展开后的总数）。
 
 ## 上下文格式化
 
@@ -269,7 +269,7 @@ memory_llm_temperature: 0.7
 memory_llm_max_tokens: 2000
 ```
 
-参考依据是 A-MEM 官方 `get_completion(..., temperature=0.7)` 默认使用 0.7，且 `max_tokens=2000`。本项目的 `MemoryBank` 也使用较高 temperature 做 memory construction（summarization/personality extraction），因此 A-MEM 的 memory construction 阶段不强行改成 deterministic。
+参考依据是 A-MEM 官方 `get_completion(..., temperature=0.7)` 默认使用 0.7；官方当前 `OpenAIController` 的 `max_tokens` 实际为 1000。本项目配置默认 `memory_llm_max_tokens=2000`，是为本地 vLLM 的 JSON metadata/evolution 输出预留更大空间，并非与官方 token 上限完全一致。本项目的 `MemoryBank` 也使用较高 temperature 做 memory construction（summarization/personality extraction），因此 A-MEM 的 memory construction 阶段不强行改成 deterministic。
 
 最终 answer 阶段仍保持本项目 memory 方法统一口径：
 
