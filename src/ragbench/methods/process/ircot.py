@@ -130,7 +130,7 @@ class IRCoTRAG(RAGMethod):
         self.retriever = retriever
         self.llm = llm
         self.config = config or IRCoTConfig()
-        self._last_prepare_latency_ms: float | None = None
+        self._last_prepare_stats: dict[str, object] = {}
 
     def _chunk(self, docs: list[Document]) -> list[Document]:
         if self.config.chunk_mode == "paragraph":
@@ -156,9 +156,17 @@ class IRCoTRAG(RAGMethod):
 
     def prepare_sample(self, sample: Sample) -> None:
         chunks = self._chunk(sample.context_docs)
-        started = time.perf_counter()
         self.retriever.index_documents(chunks)
-        self._last_prepare_latency_ms = (time.perf_counter() - started) * 1000.0
+        self._last_prepare_stats = {
+            "prepare_document_count": len(sample.context_docs),
+            "prepare_chunk_count": len(chunks),
+            "prepare_token_usage_available": False,
+            "prepare_token_usage_source": "not_applicable",
+            "prepare_llm_call_count": 0,
+            "prepare_llm_prompt_tokens": None,
+            "prepare_llm_completion_tokens": None,
+            "prepare_llm_total_tokens": None,
+        }
 
     def _format_context(self, docs: list[Document]) -> str:
         parts: list[str] = []
@@ -270,7 +278,7 @@ class IRCoTRAG(RAGMethod):
                 "retrieval_rounds": retrieval_rounds,
                 "stop_reason": stop_reason,
                 "cot_step_count": len(reasoning_steps),
-                "prepare_latency_ms": self._last_prepare_latency_ms,
+                **self._last_prepare_stats,
             },
         )
         return Answer(text=final_answer), trace
