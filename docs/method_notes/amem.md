@@ -320,6 +320,32 @@ answer_max_tokens: 128
   --memory-llm-base-url http://localhost:8009/v1
 ```
 
+## NQ-REAR Document QA 全量运行（2026-09-10）
+
+NQ-REAR 使用 HippoRAG2/REAR 的 9,633 条 shared passages 和 1,000 条 query；
+`scope=shared` 使 corpus 只 prepare 一次，随后所有 query 复用同一个 A-MEM memory state。
+本次使用 Qwen2.5-7B-Instruct 的 vLLM endpoint `8006`。`.venv-amem` 为 CPU-only
+PyTorch，因此本地 MiniLM embedding 使用 CPU；A-MEM 不需要 Neo4j、远程 embedding API
+或 reranker。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/amem_docqa_nq_rear.yaml \
+  --n-samples 1000 \
+  --scope shared \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id amem_docqa__nq_rear__qwen25-7b__full__8006__20260910 \
+  --llm-base-url http://localhost:8006/v1 \
+  --memory-llm-base-url http://localhost:8006/v1
+```
+
+启动 session：`nq-rear-amem-full-8006`。对应的 metrics、predictions、traces 和配置快照
+均写入 `/raid5/zhiyangli/LLM-KnowledgeArena-Results`；此前 100-doc smoke 的线性估计为
+全量约 19 小时，最终以 metrics 中的实际 wall-clock 为准。
+
 ## 评估命令
 
 LOCOMO prediction 跑完后，在 `eval` tmux session 中使用 7B answer simplification LLM 的 `8007` endpoint。评估时先设置 HuggingFace offline 环境变量，避免 sentence-transformers 访问网络；本地 embedding/semantic 模型已缓存。
