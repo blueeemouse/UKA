@@ -122,6 +122,25 @@ MemoryOS 使用本地 `all-MiniLM-L6-v2`，不需要 embedding API。
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_nq_html.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
 ```
 
+## NQ-REAR 全量运行（2026-09-09，Qwen 7B；代码修订前 provisional baseline）
+
+使用 HippoRAG2/REAR 的 9,633 条 shared passages 和 1,000 条 query；`scope=shared`
+只 prepare 一次 corpus。MemoryOS 使用 `.venv-amem` 的本地 CPU embedding，结果为
+`memoryos_docqa__nq_rear__qwen25-7b__full__8009__20260909`。由于当前正在审查
+MemoryOS 的实现，该结果只作为修订前基线，修订后需要重新全量运行。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memoryos_docqa_nq_rear.yaml \
+  --n-samples 1000 --scope shared \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memoryos_docqa__nq_rear__qwen25-7b__full__8009__20260909 \
+  --llm-base-url http://localhost:8009/v1 \
+  --memory-llm-base-url http://localhost:8009/v1
+```
+
 ## Qwen2.5-14B HotpotQA 正式运行（n1000）
 
 本轮 answer/memory LLM 使用无 tool-call 的 `8007`；MemoryOS 继续使用 `.venv-amem` 和本地 CPU
