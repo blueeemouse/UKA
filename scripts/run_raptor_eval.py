@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import logging
+import os
 import sys
+import threading
 import time
 import types
 from pathlib import Path
@@ -30,36 +33,13 @@ for path in (SRC, RAPTOR_ROOT):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-# The reference RAPTOR package imports `umap` at module import time. For these
-# per-question HotpotQA/TriviaQA contexts we keep chunks large enough that the
-# cluster builder stops before UMAP is called; this shim only satisfies import
-# when umap-learn is not installed.
-if "umap" not in sys.modules:
-    try:
-        __import__("umap")
-    except Exception:
-        umap_stub = types.ModuleType("umap")
+# The environment's site-packages directory is read-only. Let Numba cache the
+# reference RAPTOR UMAP kernels in a writable location instead.
+os.environ.setdefault("NUMBA_CACHE_DIR", "/tmp/raptor_numba_cache")
 
-        class _MissingUMAP:
-            def __init__(self, *args, **kwargs):
-                raise RuntimeError("umap-learn is required when RAPTOR clustering is triggered")
-
-        umap_stub.UMAP = _MissingUMAP
-        sys.modules["umap"] = umap_stub
-
-if "tiktoken" not in sys.modules:
-    tiktoken_stub = types.ModuleType("tiktoken")
-
-    class _SimpleEncoding:
-        def encode(self, text, *args, **kwargs):
-            return str(text).split()
-
-    def _get_encoding(name):
-        return _SimpleEncoding()
-
-    tiktoken_stub.get_encoding = _get_encoding
-    sys.modules["tiktoken"] = tiktoken_stub
-
+# RAPTOR imports its optional Faiss retriever from package __init__. The
+# benchmark uses RAPTOR's TreeRetriever instead, so permit that unused import
+# when faiss is not installed without changing tree construction/retrieval.
 if "faiss" not in sys.modules:
     try:
         __import__("faiss")
@@ -124,6 +104,7 @@ DEFAULTS = {
     "tree_max_tokens": 150,
     "tree_num_layers": 5,
     "max_search_results": 10,
+    "tree_cache_dir": ".raptor_tree_cache",
 }
 
 
@@ -138,6 +119,18 @@ class UsageCounter:
             return
         self.prompt_tokens += int(getattr(usage, "prompt_tokens", 0) or 0)
         self.completion_tokens += int(getattr(usage, "completion_tokens", 0) or 0)
+
+    def snapshot(self) -> dict[str, int]:
+        return {
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+        }
+
+    def delta(self, start: dict[str, int]) -> dict[str, int]:
+        return {
+            "prompt_tokens": self.prompt_tokens - start["prompt_tokens"],
+            "completion_tokens": self.completion_tokens - start["completion_tokens"],
+        }
 
 
 class LocalQwenSummarizer(BaseSummarizationModel):
@@ -197,13 +190,21 @@ class LocalSentenceTransformerEmbedding(BaseEmbeddingModel):
     def __init__(self, model_name: str, device: str | None = None) -> None:
         self.model = SentenceTransformer(model_name, device=device)
         self._cache: dict[str, np.ndarray] = {}
+        # Reference RAPTOR creates leaf nodes in a thread pool. Serialize calls
+        # into one shared CUDA module; SentenceTransformer forward passes on a
+        # single model instance are not safe to invoke concurrently.
+        self._encode_lock = threading.Lock()
 
     def create_embedding(self, text):
         text = str(text)
         cached = self._cache.get(text)
         if cached is not None:
             return cached
-        embedding = self.model.encode(text, normalize_embeddings=False)
+        with self._encode_lock:
+            cached = self._cache.get(text)
+            if cached is not None:
+                return cached
+            embedding = self.model.encode(text, normalize_embeddings=False)
         arr = np.asarray(embedding, dtype=np.float32)
         arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
         norm = float(np.linalg.norm(arr))
@@ -258,13 +259,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--tree-max-tokens", type=int, default=DEFAULTS["tree_max_tokens"])
     parser.add_argument("--tree-num-layers", type=int, default=DEFAULTS["tree_num_layers"])
     parser.add_argument(
-        "--preselect-top-docs",
-        type=int,
-        default=None,
+        "--tree-cache-dir",
+        default=DEFAULTS["tree_cache_dir"],
         help=(
-            "Before building the RAPTOR tree for a sample, keep only the top-N "
-            "context documents by embedding similarity to the question."
+            "Persistent RAPTOR tree cache. Cache identity is independent of the "
+            "answering LLM, so a tree built during a 7B run can be reused by 14B."
         ),
+    )
+    parser.add_argument(
+        "--rebuild-trees",
+        action="store_true",
+        help="Ignore compatible cached trees and rebuild them.",
     )
     parser.add_argument(
         "--leaf-only",
@@ -361,21 +366,6 @@ def _load_samples(args: argparse.Namespace):
     )
 
 
-def _select_context_docs(sample, embedding_model: LocalSentenceTransformerEmbedding, top_n: int | None):
-    docs = list(sample.context_docs)
-    if top_n is None or top_n <= 0 or len(docs) <= top_n:
-        return docs
-    q_emb = embedding_model.create_embedding(sample.question)
-    scored = []
-    for i, doc in enumerate(docs):
-        title = f"{doc.title}: " if doc.title else ""
-        d_emb = embedding_model.create_embedding(f"{title}{doc.text}")
-        scored.append((float(np.dot(q_emb, d_emb)), i, doc))
-    scored.sort(key=lambda item: item[0], reverse=True)
-    selected = sorted(scored[:top_n], key=lambda item: item[1])
-    return [doc for _, _, doc in selected]
-
-
 def _sample_text(sample, docs=None) -> str:
     parts = []
     for doc in (docs if docs is not None else sample.context_docs):
@@ -384,6 +374,121 @@ def _sample_text(sample, docs=None) -> str:
         if text:
             parts.append(f"{title}{text}")
     return "\n\n".join(parts)
+
+
+def _uses_shared_corpus(dataset: str) -> bool:
+    """Datasets whose questions all query one common corpus/tree."""
+    return _graphrag_bench_subset(dataset) is not None or _is_multihoprag(dataset)
+
+
+def _tree_config_identity(args: argparse.Namespace) -> dict[str, Any]:
+    """Only include settings that affect the serialized tree, not QA settings."""
+    return {
+        "format_version": 1,
+        "implementation": "raptor-reference",
+        "embed_model": str(Path(args.embed_model).resolve()),
+        "tree_max_tokens": max(args.tree_max_tokens, 4096) if args.leaf_only else args.tree_max_tokens,
+        "tree_num_layers": 1 if args.leaf_only else args.tree_num_layers,
+        "tree_top_k": args.top_k,
+        "summary_max_tokens": args.summary_max_tokens,
+        "leaf_only": args.leaf_only,
+    }
+
+
+def _corpus_digest(text: str, tree_config: dict[str, Any]) -> str:
+    digest = hashlib.sha256()
+    digest.update(json.dumps(tree_config, sort_keys=True).encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(text.encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _tree_paths(cache_dir: Path, dataset: str, scope: str, digest: str) -> tuple[Path, Path]:
+    safe_dataset = "".join(c if c.isalnum() or c in "-_" else "-" for c in dataset)
+    safe_scope = "".join(c if c.isalnum() or c in "-_" else "-" for c in scope)[:100]
+    stem = f"{safe_dataset}__{safe_scope}__{digest[:16]}"
+    return cache_dir / f"{stem}.pkl", cache_dir / f"{stem}.json"
+
+
+def _load_or_build_tree(
+    *,
+    config: RetrievalAugmentationConfig,
+    context_text: str,
+    cache_dir: Path,
+    dataset: str,
+    scope: str,
+    tree_config: dict[str, Any],
+    usage: UsageCounter,
+    build_model: str,
+    rebuild: bool,
+) -> tuple[RetrievalAugmentation, dict[str, Any]]:
+    digest = _corpus_digest(context_text, tree_config)
+    tree_path, metadata_path = _tree_paths(cache_dir, dataset, scope, digest)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    if tree_path.exists() and not rebuild:
+        load_t0 = time.perf_counter()
+        ra = RetrievalAugmentation(config=config, tree=str(tree_path))
+        metadata: dict[str, Any] = {}
+        if metadata_path.exists():
+            try:
+                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                metadata = {}
+        return ra, {
+            "cache_hit": True,
+            "tree_path": str(tree_path),
+            "tree_digest": digest,
+            "load_time_s": time.perf_counter() - load_t0,
+            "build_time_s": 0.0,
+            "build_prompt_tokens": 0,
+            "build_completion_tokens": 0,
+            "built_by_model": metadata.get("built_by_model"),
+            "original_build": metadata.get("build_cost"),
+        }
+
+    start_usage = usage.snapshot()
+    build_t0 = time.perf_counter()
+    ra = RetrievalAugmentation(config=config)
+    ra.add_documents(context_text)
+    build_time_s = time.perf_counter() - build_t0
+    build_usage = usage.delta(start_usage)
+
+    tmp_path = tree_path.with_suffix(f".tmp-{os.getpid()}.pkl")
+    ra.save(str(tmp_path))
+    os.replace(tmp_path, tree_path)
+    build_cost = {
+        "time_s": build_time_s,
+        "prompt_tokens": build_usage["prompt_tokens"],
+        "completion_tokens": build_usage["completion_tokens"],
+        "total_tokens": build_usage["prompt_tokens"] + build_usage["completion_tokens"],
+    }
+    metadata = {
+        "format_version": 1,
+        "dataset": dataset,
+        "scope": scope,
+        "tree_digest": digest,
+        "tree_path": str(tree_path),
+        "built_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "built_by_model": build_model,
+        "tree_config": tree_config,
+        "corpus_utf8_bytes": len(context_text.encode("utf-8")),
+        "build_cost": build_cost,
+    }
+    tmp_metadata_path = metadata_path.with_suffix(f".tmp-{os.getpid()}.json")
+    tmp_metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    os.replace(tmp_metadata_path, metadata_path)
+    return ra, {
+        "cache_hit": False,
+        "tree_path": str(tree_path),
+        "tree_digest": digest,
+        "load_time_s": 0.0,
+        "build_time_s": build_time_s,
+        "build_prompt_tokens": build_usage["prompt_tokens"],
+        "build_completion_tokens": build_usage["completion_tokens"],
+        "built_by_model": build_model,
+        "original_build": build_cost,
+    }
 
 
 def _write_jsonl_record(handle, record: dict[str, Any]) -> None:
@@ -507,6 +612,10 @@ def main() -> int:
         tb_num_layers=1 if args.leaf_only else args.tree_num_layers,
         tb_summarization_length=args.summary_max_tokens,
     )
+    tree_config = _tree_config_identity(args)
+    tree_cache_dir = Path(args.tree_cache_dir)
+    if not tree_cache_dir.is_absolute():
+        tree_cache_dir = ROOT / tree_cache_dir
 
     run_id = args.run_id or (
         f"raptor__{args.dataset}__qwen25-7b-instruct__n{len(samples)}__"
@@ -528,8 +637,39 @@ def main() -> int:
     em_list: list[float] = []
     f1_list: list[float] = []
     latencies: list[float] = []
+    build_time_s_total = 0.0
+    tree_load_time_s_total = 0.0
+    build_prompt_tokens_total = 0
+    build_completion_tokens_total = 0
+    tree_cache_hits = 0
+    tree_cache_misses = 0
+    original_tree_build_time_s_total = 0.0
+    original_tree_build_prompt_tokens_total = 0
+    original_tree_build_completion_tokens_total = 0
 
+    # End-to-end wall time includes shared-corpus tree construction/loading.
     t0 = time.perf_counter()
+    shared_tree = None
+    shared_tree_info = None
+    if _uses_shared_corpus(args.dataset) and samples:
+        shared_context = _sample_text(samples[0])
+        shared_tree, shared_tree_info = _load_or_build_tree(
+            config=config,
+            context_text=shared_context,
+            cache_dir=tree_cache_dir,
+            dataset=args.dataset,
+            scope="shared-corpus",
+            tree_config=tree_config,
+            usage=usage,
+            build_model=args.llm_model,
+            rebuild=args.rebuild_trees,
+        )
+        print(
+            "      shared tree "
+            f"{'loaded' if shared_tree_info['cache_hit'] else 'built'}: "
+            f"{shared_tree_info['tree_path']}"
+        )
+
     with pred_path.open("w") as fpred, trace_path.open("w") as ftrace:
         for sample in tqdm(samples, desc=run_id):
             question = sample.question
@@ -539,13 +679,23 @@ def main() -> int:
             error = None
             prediction = ""
             layer_information = None
-            selected_docs = _select_context_docs(
-                sample, embedding_model, args.preselect_top_docs
-            )
+            tree_info = shared_tree_info
             try:
-                ra = RetrievalAugmentation(config=config)
-                context_text = _sample_text(sample, selected_docs)
-                ra.add_documents(context_text)
+                if shared_tree is not None:
+                    ra = shared_tree
+                else:
+                    context_text = _sample_text(sample)
+                    ra, tree_info = _load_or_build_tree(
+                        config=config,
+                        context_text=context_text,
+                        cache_dir=tree_cache_dir,
+                        dataset=args.dataset,
+                        scope=str(sample.qid),
+                        tree_config=tree_config,
+                        usage=usage,
+                        build_model=args.llm_model,
+                        rebuild=args.rebuild_trees,
+                    )
                 prediction, layer_information = ra.answer_question(
                     question=question,
                     top_k=args.top_k,
@@ -555,6 +705,19 @@ def main() -> int:
                 )
             except Exception as exc:
                 error = repr(exc)
+            if tree_info is not None and (shared_tree is None or not latencies):
+                build_time_s_total += float(tree_info["build_time_s"])
+                tree_load_time_s_total += float(tree_info["load_time_s"])
+                build_prompt_tokens_total += int(tree_info["build_prompt_tokens"])
+                build_completion_tokens_total += int(tree_info["build_completion_tokens"])
+                tree_cache_hits += int(tree_info["cache_hit"])
+                tree_cache_misses += int(not tree_info["cache_hit"])
+                original_build = tree_info.get("original_build") or {}
+                original_tree_build_time_s_total += float(original_build.get("time_s", 0.0))
+                original_tree_build_prompt_tokens_total += int(original_build.get("prompt_tokens", 0))
+                original_tree_build_completion_tokens_total += int(
+                    original_build.get("completion_tokens", 0)
+                )
             latency_ms = (time.perf_counter() - item_t0) * 1000
             latencies.append(latency_ms)
 
@@ -565,6 +728,20 @@ def main() -> int:
             token_usage = {
                 "prompt_tokens": usage.prompt_tokens - start_prompt_tokens,
                 "completion_tokens": usage.completion_tokens - start_completion_tokens,
+            }
+            item_build_prompt = (
+                int(tree_info["build_prompt_tokens"])
+                if tree_info and shared_tree is None
+                else 0
+            )
+            item_build_completion = (
+                int(tree_info["build_completion_tokens"])
+                if tree_info and shared_tree is None
+                else 0
+            )
+            answer_token_usage = {
+                "prompt_tokens": token_usage["prompt_tokens"] - item_build_prompt,
+                "completion_tokens": token_usage["completion_tokens"] - item_build_completion,
             }
             _write_jsonl_record(
                 fpred,
@@ -586,10 +763,10 @@ def main() -> int:
                     {
                         "qid": sample.qid,
                         "context_doc_count": len(sample.context_docs),
-                        "selected_context_doc_count": len(selected_docs),
-                        "preselect_top_docs": args.preselect_top_docs,
                         "token_usage": token_usage,
+                        "answer_token_usage": answer_token_usage,
                         "latency_ms": latency_ms,
+                        "tree": tree_info,
                         "leaf_only": args.leaf_only,
                         "layer_information": str(layer_information)[:2000],
                         "error": error,
@@ -604,6 +781,20 @@ def main() -> int:
             "avg_latency_ms": sum(latencies) / len(latencies) if latencies else None,
             "prompt_tokens_total": usage.prompt_tokens,
             "completion_tokens_total": usage.completion_tokens,
+            "answer_prompt_tokens_total": usage.prompt_tokens - build_prompt_tokens_total,
+            "answer_completion_tokens_total": usage.completion_tokens - build_completion_tokens_total,
+            "tree_build_time_s_total": build_time_s_total,
+            "tree_load_time_s_total": tree_load_time_s_total,
+            "tree_build_prompt_tokens_total": build_prompt_tokens_total,
+            "tree_build_completion_tokens_total": build_completion_tokens_total,
+            "tree_build_tokens_total": build_prompt_tokens_total + build_completion_tokens_total,
+            "cached_tree_original_build_time_s_total": original_tree_build_time_s_total,
+            "cached_tree_original_build_prompt_tokens_total": original_tree_build_prompt_tokens_total,
+            "cached_tree_original_build_completion_tokens_total": original_tree_build_completion_tokens_total,
+            "tree_cache_hits": tree_cache_hits,
+            "tree_cache_misses": tree_cache_misses,
+            "tree_cache_dir": str(tree_cache_dir),
+            "tree_scope": "shared" if _uses_shared_corpus(args.dataset) else "question-local",
             "run_id": run_id,
         }
     )

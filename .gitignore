@@ -50,6 +50,7 @@ data/indices/**
 !data/processed/.gitkeep
 !data/corpus/.gitkeep
 !data/indices/.gitkeep
+.raptor_tree_cache
 
 # Results — predictions/traces/logs are large; keep metrics & reports
 results/predictions/**
@@ -80,4 +81,4 @@ envs/*/include/
 
 workspaces/**
 runs/**
-logs/**
+logs/**.raptor_tree_cache/

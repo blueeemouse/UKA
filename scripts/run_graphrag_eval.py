@@ -143,6 +143,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--chunk-size", type=int, default=600)
     parser.add_argument("--chunk-overlap", type=int, default=80)
     parser.add_argument("--llm-max-tokens", type=int, default=512)
+    parser.add_argument(
+        "--community-report-max-tokens",
+        type=int,
+        default=2048,
+        help=(
+            "Completion-token budget while indexing community reports. "
+            "Kept separate from the short-answer query budget so local models "
+            "can finish GraphRAG's structured JSON response."
+        ),
+    )
     parser.add_argument("--llm-timeout", type=int, default=120)
     parser.add_argument("--index-timeout", type=int, default=None)
     parser.add_argument("--run-id", default=None)
@@ -344,6 +354,13 @@ def _settings(args: argparse.Namespace) -> dict[str, Any]:
         },
         "retry": {"type": "exponential_backoff", "max_attempts": 1},
     }
+    community_report_llm = {
+        **llm_common,
+        "call_args": {
+            **llm_common["call_args"],
+            "max_tokens": max(args.llm_max_tokens, args.community_report_max_tokens),
+        },
+    }
     embed_common = {
         "type": "litellm",
         "model_provider": "openai",
@@ -354,7 +371,10 @@ def _settings(args: argparse.Namespace) -> dict[str, Any]:
         "retry": {"type": "exponential_backoff", "max_attempts": 3},
     }
     settings = {
-        "completion_models": {"default_completion_model": llm_common},
+        "completion_models": {
+            "default_completion_model": llm_common,
+            "community_report_completion_model": community_report_llm,
+        },
         "embedding_models": {"default_embedding_model": embed_common},
         "input": {"type": "text"},
         "concurrent_requests": 4,
@@ -386,7 +406,7 @@ def _settings(args: argparse.Namespace) -> dict[str, Any]:
         "prune_graph": {"min_node_freq": 2, "min_node_degree": 1, "lcc_only": False},
         "extract_claims": {"enabled": False},
         "community_reports": {
-            "completion_model_id": "default_completion_model",
+            "completion_model_id": "community_report_completion_model",
             "graph_prompt": "prompts/community_report_graph.txt",
             "text_prompt": "prompts/community_report_text.txt",
             "max_length": 512,
