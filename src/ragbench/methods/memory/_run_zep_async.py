@@ -32,8 +32,12 @@ Answer briefly and directly based only on the context. The answer should be less
 _GRAPHITI_DEFAULT_PREVIOUS_EPISODE_LIMIT = 10
 
 
-def build_search_config(top_k: int):
-    """Build Graphiti config with an explicit per-granularity result limit."""
+def build_search_config(top_k: int, *, include_communities: bool = True):
+    """Build Graphiti config with an explicit per-granularity result limit.
+
+    Factual document QA can disable the community search scope explicitly;
+    this remains safe even when a persisted Neo4j database contains communities.
+    """
     top_k = int(top_k)
     if top_k <= 0:
         raise ValueError(f"Zep top_k must be positive, got {top_k}")
@@ -47,6 +51,8 @@ def build_search_config(top_k: int):
     # episodes, and communities; it is not a global four-scope total.
     search_config = copy.deepcopy(COMBINED_HYBRID_SEARCH_CROSS_ENCODER)
     search_config.limit = top_k
+    if not include_communities:
+        search_config.community_config = None
     return search_config
 
 
@@ -140,9 +146,21 @@ def parse_mab_lme_ts(ts: str | None):
     return parse_ts(ts)
 
 
-def search_ctx(results) -> str:
+def search_ctx(
+    results,
+    *,
+    edge_limit: int | None = 5,
+    node_limit: int | None = 5,
+    episode_limit: int | None = None,
+    community_limit: int | None = 3,
+) -> str:
     sec = []
-    for label, attr, n in [("Edges", "edges", 5), ("Nodes", "nodes", 5), ("Episodes", "episodes", None), ("Communities", "communities", 3)]:
+    for label, attr, n in [
+        ("Edges", "edges", edge_limit),
+        ("Nodes", "nodes", node_limit),
+        ("Episodes", "episodes", episode_limit),
+        ("Communities", "communities", community_limit),
+    ]:
         try:
             items = getattr(results, attr, []) or []
             lines = []

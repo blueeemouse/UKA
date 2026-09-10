@@ -36,6 +36,16 @@ DOCUMENT_EXTRACTION_INSTRUCTIONS = (
 )
 
 
+def _qa_context_limits(method_config: dict[str, Any]) -> dict[str, int | None]:
+    """Return QA context limits in the Memory-in/source ordering."""
+    return {
+        "edge_limit": int(method_config.get("context_edges_limit", 2)),
+        "node_limit": int(method_config.get("context_nodes_limit", 2)),
+        "episode_limit": int(method_config.get("context_episodes_limit", 1)),
+        "community_limit": int(method_config.get("context_communities_limit", 0)),
+    }
+
+
 def _safe_group_id(corpus_id: str, run_id: str) -> str:
     """Make a run-isolated Graphiti group id without changing benchmark ids."""
     return re.sub(r"[^A-Za-z0-9_-]+", "_", f"{corpus_id}__{run_id}")
@@ -54,6 +64,7 @@ async def process_document_qa_sample(
     ingest_document_token_budget: int | None = None,
     extraction_budgeter: _ExtractionPreviousContextBudget | None = None,
     retrieval_top_k: int = 5,
+    context_limits: dict[str, int | None] | None = None,
 ):
     from graphiti_core.nodes import EpisodeType
 
@@ -141,10 +152,10 @@ async def process_document_qa_sample(
     }
 
     search_t0 = time.perf_counter()
-    search_config = build_search_config(retrieval_top_k)
+    search_config = build_search_config(retrieval_top_k, include_communities=False)
     results = await graphiti.search_(sample.question, config=search_config, group_ids=[sample_id])
     search_ms = (time.perf_counter() - search_t0) * 1000.0
-    context = search_ctx(results)
+    context = search_ctx(results, **(context_limits or {}))
     docs = extract_docs(results)
     episode_groups = [
         [name[len("Document "):]]
@@ -182,6 +193,8 @@ async def process_document_qa_sample(
         "n_episodes": len(getattr(results, "episodes", []) or []), "n_communities": len(getattr(results, "communities", []) or []),
         "zep_episode_type": "text", "zep_reference_time": reference_time.isoformat(),
         "zep_search_limit_per_granularity": retrieval_top_k,
+        "zep_context_limits": context_limits or _qa_context_limits({}),
+        "zep_community_search_enabled": False,
         **ingest_stats,
     }
     if ingestion_budget_summary is not None:
@@ -222,7 +235,8 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
         else None
     )
     retrieval_top_k = int(method_config.get("top_k", 5))
-    build_search_config(retrieval_top_k)  # validate before starting ingestion
+    context_limits = _qa_context_limits(method_config)
+    build_search_config(retrieval_top_k, include_communities=False)  # validate before starting ingestion
     t0 = time.perf_counter(); prompt_tokens = completion_tokens = errors = 0
     answer_latencies: list[float] = []
     sample_latencies: list[float] = []
@@ -248,6 +262,7 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
                     ),
                     extraction_budgeter=extraction_budgeter,
                     retrieval_top_k=retrieval_top_k,
+                    context_limits=context_limits,
                 )
                 prompt_tokens += usage["prompt_tokens"]; completion_tokens += usage["completion_tokens"]
                 mf.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
@@ -317,7 +332,8 @@ async def async_run_document_qa_global(
         else None
     )
     retrieval_top_k = int(method_config.get("top_k", 5))
-    search_config = build_search_config(retrieval_top_k)
+    context_limits = _qa_context_limits(method_config)
+    search_config = build_search_config(retrieval_top_k, include_communities=False)
 
     # A run-specific group prevents a rerun from searching stale episodes in
     # the same Neo4j instance.  It does not alter the benchmark qids.
@@ -426,7 +442,7 @@ async def async_run_document_qa_global(
             search_t0 = time.perf_counter()
             results = await graphiti.search_(sample.question, config=search_config, group_ids=[group_id])
             search_ms = (time.perf_counter() - search_t0) * 1000.0
-            context = search_ctx(results)
+            context = search_ctx(results, **context_limits)
             docs = extract_docs(results)
             prompt = DOCUMENT_QA_ANSWER_PROMPT.format(
                 context=context or "No retrieved documents.",
@@ -481,6 +497,8 @@ async def async_run_document_qa_global(
                 "ingest_truncated_document_count": len(truncations),
                 "ingest_truncations": truncations,
                 "zep_search_limit_per_granularity": retrieval_top_k,
+                "zep_context_limits": context_limits,
+                "zep_community_search_enabled": False,
                 "n_edges": len(getattr(results, "edges", []) or []),
                 "n_nodes": len(getattr(results, "nodes", []) or []),
                 "n_episodes": len(getattr(results, "episodes", []) or []),

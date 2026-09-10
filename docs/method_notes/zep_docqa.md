@@ -48,6 +48,11 @@ and contains no user or assistant identity.
 ## Retrieval、回答与 provenance
 
 - 保留 Graphiti 的 edge/node/episode/community 检索语义及其各粒度 limits；不把它伪装成普通 top-k 向量检索。
+- QA answer context 遵循 Memory-in/source 的固定顺序 `Edges → Nodes → Episodes → Communities`，但针对 factual QA
+  使用受控的 `2/2/1/0` 配额：`Edges≤2、Nodes≤2、Episodes≤1、Communities=0`。这与 QA 的 `top_k=5` 语义相容：
+  Graphiti 先为每个启用 scope 检索最多 5 个候选，再由 adapter 选择较小的回答 context；不能把不同粒度的 unit
+  数量作一一等价比较。Memory benchmark 仍保留源码对齐的 `5/5/all/3`。QA adapter 显式关闭 community search，
+  并且不调用 `build_communities()`。
 - episode 的 name 可解析回 document id；`Trace.retrieved_docs[*].metadata.source_ids` 仅对 episode 填 `[document_id]`。
   edge/node/community 是跨 source 推理结果，保留空 source-id；trace 另记录所有检索到的 episode source-id groups。
 - 最终 answer 只使用 main-aligned QA prompt，context 仍由 Graphiti 各粒度 evidence 构造；不带 conversation/timestamp
@@ -73,6 +78,18 @@ question-local runner 现在也在每题 answer 请求结束后直接调用同�
 `ragbench.metrics.em_f1.best_score`，将逐题 `em`/`f1` 写入 predictions，并在最终 metrics
 写入 `qa` 汇总。这样 HotpotQA、2Wiki、TriviaQA、FRAMES 的新运行不再依赖事后脚本才能得到
 标准 EM/F1；历史运行仍可使用 `scripts/eval_zep_document_qa.py` 重新评估。
+
+### Graph 持久化与后续加载
+
+Graphiti 没有把 graph 序列化为 JSON/文件的 `save()` / `load()` API；图数据由 Neo4j 持久化。本项目启动 Neo4j
+时将 `/data` bind-mount 到 `/raid5/lhz/neo4j/.../data`，因此容器停止或重启后，原有 episodes、nodes、edges
+（以及若构建过的 communities）仍可由连接同一数据目录的 Graphiti 实例查询。`graphiti.close()` 只关闭客户端
+连接，不会删除图。
+
+但当前 `run_zep_document_qa.py` 的普通流程是“连接数据库后重新 ingest，再 query”，没有独立的 load-only 开关；
+question-local 路径使用 sample id 隔离，shared-corpus 路径使用 `corpus_id + run_id` 隔离。因此正式重跑应使用
+新的 Neo4j 数据目录，不能把“数据库可持久化”误认为“runner 会自动复用旧图”。后续若要从已保存 graph 直接回答，
+需要增加显式的 stable group-id + skip-ingest/load-only 模式，并在 metadata 中记录被加载的 group id。
 
 真实小语料 smoke（2026-08-22）临时使用 Qwen 7B `8006`、现成 GPU embedding `7994`、现成 Neo4j Bolt `7702`，加载 medical
 subset 的真实问题和 loader 生成的 chunk，仅将 corpus 截为 2 个 chunk 以避免把正式数百次 extraction 当作 smoke：
@@ -293,12 +310,13 @@ CUDA_VISIBLE_DEVICES=0 .venv-zep/bin/python -u scripts/serve_openai_embeddings.p
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_twowikimultihopqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1
 ```
 
-## Qwen2.5-7B 2WikiMultihopQA-dev top-k=5 重跑（进行中）
+## Qwen2.5-7B 2WikiMultihopQA-dev top-k=5、context=2/2/1/0 重跑
 
-本轮用于验证 Zep QA 修复后的 `Graphiti SearchConfig.limit` 传递。使用独立的
+本轮用于验证 Zep QA 修复后的 `Graphiti SearchConfig.limit` 传递及新的 QA context 配额。使用独立的
 experiment YAML `configs/experiments/zep_docqa_twowikimultihopqa_7b.yaml`，读取
 2Wiki dev 前 1,000 条；QA 的 `top_k=5` 作为 Graphiti 每个 result scope 的独立 limit，
-不是跨 edges/nodes/episodes/communities 的全局总数。
+不是跨 edges/nodes/episodes/communities 的全局总数；回答 prompt 的 scope 截断为
+`Edges≤2、Nodes≤2、Episodes≤1、Communities=0`。最后一项是显式关闭 community search 的结果。
 
 为避免 question-local 路径使用 `group_id=sample_id` 时混入旧 14B 图数据，本轮使用全新的
 Neo4j `neo4j-zep-docqa-twowikimultihopqa-7b-final`（Bolt `7716`，HTTP `7516`），数据和日志分别位于
