@@ -22,12 +22,42 @@ def ref(section):
     p = Path(section["ref"]); data = load(p if p.is_absolute() else ROOT / p)
     data["config"] = {**(data.get("config") or {}), **(section.get("overrides") or {})}; return data
 def safe(text): return re.sub(r"[^a-zA-Z0-9_.-]", "_", text)[:250]
+
+
+def load_graph_state(path: Path) -> dict:
+    state = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(state, dict) or state.get("schema_version") != 1:
+        raise ValueError(f"Unsupported graph state file: {path}")
+    if state.get("status") != "complete":
+        raise ValueError(f"Graph state is not complete: {path}")
+    if not state.get("group_ids"):
+        raise ValueError(f"Graph state has no group_ids: {path}")
+    return state
+
+
+def save_graph_state(path: Path, *, exp_name: str, scope: str, run_id: str, cfg: dict, group_ids: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema_version": 1,
+        "status": "complete",
+        "dataset_name": exp_name,
+        "scope": scope,
+        "run_id": run_id,
+        "neo4j_uri": cfg.get("neo4j_uri"),
+        "neo4j_database": cfg.get("neo4j_database", "neo4j"),
+        "group_ids": [str(group_id) for group_id in group_ids],
+        "community_enabled": False,
+    }
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--config",required=True)
     ap.add_argument("--n-samples",type=int)
     ap.add_argument("--output-dir")
     ap.add_argument("--llm-base-url")
+    ap.add_argument("--neo4j-uri", help="Override the Neo4j Bolt URI for this run.")
     ap.add_argument(
         "--max-corpus-docs",
         type=int,
@@ -37,7 +67,21 @@ def main():
         "--scope",
         choices=["sample", "subset", "shared"],
         default=None,
-        help="NQ-Open/NQ-REAR default to shared; other datasets default to sample.",
+        help="Use shared/subset corpus lifecycle for shared-corpus datasets; otherwise sample.",
+    )
+    graph_state_group = ap.add_mutually_exclusive_group()
+    graph_state_group.add_argument(
+        "--save-graph-state",
+        help="Write a runner-loadable graph state JSON after a complete ingest.",
+    )
+    graph_state_group.add_argument(
+        "--no-save-graph-state",
+        action="store_true",
+        help="Do not write a graph state JSON for this run.",
+    )
+    graph_state_group.add_argument(
+        "--load-graph-state",
+        help="Load an existing graph state JSON and skip all ingestion.",
     )
     args=ap.parse_args()
     exp=load(args.config); method=ref(exp["method"]); dataset=ref(exp["dataset"]); llm=ref(exp["llm"])
@@ -46,6 +90,7 @@ def main():
     if args.max_corpus_docs is not None and dcfg.get("loader") in {"nq_open", "nq_rear"}:
         dcfg["corpus_max_docs"] = args.max_corpus_docs
     if args.llm_base_url: cfg["memory_llm_base_url"]=args.llm_base_url; llm["config"]["base_url"]=args.llm_base_url
+    if args.neo4j_uri: cfg["neo4j_uri"] = args.neo4j_uri
     if dcfg["loader"] == "hotpotqa":
         samples = load_hotpotqa(dcfg["path"], n_samples=dcfg.get("n_samples"))
     elif dcfg["loader"] == "triviaqa":
@@ -125,6 +170,30 @@ def main():
             ]
     out=Path(args.output_dir or exp.get("output_dir") or ROOT/"results"); seed=int(exp.get("seed",42)); name=Path(llm["config"]["model"]).name.lower()
     run_id=f"zep_docqa__{exp['dataset_name']}__{name}__n{len(samples)}__seed{seed}__top{cfg.get('top_k',5)}__{dt.datetime.now():%Y%m%d-%H%M}"
+    graph_state_path = None
+    if args.load_graph_state:
+        graph_state_path = Path(args.load_graph_state).resolve()
+        loaded_state = load_graph_state(graph_state_path)
+        if loaded_state.get("scope") != scope:
+            raise ValueError(
+                f"Graph state scope {loaded_state.get('scope')!r} does not match requested scope {scope!r}"
+            )
+        cfg["load_existing_graph"] = True
+        cfg["_loaded_graph_state"] = loaded_state
+        if loaded_state.get("neo4j_uri"):
+            cfg["neo4j_uri"] = loaded_state["neo4j_uri"]
+        if loaded_state.get("neo4j_database"):
+            cfg["neo4j_database"] = loaded_state["neo4j_database"]
+        cfg["graph_state_path"] = str(graph_state_path)
+    elif args.no_save_graph_state:
+        cfg["load_existing_graph"] = False
+        cfg["graph_state_path"] = None
+    else:
+        graph_state_path = Path(args.save_graph_state).resolve() if args.save_graph_state else (
+            out / "metadata" / f"{run_id}.graph_state.json"
+        )
+        cfg["load_existing_graph"] = False
+        cfg["graph_state_path"] = str(graph_state_path)
     # The isolated Neo4j container provides the default ``neo4j`` database.
     # Per-run isolation is provided by Graphiti's group_id, not by inventing a
     # database name (Neo4j does not create that database automatically).
@@ -165,11 +234,20 @@ def main():
                 cfg,
                 out,
                 run_id,
-                corpus_scope="shared" if dcfg["loader"] in {"multihoprag", "nq_open", "nq_rear"} else "subset",
+                corpus_scope=scope,
             )
         )
     else:
         metrics=asyncio.run(async_run_document_qa(samples,cfg,out,run_id))
+    if not args.load_graph_state and graph_state_path is not None:
+        save_graph_state(
+            graph_state_path,
+            exp_name=exp["dataset_name"],
+            scope=scope,
+            run_id=run_id,
+            cfg=cfg,
+            group_ids=list(metrics.get("graph_group_ids", [])),
+        )
     (out/"logs").mkdir(parents=True,exist_ok=True); (out/"logs"/f"{run_id}.config.json").write_text(json.dumps({"experiment":exp,"method_config":cfg,"dataset_config":dcfg,"llm_config":llm["config"]},indent=2),encoding="utf-8")
     print(json.dumps(metrics,indent=2))
 if __name__=="__main__": main()

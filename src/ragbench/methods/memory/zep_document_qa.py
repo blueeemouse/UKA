@@ -46,6 +46,18 @@ def _qa_context_limits(method_config: dict[str, Any]) -> dict[str, int | None]:
     }
 
 
+def _loaded_graph_state(method_config: dict[str, Any]) -> dict[str, Any] | None:
+    """Return runner-supplied graph state when load-only mode is enabled."""
+    if not method_config.get("load_existing_graph"):
+        return None
+    state = method_config.get("_loaded_graph_state")
+    if not isinstance(state, dict):
+        raise ValueError("load_existing_graph requires a validated _loaded_graph_state")
+    if state.get("status") != "complete":
+        raise ValueError("cannot load a graph state that is not marked complete")
+    return state
+
+
 def _safe_group_id(corpus_id: str, run_id: str) -> str:
     """Make a run-isolated Graphiti group id without changing benchmark ids."""
     return re.sub(r"[^A-Za-z0-9_-]+", "_", f"{corpus_id}__{run_id}")
@@ -65,10 +77,14 @@ async def process_document_qa_sample(
     extraction_budgeter: _ExtractionPreviousContextBudget | None = None,
     retrieval_top_k: int = 5,
     context_limits: dict[str, int | None] | None = None,
+    load_existing_graph: bool = False,
+    loaded_group_ids: set[str] | None = None,
 ):
     from graphiti_core.nodes import EpisodeType
 
     sample_id = sample.sample_id or sample.qid
+    if load_existing_graph and (loaded_group_ids is None or sample_id not in loaded_group_ids):
+        raise ValueError(f"graph state does not contain sample group_id {sample_id!r}")
     # Graphiti requires a datetime. Sources are coeval so loader order never denotes recency.
     reference_time = datetime(2024, 1, 1, tzinfo=timezone.utc)
     reset_graphiti_llm_usage(graphiti)
@@ -85,7 +101,7 @@ async def process_document_qa_sample(
             "max_current_only_input_tokens": 0,
             "max_request_input_tokens_sent": 0,
         }
-    for document in sample.context_docs:
+    for document in ([] if load_existing_graph else sample.context_docs):
         if not document.text.strip():
             continue
         try:
@@ -148,6 +164,7 @@ async def process_document_qa_sample(
         "error": None,
         "add_episode_call_count": add_calls,
         "add_episode_failure_count": len(add_failures),
+        "graph_reused": load_existing_graph,
         **ingest_stats,
     }
 
@@ -195,6 +212,7 @@ async def process_document_qa_sample(
         "zep_search_limit_per_granularity": retrieval_top_k,
         "zep_context_limits": context_limits or _qa_context_limits({}),
         "zep_community_search_enabled": False,
+        "zep_graph_reused": load_existing_graph,
         **ingest_stats,
     }
     if ingestion_budget_summary is not None:
@@ -237,6 +255,15 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
     retrieval_top_k = int(method_config.get("top_k", 5))
     context_limits = _qa_context_limits(method_config)
     build_search_config(retrieval_top_k, include_communities=False)  # validate before starting ingestion
+    loaded_state = _loaded_graph_state(method_config)
+    loaded_group_ids = set(loaded_state.get("group_ids", [])) if loaded_state else None
+    if loaded_group_ids is not None:
+        expected_group_ids = {sample.sample_id or sample.qid for sample in samples}
+        missing_group_ids = expected_group_ids - loaded_group_ids
+        if missing_group_ids:
+            raise ValueError(
+                f"graph state is missing {len(missing_group_ids)} requested sample group_ids"
+            )
     t0 = time.perf_counter(); prompt_tokens = completion_tokens = errors = 0
     answer_latencies: list[float] = []
     sample_latencies: list[float] = []
@@ -263,6 +290,8 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
                     extraction_budgeter=extraction_budgeter,
                     retrieval_top_k=retrieval_top_k,
                     context_limits=context_limits,
+                    load_existing_graph=loaded_state is not None,
+                    loaded_group_ids=loaded_group_ids,
                 )
                 prompt_tokens += usage["prompt_tokens"]; completion_tokens += usage["completion_tokens"]
                 mf.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
@@ -278,7 +307,7 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
     metadata_path = output_dir / "metadata" / f"{run_id}.jsonl"
     if metadata_path.exists():
         ingest_records = [json.loads(line) for line in metadata_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    metrics = {"run_id": run_id, "n_samples": len(samples), "n_questions": len(samples), "errors": errors, "n_errors": errors, "wall_clock_s": time.perf_counter()-t0, "avg_latency_ms": (sum(answer_latencies) / len(answer_latencies)) if answer_latencies else None, "avg_sample_latency_ms": (sum(sample_latencies) / len(sample_latencies)) if sample_latencies else None, "prompt_tokens_total": prompt_tokens, "completion_tokens_total": completion_tokens, "ingest_records": len(ingest_records), "ingest_errors": sum(int(item.get("add_episode_failure_count", 0) or 0) for item in ingest_records), "ingest_latency_total_ms": sum(float(item.get("ingest_latency_ms", 0.0) or 0.0) for item in ingest_records), "ingest_latency_avg_ms": (sum(float(item.get("ingest_latency_ms", 0.0) or 0.0) for item in ingest_records) / len(ingest_records)) if ingest_records else None, "ingest_llm_call_count_total": sum(int(item.get("ingest_llm_call_count", 0) or 0) for item in ingest_records), "ingest_llm_prompt_tokens_total": sum(int(item.get("ingest_llm_prompt_tokens", 0) or 0) for item in ingest_records), "ingest_llm_completion_tokens_total": sum(int(item.get("ingest_llm_completion_tokens", 0) or 0) for item in ingest_records), "ingest_llm_total_tokens": sum(int(item.get("ingest_llm_total_tokens", 0) or 0) for item in ingest_records), "qa": aggregate(em_scores, f1_scores)}
+    metrics = {"run_id": run_id, "n_samples": len(samples), "n_questions": len(samples), "errors": errors, "n_errors": errors, "wall_clock_s": time.perf_counter()-t0, "avg_latency_ms": (sum(answer_latencies) / len(answer_latencies)) if answer_latencies else None, "avg_sample_latency_ms": (sum(sample_latencies) / len(sample_latencies)) if sample_latencies else None, "prompt_tokens_total": prompt_tokens, "completion_tokens_total": completion_tokens, "ingest_records": len(ingest_records), "ingest_errors": sum(int(item.get("add_episode_failure_count", 0) or 0) for item in ingest_records), "ingest_latency_total_ms": sum(float(item.get("ingest_latency_ms", 0.0) or 0.0) for item in ingest_records), "ingest_latency_avg_ms": (sum(float(item.get("ingest_latency_ms", 0.0) or 0.0) for item in ingest_records) / len(ingest_records)) if ingest_records else None, "ingest_llm_call_count_total": sum(int(item.get("ingest_llm_call_count", 0) or 0) for item in ingest_records), "ingest_llm_prompt_tokens_total": sum(int(item.get("ingest_llm_prompt_tokens", 0) or 0) for item in ingest_records), "ingest_llm_completion_tokens_total": sum(int(item.get("ingest_llm_completion_tokens", 0) or 0) for item in ingest_records), "ingest_llm_total_tokens": sum(int(item.get("ingest_llm_total_tokens", 0) or 0) for item in ingest_records), "graph_group_ids": [sample.sample_id or sample.qid for sample in samples], "graph_reused": loaded_state is not None, "qa": aggregate(em_scores, f1_scores)}
     (output_dir/"metrics"/f"{run_id}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     return metrics
 
@@ -334,11 +363,18 @@ async def async_run_document_qa_global(
     retrieval_top_k = int(method_config.get("top_k", 5))
     context_limits = _qa_context_limits(method_config)
     search_config = build_search_config(retrieval_top_k, include_communities=False)
+    loaded_state = _loaded_graph_state(method_config)
 
     # A run-specific group prevents a rerun from searching stale episodes in
     # the same Neo4j instance.  It does not alter the benchmark qids.
     corpus_id = corpus_sample.sample_id or corpus_sample.qid
-    group_id = _safe_group_id(corpus_id, run_id)
+    if loaded_state is not None:
+        loaded_group_ids = list(loaded_state.get("group_ids", []))
+        if len(loaded_group_ids) != 1:
+            raise ValueError("shared-corpus graph state must contain exactly one group_id")
+        group_id = str(loaded_group_ids[0])
+    else:
+        group_id = _safe_group_id(corpus_id, run_id)
     reference_time = datetime(2024, 1, 1, tzinfo=timezone.utc)
     add_calls = 0
     add_failures: list[dict[str, str]] = []
@@ -356,7 +392,7 @@ async def async_run_document_qa_global(
 
     reset_graphiti_llm_usage(graphiti)
     ingest_t0 = time.perf_counter()
-    for document in corpus_sample.context_docs:
+    for document in ([] if loaded_state is not None else corpus_sample.context_docs):
         if not document.text.strip():
             continue
         try:
@@ -421,6 +457,7 @@ async def async_run_document_qa_global(
         "error": None,
         "add_episode_call_count": add_calls,
         "add_episode_failure_count": len(add_failures),
+        "graph_reused": loaded_state is not None,
         **ingest_stats,
     }
     (output_dir / "metadata" / f"{run_id}.jsonl").write_text(
@@ -499,6 +536,7 @@ async def async_run_document_qa_global(
                 "zep_search_limit_per_granularity": retrieval_top_k,
                 "zep_context_limits": context_limits,
                 "zep_community_search_enabled": False,
+                "zep_graph_reused": loaded_state is not None,
                 "n_edges": len(getattr(results, "edges", []) or []),
                 "n_nodes": len(getattr(results, "nodes", []) or []),
                 "n_episodes": len(getattr(results, "episodes", []) or []),
@@ -571,6 +609,8 @@ async def async_run_document_qa_global(
         "ingest_llm_prompt_tokens_total": ingest_stats["ingest_llm_prompt_tokens"],
         "ingest_llm_completion_tokens_total": ingest_stats["ingest_llm_completion_tokens"],
         "ingest_llm_total_tokens": ingest_stats["ingest_llm_total_tokens"],
+        "graph_group_ids": [group_id],
+        "graph_reused": loaded_state is not None,
         "qa": aggregate(em_scores, f1_scores),
     }
     metrics.update(_long_form_metrics(rows))

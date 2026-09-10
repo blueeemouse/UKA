@@ -86,10 +86,89 @@ Graphiti 没有把 graph 序列化为 JSON/文件的 `save()` / `load()` API；�
 （以及若构建过的 communities）仍可由连接同一数据目录的 Graphiti 实例查询。`graphiti.close()` 只关闭客户端
 连接，不会删除图。
 
-但当前 `run_zep_document_qa.py` 的普通流程是“连接数据库后重新 ingest，再 query”，没有独立的 load-only 开关；
+当前 `run_zep_document_qa.py` 的普通流程仍是“连接数据库后重新 ingest，再 query”；
 question-local 路径使用 sample id 隔离，shared-corpus 路径使用 `corpus_id + run_id` 隔离。因此正式重跑应使用
-新的 Neo4j 数据目录，不能把“数据库可持久化”误认为“runner 会自动复用旧图”。后续若要从已保存 graph 直接回答，
-需要增加显式的 stable group-id + skip-ingest/load-only 模式，并在 metadata 中记录被加载的 group id。
+新的 Neo4j 数据目录，不能把“数据库可持久化”误认为普通 runner 会自动复用旧图。现在通过下面的 opt-in
+load-only 模式显式复用已保存的 group id。
+
+当前 runner 已提供这个 opt-in 模式：正常完成运行后默认在结果目录写入
+`metadata/<run_id>.graph_state.json`；也可以将 state 与统一 graph 目录放在一起：
+
+```bash
+python scripts/run_zep_document_qa.py ... \
+  --save-graph-state /raid5/lhz/neo4j/zep/<dataset>/<model>/<graph-id>/graph_state.json
+
+python scripts/run_zep_document_qa.py ... \
+  --load-graph-state /raid5/lhz/neo4j/zep/<dataset>/<model>/<graph-id>/graph_state.json
+```
+
+load-only 会复用 state 中的 Neo4j URI/database 和 group id，并跳过 `add_episode()`；它不会复制或导出 Neo4j
+数据。state 只会在完整 runner 返回后标记为 `complete`，中断的 ingest 不会自动成为可加载 graph。
+
+需要区分“保存 graph”和“保存 state”：前者由 Neo4j 的 `/data` bind mount 决定，后者由 runner 的
+`graph_state.json` 决定。正式实验推荐显式使用：
+
+```bash
+GRAPH_ROOT=/raid5/lhz/neo4j/zep/2wikimultihopqa/qwen25-7b/graph-v1
+mkdir -p "$GRAPH_ROOT/data" "$GRAPH_ROOT/logs"
+docker run -d --name neo4j-zep-2wiki-7b-v1 \
+  -p 7720:7687 -p 7520:7474 \
+  -e NEO4J_AUTH=neo4j/neo4jneo4j \
+  -v "$GRAPH_ROOT/data:/data" -v "$GRAPH_ROOT/logs:/logs" neo4j:5
+
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py \
+  --config configs/experiments/zep_docqa_twowikimultihopqa_7b.yaml \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --neo4j-uri bolt://localhost:7720 \
+  --save-graph-state "$GRAPH_ROOT/graph_state.json"
+```
+
+此时 graph 保存在 `GRAPH_ROOT/data`，state 保存在 `GRAPH_ROOT/graph_state.json`。之后可用：
+
+```bash
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py \
+  --config configs/experiments/zep_docqa_twowikimultihopqa_7b.yaml \
+  --output-dir /raid5/lhz/LLM-KnowledgeArena-Results-load \
+  --load-graph-state "$GRAPH_ROOT/graph_state.json"
+```
+
+如果只想进行一次性实验，不保留可复用 graph，则必须同时做到两点：
+
+1. Neo4j 不使用持久化 bind mount，例如使用临时容器（单独端口，避免影响其它 graph）：
+
+```bash
+docker run --rm --name neo4j-zep-2wiki-7b-temp \
+  -p 7721:7687 -p 7521:7474 \
+  -e NEO4J_AUTH=neo4j/neo4jneo4j neo4j:5
+```
+
+2. runner 显式关闭 state 保存：
+
+```bash
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py \
+  --config configs/experiments/zep_docqa_twowikimultihopqa_7b.yaml \
+  --output-dir /raid5/lhz/LLM-KnowledgeArena-Results-no-graph \
+  --neo4j-uri bolt://localhost:7721 \
+  --no-save-graph-state
+```
+
+一次性容器停止并删除后，其 graph 不再可复用；如果只加 `--no-save-graph-state` 而仍使用 bind-mounted
+Neo4j，graph 数据仍然会保留，只是 runner 不再知道如何自动加载它。
+
+2026-09-10 已完成一条端到端 synthetic smoke：在
+`/raid5/lhz/neo4j/zep/zep-mini-2wiki/qwen25-7b/graph-v1/` 中 ingest 两个真实 Graphiti text episodes，自动保存
+`graph_state.json`（`group_id=mini-zep-q1`）；随后启动新的 runner 进程使用 `--load-graph-state`，得到
+`graph_reused=true`、`add_episode_call_count=0`、`ingest_llm_call_count=0`、`errors=0`，且 QA EM/F1 为
+`1.0/1.0`。这验证了“新 graph ingest → state 保存 → 新进程 load-only → 检索回答”的完整链路。
+
+ID 规则需要明确区分：question-local 路径的 `group_id` 是 `sample_id or qid`，通常可由数据稳定重建；
+shared-corpus 路径正常 ingest 时仍使用 `safe(corpus_id + run_id)` 以隔离不同 run，因此必须依赖 state 保存的
+精确 group id 才能复用。`run_id` 主要标识 predictions/traces/metrics 文件；它只有在 shared-corpus 的旧规则中
+参与生成 group id，不能替代 state 中的 group id。
+
+同日另以 1 个 corpus chunk、1 道题完成 shared-corpus smoke：正常 ingest 产生 3 次 ingest LLM 调用并保存
+`corpus_id + run_id` 生成的 group id；新的 load-only 进程复用该 group，`add_episode_call_count=0`、
+`ingest_llm_call_count=0`、`errors=0`。因此 sample-local 与 shared-corpus 两条加载路径均已验证。
 
 真实小语料 smoke（2026-08-22）临时使用 Qwen 7B `8006`、现成 GPU embedding `7994`、现成 Neo4j Bolt `7702`，加载 medical
 subset 的真实问题和 loader 生成的 chunk，仅将 corpus 截为 2 个 chunk 以避免把正式数百次 extraction 当作 smoke：
