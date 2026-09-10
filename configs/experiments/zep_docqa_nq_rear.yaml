@@ -3,15 +3,15 @@ description: Zep/Graphiti document-QA configuration for the shared NQ-REAR corpu
 method:
   ref: configs/methods/zep_docqa.yaml
   overrides:
-    memory_llm_base_url: http://localhost:8009/v1
-    memory_embedding_base_url: http://localhost:7994/v1
-    neo4j_uri: bolt://localhost:7708
+    memory_llm_base_url: http://localhost:8008/v1
+    memory_embedding_base_url: http://localhost:7995/v1
+    neo4j_uri: bolt://localhost:7718
 dataset:
   ref: configs/datasets/nq_rear.yaml
 llm:
   ref: configs/models/qwen25-7b-instruct-vllm.yaml
   overrides:
-    base_url: http://localhost:8009/v1
+    base_url: http://localhost:8008/v1
 seed: 42
 dataset_name: nq_rear
 output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
