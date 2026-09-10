@@ -110,6 +110,10 @@ def run_memory_benchmark(
     ingest_records = 0
     ingest_errors = 0
     ingest_latencies: list[float] = []
+    ingest_llm_call_count_total = 0
+    ingest_llm_prompt_tokens_total = 0
+    ingest_llm_completion_tokens_total = 0
+    ingest_llm_total_tokens = 0
 
     samples_list = list(samples)
     iterator = tqdm(samples_list, desc=run_id, disable=not progress)
@@ -130,6 +134,10 @@ def run_memory_benchmark(
             metadata_file.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
             ingest_records += 1
             ingest_latencies.append(float(ingest_record["prepare_latency_ms"]))
+            ingest_llm_call_count_total += int(ingest_record.get("prepare_llm_call_count", 0) or 0)
+            ingest_llm_prompt_tokens_total += int(ingest_record.get("prepare_llm_prompt_tokens", 0) or 0)
+            ingest_llm_completion_tokens_total += int(ingest_record.get("prepare_llm_completion_tokens", 0) or 0)
+            ingest_llm_total_tokens += int(ingest_record.get("prepare_llm_total_tokens", 0) or 0)
             if prepare_error is not None:
                 ingest_errors += 1
 
@@ -226,6 +234,10 @@ def run_memory_benchmark(
         "ingest_errors": ingest_errors,
         "ingest_latency_total_ms": sum(ingest_latencies),
         "ingest_latency_avg_ms": (sum(ingest_latencies) / len(ingest_latencies)) if ingest_latencies else None,
+        "ingest_llm_call_count_total": ingest_llm_call_count_total,
+        "ingest_llm_prompt_tokens_total": ingest_llm_prompt_tokens_total,
+        "ingest_llm_completion_tokens_total": ingest_llm_completion_tokens_total,
+        "ingest_llm_total_tokens": ingest_llm_total_tokens,
     }
     metric_path.write_text(json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8")
     return metrics

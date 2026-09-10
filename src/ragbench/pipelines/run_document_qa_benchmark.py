@@ -93,6 +93,10 @@ def run_document_qa_benchmark(
     ingest_records = 0
     ingest_errors = 0
     ingest_latencies: list[float] = []
+    ingest_llm_call_count_total = 0
+    ingest_llm_prompt_tokens_total = 0
+    ingest_llm_completion_tokens_total = 0
+    ingest_llm_total_tokens = 0
     t0 = time.perf_counter()
     sample_list = list(samples)
     _ensure_unique_sample_ids(sample_list)
@@ -116,6 +120,10 @@ def run_document_qa_benchmark(
                 metadata_file.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
                 ingest_records += 1
                 ingest_latencies.append(float(ingest_record["prepare_latency_ms"]))
+                ingest_llm_call_count_total += int(ingest_record.get("prepare_llm_call_count", 0) or 0)
+                ingest_llm_prompt_tokens_total += int(ingest_record.get("prepare_llm_prompt_tokens", 0) or 0)
+                ingest_llm_completion_tokens_total += int(ingest_record.get("prepare_llm_completion_tokens", 0) or 0)
+                ingest_llm_total_tokens += int(ingest_record.get("prepare_llm_total_tokens", 0) or 0)
                 if prepare_error is not None:
                     ingest_errors += 1
                     error = prepare_error
@@ -165,6 +173,12 @@ def run_document_qa_benchmark(
                 "f1": f1,
             }, ensure_ascii=False) + "\n")
             if trace is not None:
+                trace_prepare_metadata = {
+                    key: value
+                    for key, value in ingest_record.items()
+                    if key not in {"record_type", "scope", "sample_id", "error"}
+                }
+                trace_prepare_metadata["prepare_scope"] = ingest_record["scope"]
                 traces_file.write(json.dumps({
                     "sample_id": sample_id,
                     "qid": sample.qid,
@@ -173,7 +187,7 @@ def run_document_qa_benchmark(
                     "raw_completion": trace.raw_completion,
                     "token_usage": trace.token_usage,
                     "latency_ms": trace.latency_ms,
-                    "extra": trace.extra,
+                    "extra": {**trace.extra, **trace_prepare_metadata},
                 }, ensure_ascii=False, default=_json_default) + "\n")
 
     metrics = {
@@ -188,6 +202,10 @@ def run_document_qa_benchmark(
         "ingest_errors": ingest_errors,
         "ingest_latency_total_ms": sum(ingest_latencies),
         "ingest_latency_avg_ms": (sum(ingest_latencies) / len(ingest_latencies)) if ingest_latencies else None,
+        "ingest_llm_call_count_total": ingest_llm_call_count_total,
+        "ingest_llm_prompt_tokens_total": ingest_llm_prompt_tokens_total,
+        "ingest_llm_completion_tokens_total": ingest_llm_completion_tokens_total,
+        "ingest_llm_total_tokens": ingest_llm_total_tokens,
         "qa": aggregate(em_scores, f1_scores),
     }
     metrics_path.write_text(json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8")

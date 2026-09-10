@@ -16,6 +16,7 @@ from .document_qa import (
     render_ingest_document,
     truncate_rendered_document,
 )
+from ._mem0_usage import format_mem0_ingest_stats
 from .mem0 import Mem0Config, Mem0MemoryMethod
 
 
@@ -101,16 +102,17 @@ class Mem0DocumentQAMethod(Mem0MemoryMethod):
                     self._source_map[memory_id] = [document.doc_id]
             add_count += 1
 
+        prepare_ms = (time.perf_counter() - t0) * 1000.0
         self._last_prepare_stats = {
-            "prepare_latency_ms": (time.perf_counter() - t0) * 1000.0,
+            "prepare_latency_ms": prepare_ms,
             "memory_add_call_count": add_count,
             "memory_add_batch_count": add_count,
             "input_mode": "document_qa",
-            "prepare_token_usage_available": False,
             "ingest_document_token_budget": getattr(self.config, "ingest_document_token_budget", None),
             "ingest_prompt_policy": "document_qa_factual_source_v1",
             "ingest_truncated_document_count": len(truncations),
             "ingest_truncations": truncations,
+            **format_mem0_ingest_stats(self._memory_llm_usage()),
         }
 
     def answer(self, query: Query) -> tuple[Answer, Trace]:

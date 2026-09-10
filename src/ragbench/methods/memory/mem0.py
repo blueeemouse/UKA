@@ -9,6 +9,7 @@ from typing import Any
 from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
+from ._mem0_usage import empty_mem0_usage, format_mem0_ingest_stats, install_mem0_usage_tracker
 
 
 DEFAULT_ANSWER_PROMPT = """You are an intelligent memory assistant tasked with retrieving accurate information from conversation memories.
@@ -71,6 +72,7 @@ class Mem0MemoryMethod(RAGMethod):
         self._current_speaker_b: str | None = None
         self._last_prepare_stats: dict[str, Any] = {}
         self._source_map: dict[str, list[str]] = {}
+        self._memory_llm_usage_tracker = None
 
     def _create_memory_runtime(self, config: Mem0Config):
         from mem0 import Memory
@@ -102,6 +104,7 @@ class Mem0MemoryMethod(RAGMethod):
         memory = Memory.from_config(memory_config)
         if config.reset_on_init and hasattr(memory, "reset"):
             memory.reset()
+        self._memory_llm_usage_tracker = install_mem0_usage_tracker(getattr(memory, "llm", None))
         return memory
 
     def _close_memory_runtime(self) -> None:
@@ -112,6 +115,7 @@ class Mem0MemoryMethod(RAGMethod):
                 self.memory.close()
         self.memory = None
         self._source_map = {}
+        self._memory_llm_usage_tracker = None
 
     def _llm_config(self, config: Mem0Config) -> dict[str, Any]:
         llm_config: dict[str, Any] = {
@@ -132,6 +136,11 @@ class Mem0MemoryMethod(RAGMethod):
             "model": config.memory_embedding_model,
             "embedding_dims": config.memory_embedding_dim,
         }
+
+    def _memory_llm_usage(self) -> dict[str, int | float]:
+        if self._memory_llm_usage_tracker is None:
+            return empty_mem0_usage()
+        return self._memory_llm_usage_tracker.snapshot()
 
     def _user_ids(self, sample_id: str) -> tuple[str, str]:
         return f"{sample_id}::speaker_a", f"{sample_id}::speaker_b"
@@ -234,11 +243,12 @@ class Mem0MemoryMethod(RAGMethod):
         self._current_sample_id = sample_id
         self._current_speaker_a = speaker_a
         self._current_speaker_b = speaker_b
+        prepare_ms = (time.perf_counter() - t0) * 1000.0
         self._last_prepare_stats = {
-            "prepare_latency_ms": (time.perf_counter() - t0) * 1000.0,
+            "prepare_latency_ms": prepare_ms,
             "memory_add_call_count": add_call_count,
             "memory_add_batch_count": batch_count,
-            "prepare_token_usage_available": False,
+            **format_mem0_ingest_stats(self._memory_llm_usage()),
         }
 
     def _normalize_add_results(self, payload: Any) -> list[dict[str, Any]]:
