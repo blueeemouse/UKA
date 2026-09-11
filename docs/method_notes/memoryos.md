@@ -748,3 +748,25 @@ CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/memoryos__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260813-2033.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/memoryos__locomo__qwen2.5-14b-instruct__seed42__top10__20260814-0202.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+
+## 2026-09-11：Qwen2.5-7B 8007 串行正式运行（2Wiki → LOCOMO）
+
+本轮使用 8007 的 Qwen2.5-7B-Instruct；answer LLM 和 MemoryOS 内部 memory LLM 都指向同一端口。
+2Wiki 使用 `memoryos_docqa`，读取 dev split 前 1,000 题、每题独立 ingest 10 篇 paragraph，`top_k=5`；完成后再启动
+LOCOMO 的 conversation-memory 实验，`top_k=10`。两项实验串行执行，前一个命令失败时不会启动后一个。
+
+实际运行放在 tmux session `memoryos-2wiki-locomo-7b`，日志分别写入 `/tmp/memoryos-2wiki-7b.log` 和
+`/tmp/memoryos-locomo-7b.log`：
+
+```bash
+tmux new-session -d -s memoryos-2wiki-locomo-7b
+tmux send-keys -t memoryos-2wiki-locomo-7b:0 'cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && set -o pipefail && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1 2>&1 | tee /tmp/memoryos-2wiki-7b.log && .venv-amem/bin/python -u scripts/run_memoryos_locomo.py --config configs/experiments/memoryos_locomo.yaml --output-dir "$R" --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --llm-base-url http://localhost:8007/v1 --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --memory-llm-base-url http://localhost:8007/v1 2>&1 | tee /tmp/memoryos-locomo-7b.log' C-m
+```
+
+监控：
+
+```bash
+tmux list-sessions | grep memoryos-2wiki-locomo-7b
+tail -f /tmp/memoryos-2wiki-7b.log
+tail -f /tmp/memoryos-locomo-7b.log
+```

@@ -51,11 +51,11 @@ factual knowledge，不生成 user profile 或 assistant knowledge；这是对�
 ## 预期运行方式
 
 HotpotQA 和 TriviaQA 都使用共享 dataset YAML 的前 1,000 题，和 main 分支已保存的 RAG 正式结果题目严格对齐。
-正式命令应在 smoke 通过后补充；需要同时给 answer LLM 和 MemoryOS 内部 LLM 指定同一个独占服务端口。
+正式命令在 smoke 通过后补充到下方运行记录；需要同时给 answer LLM 和 MemoryOS 内部 LLM 指定同一个独占服务端口。
 
 ## 当前验证状态
 
-- 静态导入、配置解析与 YAML 校验通过；原 `memoryos.py` 未修改。
+- 静态导入、配置解析与 YAML 校验通过；DocQA 复用的 `memoryos.py` runtime 已包含 STM 生命周期和 direct-context 改动。
 - HotpotQA 前 1 题及前 5 题均已在 Qwen2.5-7B / port 8008 完成端到端 smoke：5/5 无运行错误，平均约 15 秒/题；
   每题均写入 10 篇 source、取回 5 条 evidence，且 `source_ids` 正确。
 - trace 已验证不包含 document links、profile 或 assistant knowledge，并显式记录这些分支的开关状态。
@@ -68,8 +68,8 @@ HotpotQA 和 TriviaQA 都使用共享 dataset YAML 的前 1,000 题，和 main �
 ## 运行环境与正式命令
 
 为与既有 `memoryos` 的复现环境保持一致，`memoryos_docqa` 使用 `.venv-amem`。该环境当前不暴露 CUDA，因此
-`SentenceTransformer` embedding 在 CPU 运行；不得仅为使用 GPU 而替换为另一个方法的 venv。answer LLM 与
-MemoryOS 内部 LLM 均使用独占的 port 8008。
+`SentenceTransformer` embedding 在 CPU 运行；不得仅为使用 GPU 而替换为另一个方法的 venv。历史 HotpotQA/TriviaQA
+命令使用 8008；本轮 2Wiki 正式运行使用 8007。
 
 HotpotQA → TriviaQA 必须在同一窗口串行执行：
 
@@ -81,13 +81,13 @@ R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 .venv-amem/bin/python scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_triviaqa.yaml --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1
 ```
 
-### 2WikiMultihopQA dev（n1000）
+### 2WikiMultihopQA dev（n1000，Qwen2.5-7B，8007）
 
-2Wiki 的每题独立 ingest 其 10 篇 Wikipedia paragraphs，dataset YAML 固定 dev 前 1,000 题。本次位于 8008 队列，
-在 Mem0 后、MemoryBank 前运行：
+2Wiki 的每题独立 ingest 其 10 篇 Wikipedia paragraphs，dataset YAML 固定 dev 前 1,000 题。本轮 answer/memory
+LLM 使用 8007，在 Mem0 后、MemoryBank 前运行：
 
 ```bash
-.venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1
+cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
 ```
 
 ## FRAMES localwiki 正式运行（n172，8008 队列）
