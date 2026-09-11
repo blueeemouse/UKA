@@ -11,6 +11,7 @@ from ragbench.data.loaders.hotpotqa import load_hotpotqa
 from ragbench.data.loaders.frames import load_frames
 from ragbench.data.loaders.graphrag_bench import load_graphrag_bench
 from ragbench.data.loaders.multihoprag import load_multihoprag
+from ragbench.data.loaders.msrs import load_msrs_story
 from ragbench.data.loaders.natural_questions import load_natural_questions, load_nq_open, load_nq_rear
 from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
@@ -125,6 +126,12 @@ def main():
             overlap_chars=int(dcfg.get("chunk_overlap_chars", 200)),
             attach_corpus=True,
         )
+    elif dcfg["loader"] == "msrs_story":
+        samples = load_msrs_story(
+            dcfg["root"],
+            split=str(dcfg.get("split", "test")),
+            n_samples=dcfg.get("n_samples"),
+        )
     elif dcfg["loader"] == "nq_html":
         samples = load_natural_questions(
             dcfg["path"],
@@ -150,8 +157,12 @@ def main():
         )
     else:
         raise ValueError(dcfg["loader"])
-    scope = args.scope or ("shared" if dcfg["loader"] in {"nq_open", "nq_rear"} else "sample")
-    if scope in {"subset", "shared"} and dcfg["loader"] not in {"graphrag_bench", "multihoprag", "nq_open", "nq_rear"}:
+    scope = args.scope or dcfg.get("corpus_scope") or (
+        "shared" if dcfg["loader"] in {"nq_open", "nq_rear"} else "sample"
+    )
+    if scope in {"subset", "shared"} and dcfg["loader"] not in {
+        "graphrag_bench", "multihoprag", "msrs_story", "nq_open", "nq_rear", "frames_mlperf"
+    }:
         raise ValueError("--scope subset/shared is supported only with shared-corpus document-QA loaders")
     if args.max_corpus_docs is not None:
         if scope not in {"subset", "shared"}:
@@ -222,7 +233,7 @@ def main():
             metadata={
                 "dataset": exp["dataset_name"],
                 "subset": dcfg.get("subset"),
-                "corpus_scope": "shared" if dcfg["loader"] in {"multihoprag", "nq_open", "nq_rear"} else "subset",
+                "corpus_scope": scope,
                 "smoke_corpus_doc_limit": args.max_corpus_docs,
             },
             sample_id=f"{exp['dataset_name']}::corpus",

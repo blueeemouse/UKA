@@ -29,6 +29,7 @@ from ragbench.data.loaders.hotpotqa import load_hotpotqa
 from ragbench.data.loaders.frames import load_frames
 from ragbench.data.loaders.graphrag_bench import load_graphrag_bench
 from ragbench.data.loaders.multihoprag import load_multihoprag
+from ragbench.data.loaders.msrs import load_msrs_story
 from ragbench.data.loaders.natural_questions import (
     load_natural_questions,
     load_nq_open,
@@ -126,6 +127,12 @@ def _load_samples(dataset: dict[str, Any]):
             overlap_chars=int(config.get("chunk_overlap_chars", 200)),
             attach_corpus=True,
         )
+    if loader == "msrs_story":
+        return load_msrs_story(
+            config["root"],
+            split=str(config.get("split", "test")),
+            n_samples=config.get("n_samples"),
+        )
     if loader == "nq_html":
         return load_natural_questions(
             config["path"],
@@ -208,8 +215,12 @@ def main() -> int:
     dataset_name = str(experiment.get("dataset_name") or dataset_payload["name"])
     samples = _load_samples(dataset_payload)
     dataset_loader = str(dataset_config.get("loader"))
-    scope = args.scope or ("shared" if dataset_loader in {"nq_open", "nq_rear"} else "sample")
-    if scope in {"subset", "shared"} and dataset_loader not in {"graphrag_bench", "multihoprag", "nq_open", "nq_rear"}:
+    scope = args.scope or dataset_config.get("corpus_scope") or (
+        "shared" if dataset_loader in {"nq_open", "nq_rear"} else "sample"
+    )
+    if scope in {"subset", "shared"} and dataset_loader not in {
+        "graphrag_bench", "multihoprag", "msrs_story", "nq_open", "nq_rear", "frames_mlperf"
+    }:
         raise ValueError("--scope subset/shared is supported only for shared-corpus document-QA loaders")
     if args.max_corpus_docs is not None:
         if scope not in {"subset", "shared"}:
@@ -253,7 +264,7 @@ def main() -> int:
             metadata={
                 "dataset": dataset_name,
                 "subset": dataset_config.get("subset"),
-                "corpus_scope": "shared" if dataset_loader in {"multihoprag", "nq_open", "nq_rear"} else "subset",
+                "corpus_scope": scope,
                 "smoke_corpus_doc_limit": args.max_corpus_docs,
             },
             sample_id=f"{dataset_name}::corpus",
@@ -264,7 +275,7 @@ def main() -> int:
             corpus_sample,
             output_dir,
             run_id,
-            corpus_scope="shared" if dataset_loader in {"multihoprag", "nq_open", "nq_rear"} else "subset",
+            corpus_scope=scope,
         )
     else:
         metrics = run_document_qa_benchmark(method, samples, output_dir, run_id)

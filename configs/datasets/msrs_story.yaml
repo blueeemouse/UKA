@@ -1,0 +1,8 @@
+name: msrs_story
+description: MSRS-Story shared chapter corpus with multi-source long-form summaries.
+config:
+  loader: msrs_story
+  root: /raid5/zhiyangli/benchmark/MSRS/data
+  split: test
+  n_samples: null
+  corpus_scope: shared
