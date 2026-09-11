@@ -204,7 +204,7 @@ LongMemEval 全量 500 samples，每 sample 约 500 turns。MemoryOS 对每个 t
 - `memory_dir`：保留为 runtime 输出/后续持久化目录；第一版不做 save/load
 - `model/base_url/api_key`：写入阶段 chat backend
 - `embedding_model/provider/base_url/api_key/dimensions`：embedding backend
-- `retrieve_num`、`short_term_capacity`、`mid_term_capacity`、`queue_capacity`
+- `retrieve_num`、`short_term_capacity`、`mid_term_capacity`、`queue_capacity`、`long_term_knowledge_capacity`
 - `topic_similarity_threshold`、`heat_threshold`
 - `summary_chars`、`keyword_limit`
 - `segment_threshold`、`page_threshold`、`knowledge_threshold`
@@ -214,13 +214,13 @@ LongMemEval 全量 500 samples，每 sample 约 500 turns。MemoryOS 对每个 t
 
 MemoryOS 的核心循环按 MemoryData runtime 实现：
 
-1. turn 进入 short-term memory。
-2. short-term 达到容量后触发 bulk evict。
+1. turn 到来时，如果 short-term 已满，先迁移最老的 short-term item。
+2. 当前 turn 进入 short-term memory，保持为 direct recent context。
 3. evicted turns 形成 `PageRecord`。
 4. 先做连续性判断和 meta-summary 更新。
 5. 再做多主题摘要，并把 page 插入/合并到 session。
 6. session 热度超过阈值后，更新 user profile / private facts / assistant knowledge。
-7. answer 阶段检索 summary / page / knowledge / profile。
+7. answer 阶段把 STM 作为 recent context 直接加入 prompt，同时检索 summary / page / knowledge / profile。
 
 ### 3. 检索输出
 
@@ -232,7 +232,7 @@ MemoryOS 的核心循环按 MemoryData runtime 实现：
 - `assistant_knowledge`
 - `combined_texts`
 
-本项目接入时会把这些字段转成 `Document` evidence，并附带 source-id 元信息。
+本项目接入时会把检索字段转成 `Document` evidence，并附带 source-id 元信息；STM 单独作为 direct context 返回，不转换成 retrieved `Document`。
 
 ## Short-Term Memory 与 Top-K
 
@@ -251,7 +251,7 @@ user_input + agent_response + timestamp
 
 它可以理解为一个对话交换单元，而不是完整 session。MemoryData runtime 的 `add_chunk()` 接收的是一个文本 chunk，默认也是按一个输入 chunk 写入 short-term staging buffer。
 
-`evict` 在这里不是删除记忆，而是 short-term 满了以后，把最老的 short-term item 移出并整理成 mid-term `PageRecord` / session。也就是说 short-term 是 MemoryOS 的写入缓冲区，mid-term 和 long-term 才是主要可检索记忆层。
+`evict` 在这里不是删除记忆，而是 short-term 满了以后，把最老的 short-term item 移出并整理成 mid-term `PageRecord` / session。官方实现是“先迁移已满 STM，再加入新 item”，因此最新 item 仍然保留在 STM；short-term 是直接上下文，mid-term 和 long-term 才是主要可检索记忆层。
 
 ### short-term 是否进入最终回答
 
@@ -259,22 +259,22 @@ Memory-in 和 MemoryData 处理不同：
 
 | 实现 | short-term 是否进最终回答 prompt | 说明 |
 |---|---|---|
-| Memory-in | 是 | `generate_system_response_with_meta()` 会把 `short_mem.get_all()` 格式化成 recent conversation，但由于 `max_capacity=1` 且写入时满了就 evict，通常最多只有 1 个残留 item |
+| Memory-in | 是 | `generate_system_response_with_meta()` 会把 `short_mem.get_all()` 格式化成 recent conversation；Memory-in runner 的 task prompt 也单独加入 `SHORT-TERM SESSION HISTORY` |
 | MemoryData | 否 | `retrieve()` 返回的 `combined_texts` 只包含 user profile、assistant knowledge、long-term knowledge、historical pages，不显式包含 short-term buffer |
 
-本项目默认对齐 MemoryData：short-term 作为写入 staging buffer，不额外加入最终 evidence。
+官方 MemoryOS 和 Memory-in 都将 short-term 作为 direct recent context，不把它当作检索结果；本项目现在采用相同语义。MemoryData adapter 的“不加入 prompt”属于其 benchmark adapter 差异，不再作为本项目的目标行为。
 
 理由：
 
-- MemoryData 的 runtime 接口更接近本项目要复用的形态。
-- `short_term_capacity=1` 时，short-term 不是主要检索层。
-- 避免同一条刚 evict 到 mid-term 的内容又作为 short-term recent context 重复进入最终 prompt。
+- STM 不通过向量检索得到，因此不占用 `top_k`，也不计入 `Trace.retrieved_docs` / `n_retrieved`。
+- STM 与检索 evidence 分开标记，便于区分“直接上下文”和“检索记忆”。
+- `short_term_capacity=1` 时，最新 item 保留在 STM，上一条 item 才迁移到 MTM，和官方 MemoryOS 生命周期一致。
 
 ### top-k 语义
 
 Memory-in 没有一个统一的全局 top-k 控制所有粒度记忆。它是分层/分桶上限：
 
-- short-term：当前 short-term buffer 全量加入回答 prompt。
+- short-term：当前 short-term buffer 全量直接加入回答 prompt，不占用检索 top-k。
 - mid-term：`RetrievalAndAnswer(queue_capacity=10)` 控制最多保留 10 个 matched pages。
 - mid-term session search：`search_sessions_by_summary(..., top_k=5)` 先找最多 5 个 session。
 - long-term knowledge：`search_knowledge(..., top_k=10)` 最多返回 10 条 knowledge。
@@ -333,9 +333,9 @@ retrieved_source_id_groups
 
 7B/14B LOCOMO 运行中，1540 个问题里有 1530 个问题的 10-page historical queue 完全一致；其余 10 个问题主要只在 queue 尾部发生差异。这个现象不是因为检索完全不依赖 LLM，而是由当前分数和排序链路共同造成的：
 
-1. query 和 session summary 先做 embedding 相似度；query/session keywords 的 overlap 再加到 session score 上，见 `memoryos.py:541-552`。
+1. query 和 session summary 先做 embedding 相似度；query/session keywords 的 overlap 再加到 session score 上，见 `memoryos.py:587-614`。
 2. `segment_threshold=0.1`，与 MemoryData `hybrid_memoryos.yaml:36`、runtime `runtime.py:683-685`，以及 Memory-in runner `main.py:312-316` 的设置一致。对语义相关 session 来说，embedding score 本身通常已经足以通过这个 threshold；keyword overlap 还会进一步提高 score。
-3. session 通过后，所有 matched pages 被合并到全局候选，最终 page 排序只使用 page embedding cosine，见 `memoryos.py:554-575`。session score 和 keyword overlap 不再参与 page 的最终排序。
+3. session 通过后，所有 matched pages 被合并到全局候选，最终 page 排序只使用 page embedding cosine，见 `memoryos.py:600-614`。session score 和 keyword overlap 不再参与 page 的最终排序。
 4. page embedding 来自写入时的 formatted raw turn，不是 LLM 生成的 page 文本；LLM 主要影响 session gate、summary、keywords 和 long-term knowledge 的构造。
 
 因此，在 7B/14B 使用相同 embedding 模型、相同 query 文本和相同 page 文本时，只要高分 page 所属的 session 都通过 `0.1` gate，最终 queue 就会高度一致。当前结果中差异集中在第 5--10 名，符合这一机制。该现象是实验观察，不代表 page retrieval 完全固定。
@@ -351,7 +351,7 @@ long-term knowledge
 historical pages
 ```
 
-对应代码是 `memoryos.py:579-603`，最终统一执行 `entries[:top_k]`，见 `memoryos.py:604`。MemoryData runtime 使用同样的顺序和截断：`runtime.py:724-755` 组装，`runtime.py:790` 执行 `combined_texts[:top_k]`。
+对应代码是 `memoryos.py:616-660`，最终统一执行 `entries[:top_k]`。STM 在同一返回值中作为独立的 `short_term_context`，不进入 `entries`，因此不占用这个 `top_k`。MemoryData runtime 使用同样的顺序和截断：`runtime.py:724-755` 组装，`runtime.py:790` 执行 `combined_texts[:top_k]`。
 
 因此在 `top_k=10`、存在 1 个 profile 且 long-term search 返回 9--10 个 unique facts 时，answer prompt 通常变成：
 
@@ -367,11 +367,11 @@ historical pages
 
 MemoryData 中有两类不同 timestamp：
 
-- `SessionRecord.timestamp`：参与 session recency/heat 计算，见 `runtime.py:697`。
+- `SessionRecord.last_visit_time`：作为 session recency/heat 的衰减起点；`SessionRecord.timestamp` 主要记录 session 创建/更新时间。
 - `PageRecord.timestamp`：写入 page 的 timestamp；本项目传入 benchmark session time，MemoryData adapter 默认使用 synthetic timestamp。
 - `KnowledgeEntry.timestamp` 和 `UserProfileRecord.last_updated`：主要作为 long-term block 的展示 metadata，见 `runtime.py:725-738`，不参与 knowledge cosine 排序。
 
-本项目 `_add_knowledge()` 同样用 `_timestamp_now()` 设置 knowledge timestamp，见 `memoryos.py:394-398`。这对 runtime bookkeeping 本身没有问题，但如果把 `[long-term-knowledge | ts=...]` 原样放进 answer prompt，wall-clock creation time 会被模型误读为 event time。
+本项目 `_add_knowledge()` 同样用 `_timestamp_now()` 设置 knowledge timestamp，见 `memoryos.py:417-421`。这对 runtime bookkeeping 本身没有问题，但如果把 `[long-term-knowledge | ts=...]` 原样放进 answer prompt，wall-clock creation time 会被模型误读为 event time。
 
 MemoryData 的 answer agent 会在 runtime 输出后做 retrieved-context cleanup，见 `utils/agent.py:832-885`。需要注意，不能机械复制其中 `if line.startswith(metadata_prefixes): continue` 的行为，因为对单行 `[long-term-knowledge | ts=...] fact` 它会连 fact 一起丢掉。本项目的 cleanup 只移除 metadata prefix、保留 fact payload；同时保留 historical page 的 source event time，不把事件时间一并删除。
 
@@ -426,6 +426,12 @@ MemoryData 的 answer agent 会在 runtime 输出后做 retrieved-context cleanu
 
 - **新增 `_compute_time_decay`**: 对齐 MemoryData `compute_time_decay` 和 Memory-in `compute_time_decay`。`R_recency = exp(-delta / tau)`, `tau=3600`（1小时）。在 `_search_sessions` 检索匹配 session 时更新 `session.R_recency`，使 heat scoring 中的时间衰减真正生效。`_update_profile` 重置时恢复 `R_recency = 1.0` 不变。
 - **改进 `_summary`**: 对齐 MemoryData `build_summary`，改为句子边界感知截断：优先在 `. ` 句号位置截断，找不到合理句号边界时使用 `"..."` 后缀。原版直接字符截断可能从单词中间断开。`_summary` 仍作为 LLM 调用失败时的 fallback 使用。
+
+### 2026-09-10
+
+- **修正长期知识容量**：论文和官方 MemoryOS 都规定 User KB / Assistant Traits 使用容量为 100 的 FIFO queue；本项目新增 `long_term_knowledge_capacity`（默认 100），并将 `knowledge_base`、`assistant_knowledge` 改为 bounded `deque`。这是对 MemoryData runtime 无限 list 的方法级修正。
+- **修正 `last_visit_time`**：session 检索命中、page 合并和 LPM/profile 更新后都会维护 `last_visit_time`；heat 的 `R_recency` 使用 `last_visit_time` 作为衰减起点。
+- **对齐 STM 生命周期与 prompt 语义**：满 STM 在加入新 item 前先迁移，最新 item 保留在 STM；conversation/DocQA answer 都将 STM 作为独立 direct context 加入 prompt，不加入 retrieved docs、不占用 `top_k`，并在 trace 中单独记录 `n_short_term_context` 与 source ids。
 
 ## 结论
 

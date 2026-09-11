@@ -4,7 +4,7 @@ import json
 import math
 import re
 import time
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -49,6 +49,7 @@ class MemoryOSConfig:
     short_term_capacity: int = 1
     mid_term_capacity: int = 2000
     queue_capacity: int = 10
+    long_term_knowledge_capacity: int = 100
     topic_similarity_threshold: float = 0.6
     heat_threshold: float = 5.0
     summary_chars: int = 384
@@ -198,6 +199,12 @@ def _segment_heat(session: _SessionRecord) -> float:
     return 0.8 * session.N_visit + 0.8 * session.L_interaction + 0.0001 * session.R_recency
 
 
+def _refresh_session_heat(session: _SessionRecord, now: str) -> None:
+    anchor = session.last_visit_time or session.timestamp or now
+    session.R_recency = _compute_time_decay(anchor, now)
+    session.H_segment = _segment_heat(session)
+
+
 def _clean_answer_memory_text(text: str, block_type: str) -> str:
     if block_type == "user-profile":
         return re.sub(r"^\[user-profile\s*\|\s*updated=[^\]]+\]\s*", "", text, count=1)
@@ -229,8 +236,9 @@ class _MemoryOSRuntime:
         self.sessions: dict[str, _SessionRecord] = {}
         self.access_frequency: dict[str, int] = {}
         self.user_profiles: dict[str, _UserProfileRecord] = {}
-        self.knowledge_base: list[_KnowledgeEntry] = []
-        self.assistant_knowledge: list[_KnowledgeEntry] = []
+        knowledge_capacity = max(1, int(config.long_term_knowledge_capacity))
+        self.knowledge_base: deque[_KnowledgeEntry] = deque(maxlen=knowledge_capacity)
+        self.assistant_knowledge: deque[_KnowledgeEntry] = deque(maxlen=knowledge_capacity)
         self.last_evicted_page_id: str | None = None
 
     def _timestamp_now(self) -> str:
@@ -382,8 +390,10 @@ class _MemoryOSRuntime:
             if best_similarity + topic_overlap >= self.config.topic_similarity_threshold:
                 session.details.extend(pages)
                 session.L_interaction += len(pages)
-                session.timestamp = self._timestamp_now()
-                session.H_segment = _segment_heat(session)
+                now = self._timestamp_now()
+                session.timestamp = now
+                session.last_visit_time = now
+                _refresh_session_heat(session, now)
                 return
         session_id = self._next_session_id()
         session = _SessionRecord(
@@ -404,7 +414,7 @@ class _MemoryOSRuntime:
             self.sessions.pop(lfu, None)
             self.access_frequency.pop(lfu, None)
 
-    def _add_knowledge(self, collection: list[_KnowledgeEntry], text: str, source_ids: list[str]) -> None:
+    def _add_knowledge(self, collection: deque[_KnowledgeEntry], text: str, source_ids: list[str]) -> None:
         cleaned = text.strip()
         if not cleaned or cleaned in {"None", "- None", "- None."}:
             return
@@ -472,6 +482,9 @@ class _MemoryOSRuntime:
     def _update_profile(self) -> None:
         if not self.sessions:
             return
+        now = self._timestamp_now()
+        for session in self.sessions.values():
+            _refresh_session_heat(session, now)
         session = max(self.sessions.values(), key=lambda item: item.H_segment)
         if session.H_segment < self.config.heat_threshold:
             return
@@ -508,6 +521,7 @@ class _MemoryOSRuntime:
         session.L_interaction = 0
         session.R_recency = 1.0
         session.H_segment = 0.0
+        session.last_visit_time = self._timestamp_now()
 
     def _evict_short_term(self) -> None:
         evicted = []
@@ -538,11 +552,30 @@ class _MemoryOSRuntime:
     def add_chunk(self, content: str, *, timestamp: str | None = None, source_ids: list[str] | None = None) -> str:
         order = self.next_message_index - 1
         message = _ShortTermMessage(self._next_message_id(), content, "", timestamp or self._next_timestamp(order), list(source_ids or []))
-        self.short_term_memory.append(message)
+        # Official MemoryOS migrates a full STM before appending the new item.
+        # This keeps the newest item as direct recent context instead of
+        # silently evicting it immediately (important when capacity=1).
         if len(self.short_term_memory) >= self.config.short_term_capacity:
             self._evict_short_term()
             self._update_profile()
+        self.short_term_memory.append(message)
         return message.message_id
+
+    def _short_term_context(self) -> list[dict[str, Any]]:
+        """Return STM as direct context, separate from retrieved evidence."""
+        context = []
+        for message in self.short_term_memory:
+            text = f"User: {message.user_input}\nAssistant: {message.agent_response}".strip()
+            if message.timestamp:
+                text += f"\nTime: {message.timestamp}"
+            context.append(
+                {
+                    "text": text,
+                    "source_ids": list(message.source_ids),
+                    "message_id": message.message_id,
+                }
+            )
+        return context
 
     def _search_knowledge(self, query: str) -> list[_KnowledgeEntry]:
         if not self.knowledge_base:
@@ -570,10 +603,11 @@ class _MemoryOSRuntime:
                 if page_score >= self.config.page_threshold:
                     pages.append((page, page_score))
             if pages:
+                now = self._timestamp_now()
                 session.N_visit += 1
                 session.access_count += 1
-                session.R_recency = _compute_time_decay(session.timestamp or self._timestamp_now(), self._timestamp_now())
-                session.H_segment = _segment_heat(session)
+                session.last_visit_time = now
+                _refresh_session_heat(session, now)
                 self.access_frequency[session_id] = self.access_frequency.get(session_id, 0) + 1
                 matched.append({"session": session, "matched_pages": pages, "session_similarity": score})
         matched.sort(key=lambda item: item["session_similarity"], reverse=True)
@@ -614,7 +648,17 @@ class _MemoryOSRuntime:
                 entries.append({"text": text, "block_type": "historical-memory", "source_ids": page.source_ids, "page_id": page.page_id, "score": score})
                 seen.add(text)
             retrieval_queue.append({"page_id": page.page_id, "user_input": page.user_input, "agent_response": page.agent_response, "timestamp": page.timestamp, "meta_info": page.meta_info, "score": score, "source_ids": page.source_ids})
-        return {"entries": entries[:top_k], "combined_texts": [entry["text"] for entry in entries[:top_k]], "retrieval_queue": retrieval_queue, "n_sessions": len(self.sessions), "n_knowledge": len(self.knowledge_base), "n_profiles": len(self.user_profiles)}
+        return {
+            "entries": entries[:top_k],
+            "combined_texts": [entry["text"] for entry in entries[:top_k]],
+            "retrieval_queue": retrieval_queue,
+            # STM is direct recent context, not a retrieval result and does
+            # not consume the top_k budget above.
+            "short_term_context": self._short_term_context(),
+            "n_sessions": len(self.sessions),
+            "n_knowledge": len(self.knowledge_base),
+            "n_profiles": len(self.user_profiles),
+        }
 
     def memory_count(self) -> int:
         return len(self.short_term_memory) + sum(len(s.details) for s in self.sessions.values()) + len(self.knowledge_base) + len(self.assistant_knowledge) + len(self.user_profiles)
@@ -696,6 +740,10 @@ class MemoryOSMemoryMethod(RAGMethod):
             )
         return docs
 
+    def _format_short_term_context(self, retrieval: dict[str, Any]) -> str:
+        items = retrieval.get("short_term_context") or []
+        return "\n\n".join(str(item.get("text") or "") for item in items if item.get("text"))
+
     def answer(self, query: Query) -> tuple[Answer, Trace]:
         if self._runtime is None:
             raise RuntimeError("MemoryOSMemoryMethod.prepare_sample must be called before answer().")
@@ -704,7 +752,15 @@ class MemoryOSMemoryMethod(RAGMethod):
         retrieval = self._runtime.retrieve(query.question, top_k=self.config.top_k)
         docs = self._docs_from_retrieval(retrieval)
         search_ms = (time.perf_counter() - search_t0) * 1000.0
-        context = "\n\n".join(f"[{i + 1}]\n{doc.text}" for i, doc in enumerate(docs)) or "(No retrieved memories found.)"
+        context_sections = []
+        short_term_context = self._format_short_term_context(retrieval)
+        if short_term_context:
+            context_sections.append("[Recent short-term context]\n" + short_term_context)
+        if docs:
+            context_sections.append(
+                "[Retrieved memories]\n" + "\n\n".join(f"[{i + 1}]\n{doc.text}" for i, doc in enumerate(docs))
+            )
+        context = "\n\n".join(context_sections) or "(No memory context found.)"
         prompt = self.config.prompt_template.format(memories=context, question=query.question)
         if self.config.append_current_time:
             prompt += "\n\nCurrent Time: " + time.strftime("%Y-%m-%d %H:%M:%S")
@@ -725,7 +781,10 @@ class MemoryOSMemoryMethod(RAGMethod):
         total_ms = (time.perf_counter() - t0) * 1000.0
         trace = Trace(
             retrieved_docs=docs,
-            reasoning_steps=[f"MemoryOS returned {len(docs)} evidence blocks"],
+            reasoning_steps=[
+                f"MemoryOS returned {len(docs)} retrieved evidence blocks and "
+                f"{len(retrieval.get('short_term_context') or [])} direct short-term context blocks"
+            ],
             prompt=prompt,
             raw_completion=response.text,
             token_usage={
@@ -738,7 +797,13 @@ class MemoryOSMemoryMethod(RAGMethod):
                 "search_latency_ms": search_ms,
                 "llm_latency_ms": llm_ms,
                 "n_retrieved": len(docs),
+                "n_short_term_context": len(retrieval.get("short_term_context") or []),
                 "retrieved_source_id_groups": source_groups,
+                "short_term_source_id_groups": [
+                    item.get("source_ids", [])
+                    for item in retrieval.get("short_term_context", [])
+                    if item.get("source_ids")
+                ],
                 "memorydata_historical_source_id_groups": memorydata_historical_source_groups,
                 "memoryos_n_sessions": retrieval.get("n_sessions"),
                 "memoryos_n_knowledge": retrieval.get("n_knowledge"),

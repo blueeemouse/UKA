@@ -8,6 +8,7 @@ config:
   short_term_capacity: 1
   mid_term_capacity: 2000
   queue_capacity: 10
+  long_term_knowledge_capacity: 100
   topic_similarity_threshold: 0.6
   heat_threshold: 5.0
   summary_chars: 384

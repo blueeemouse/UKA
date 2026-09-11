@@ -220,6 +220,9 @@ class _DocumentQAMemoryOSRuntime(_MemoryOSRuntime):
             "entries": entries[:top_k],
             "combined_texts": [entry["text"] for entry in entries[:top_k]],
             "retrieval_queue": retrieval_queue,
+            # Keep STM separate from factual retrieval. It is direct recent
+            # document context and does not consume the QA top_k budget.
+            "short_term_context": self._short_term_context(),
             "n_sessions": len(self.sessions),
             "n_knowledge": len(self.knowledge_base),
             "n_profiles": 0,
@@ -298,7 +301,14 @@ class MemoryOSDocumentQAMethod(MemoryOSMemoryMethod):
         retrieval = self._runtime.retrieve(query.question, top_k=self.config.top_k)
         docs = self._docs_from_retrieval(retrieval)
         search_ms = (time.perf_counter() - search_t0) * 1000.0
-        context = format_document_qa_context(docs) or "No retrieved documents."
+        context_sections = []
+        short_term_context = self._format_short_term_context(retrieval)
+        if short_term_context:
+            context_sections.append("Recent short-term document context:\n" + short_term_context)
+        retrieved_context = format_document_qa_context(docs)
+        if retrieved_context:
+            context_sections.append("Retrieved document evidence:\n" + retrieved_context)
+        context = "\n\n".join(context_sections) or "No memory context."
         prompt = self.config.prompt_template.format(context=context, question=query.question)
         llm_t0 = time.perf_counter()
         response = self.answer_llm.complete(
@@ -310,7 +320,10 @@ class MemoryOSDocumentQAMethod(MemoryOSMemoryMethod):
         llm_ms = (time.perf_counter() - llm_t0) * 1000.0
         return Answer(text=response.text.strip(), metadata={"method": self.name}), Trace(
             retrieved_docs=docs,
-            reasoning_steps=[f"MemoryOS returned {len(docs)} factual document evidence blocks"],
+            reasoning_steps=[
+                f"MemoryOS returned {len(docs)} retrieved factual evidence blocks and "
+                f"{len(retrieval.get('short_term_context') or [])} direct short-term context blocks"
+            ],
             prompt=prompt,
             raw_completion=response.text,
             token_usage={
@@ -323,7 +336,13 @@ class MemoryOSDocumentQAMethod(MemoryOSMemoryMethod):
                 "search_latency_ms": search_ms,
                 "llm_latency_ms": llm_ms,
                 "n_retrieved": len(docs),
+                "n_short_term_context": len(retrieval.get("short_term_context") or []),
                 "retrieved_source_id_groups": [doc.metadata.get("source_ids", []) for doc in docs],
+                "short_term_source_id_groups": [
+                    item.get("source_ids", [])
+                    for item in retrieval.get("short_term_context", [])
+                    if item.get("source_ids")
+                ],
                 "memoryos_n_sessions": retrieval.get("n_sessions"),
                 "memoryos_n_knowledge": retrieval.get("n_knowledge"),
                 "memoryos_n_profiles": 0,
