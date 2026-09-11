@@ -795,3 +795,15 @@ bash scripts/eval_memory_predictions.sh \
   --simplify-base-url http://localhost:8007/v1 \
   --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+
+## 2026-09-11：7B 中断任务重启（MAB-LME → MSRS-Story；8008）
+
+服务器重启后，MAB-LME 与 MSRS-Story 在独立于 NQ-REAR/HotpotQA 的 8008 队列中串行运行。
+answer LLM 和 MemoryOS 内部 LLM 都使用 Qwen2.5-7B-Instruct @ `8008`；本地 MiniLM embedding
+使用 `.venv-mem0` 并绑定 `CUDA_VISIBLE_DEVICES=0`。MAB-LME 完成后才启动 MSRS-Story，显式 run ID
+如下：
+
+```bash
+tmux new-session -d -s memoryos-mab-msrs-8008 -c /home/lhz/code/LLM-KnowledgeArena
+tmux send-keys -t memoryos-mab-msrs-8008:0 'cd /home/lhz/code/LLM-KnowledgeArena && export CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && set -o pipefail && .venv-mem0/bin/python -u scripts/run_memoryos_longmemeval.py --config configs/experiments/memoryos_mab_lme.yaml --output-dir "$R" --run-id memoryos__mab_lme__qwen25-7b__full__8008__20260911 --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --llm-base-url http://localhost:8008/v1 --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --memory-llm-base-url http://localhost:8008/v1 2>&1 | tee /tmp/memoryos-mab-lme-8008.log && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_msrs_story.yaml --n-samples 260 --scope shared --output-dir "$R" --run-id memoryos_docqa__msrs_story__qwen25-7b__test260__8008__20260911 --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1 2>&1 | tee /tmp/memoryos-msrs-story-8008.log; rc=$?; echo "SERIAL_QUEUE_EXIT=$rc"; echo "Session intentionally kept open"' C-m
+```

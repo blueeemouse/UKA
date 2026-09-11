@@ -176,9 +176,10 @@ export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 CUDA_VISIBLE_D
   --memory-llm-base-url http://localhost:8006/v1
 ```
 
-## NQ-REAR → MSRS-Story → HotpotQA 串行准备命令（8007）
+## （已由下方新队列替代）NQ-REAR → MSRS-Story → HotpotQA 串行准备命令（8007）
 
-这是下一轮代码修订后 MemoryOS Document-QA 队列，独立使用 `8007`，尚未启动；与其他端口上的队列无关。
+这是早先拟定但未启动的队列；已由文末的“7B 中断任务重启”队列替代。保留原命令仅用于历史记录，
+不要按此处的三项顺序重新启动。
 三项严格串行，前一项失败时不会启动后一项：
 
 - NQ-REAR：1,000 queries、9,633 shared passages，`scope=shared`；
@@ -242,4 +243,23 @@ tool-call 的 `8007`；MemoryOS 继续使用 `.venv-amem` 的本地 CPU embeddin
 
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_twowikimultihopqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```
+
+## 2026-09-11：7B 中断任务重启（NQ-REAR → HotpotQA；MAB-LME → MSRS-Story）
+
+服务器重启后重新启动尚未完成的四项任务。两条队列并行启动，但每条队列内部严格串行；answer LLM 和
+MemoryOS 内部 LLM 使用同一端口。`.venv-mem0` 为 CUDA 版环境，`CUDA_VISIBLE_DEVICES=0` 将本地
+`all-MiniLM-L6-v2` embedding 绑定到 GPU0。显式 `run_id` 用于避免与中断残留产物冲突。
+
+8007 队列：NQ-REAR 完成后才启动 HotpotQA；8008 队列：MAB-LME 完成后才启动 MSRS-Story。
+若前一项失败，后一项不会启动；每项日志分别写入 `/tmp/`。
+
+```bash
+# Queue A: NQ-REAR -> HotpotQA, LLM port 8007
+tmux new-session -d -s memoryos-nq-hotpot-8007 -c /home/lhz/code/LLM-KnowledgeArena
+tmux send-keys -t memoryos-nq-hotpot-8007:0 'cd /home/lhz/code/LLM-KnowledgeArena && export CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && set -o pipefail && .venv-mem0/bin/python -c "import torch; assert torch.cuda.is_available() and torch.cuda.device_count() >= 1; print(torch.cuda.get_device_name(0))" && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_nq_rear.yaml --n-samples 1000 --scope shared --output-dir "$R" --run-id memoryos_docqa__nq_rear__qwen25-7b__full__8007__20260911 --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1 2>&1 | tee /tmp/memoryos-nq-rear-8007.log && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_hotpotqa.yaml --n-samples 1000 --output-dir "$R" --run-id memoryos_docqa__hotpotqa__qwen25-7b__full__8007__20260911 --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1 2>&1 | tee /tmp/memoryos-hotpotqa-8007.log; rc=$?; echo "SERIAL_QUEUE_EXIT=$rc"; echo "Session intentionally kept open"' C-m
+
+# Queue B: MAB-LME -> MSRS-Story, LLM port 8008
+tmux new-session -d -s memoryos-mab-msrs-8008 -c /home/lhz/code/LLM-KnowledgeArena
+tmux send-keys -t memoryos-mab-msrs-8008:0 'cd /home/lhz/code/LLM-KnowledgeArena && export CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && set -o pipefail && .venv-mem0/bin/python -c "import torch; assert torch.cuda.is_available() and torch.cuda.device_count() >= 1; print(torch.cuda.get_device_name(0))" && .venv-mem0/bin/python -u scripts/run_memoryos_longmemeval.py --config configs/experiments/memoryos_mab_lme.yaml --output-dir "$R" --run-id memoryos__mab_lme__qwen25-7b__full__8008__20260911 --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --llm-base-url http://localhost:8008/v1 --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --memory-llm-base-url http://localhost:8008/v1 2>&1 | tee /tmp/memoryos-mab-lme-8008.log && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_msrs_story.yaml --n-samples 260 --scope shared --output-dir "$R" --run-id memoryos_docqa__msrs_story__qwen25-7b__test260__8008__20260911 --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1 2>&1 | tee /tmp/memoryos-msrs-story-8008.log; rc=$?; echo "SERIAL_QUEUE_EXIT=$rc"; echo "Session intentionally kept open"' C-m
 ```
