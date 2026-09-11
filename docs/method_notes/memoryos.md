@@ -770,3 +770,28 @@ tmux list-sessions | grep memoryos-2wiki-locomo-7b
 tail -f /tmp/memoryos-2wiki-7b.log
 tail -f /tmp/memoryos-locomo-7b.log
 ```
+
+### 2026-09-11：修订后结果与 LOCOMO simplified 评估
+
+上面的 2Wiki run 已完成且通过完整性检查：RID 为
+`memoryos_docqa__2wikimultihopqa-dev__qwen2.5-7b-instruct__n1000__seed42__top5__20260911-0038`，
+1000/1000、`n_errors=0`、`ingest_errors=0`，raw EM/F1 为 37.00% / 44.28%。这是 MemoryOS
+代码修订后的结果，不应与 2026-09-06 的旧实现结果混用。
+
+LOCOMO 原始 run RID 为
+`memoryos__locomo__qwen2.5-7b-instruct__seed42__top10__20260911-0425`，已完成 10/10 conversations、
+1,540 questions、`ingest_errors=0`。使用 8007 的 Qwen2.5-7B-Instruct 进行 simplified 评估，类别为
+LOCOMO C1--C4：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=0
+bash scripts/eval_memory_predictions.sh \
+  --benchmark locomo \
+  --categories 1,2,3,4 \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memoryos__locomo__qwen2.5-7b-instruct__seed42__top10__20260911-0425.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --simplify \
+  --simplify-base-url http://localhost:8007/v1 \
+  --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```

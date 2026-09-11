@@ -141,6 +141,81 @@ export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
   --memory-llm-base-url http://localhost:8009/v1
 ```
 
+## NQ-REAR → HotpotQA 串行重跑（2026-09-11，代码修订后，8006）
+
+本轮用于替换上面的 MemoryOS provisional baseline：先完整运行修订后的 NQ-REAR，只有在其成功退出后才运行
+HotpotQA。answer LLM 和 MemoryOS 内部 LLM 均使用 `8006`。为满足本轮 GPU embedding 要求，改用具有 CUDA
+支持的 `.venv-mem0`，并通过 `CUDA_VISIBLE_DEVICES=0` 将本进程可见设备绑定到物理 GPU0；MemoryOS 内部的
+`SentenceTransformer` 会自动选择该设备。这里不需要 embedding API、reranker 或 Neo4j。
+
+命令中加入了 GPU preflight：如果驱动更新后 CUDA 仍不可用，命令会在长实验开始前退出，不会静默退回 CPU。
+当前检查到 `8006` 的 OpenAI-compatible endpoint 正常；但宿主机 `nvidia-smi` 报告无法连接 NVIDIA driver，
+因此启动前需要重新确认 preflight 通过。
+
+注意：若把下面的命令嵌入 `tmux new-session "..."` 的外层双引号，`$R` 会被外层 shell 提前展开。
+为避免得到空的 `--output-dir`，正式 tmux 启动时使用结果目录绝对路径；如果必须使用变量，需写成 `\$R`。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=0
+
+.venv-mem0/bin/python -c 'import torch; assert torch.cuda.is_available() and torch.cuda.device_count() >= 1, "CUDA/GPU0 unavailable; do not start the long run"; print(f"embedding CUDA device: {torch.cuda.get_device_name(0)}")' && \
+.venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memoryos_docqa_nq_rear.yaml \
+  --n-samples 1000 --scope shared \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memoryos_docqa__nq_rear__qwen25-7b__full__8006__20260911 \
+  --llm-base-url http://localhost:8006/v1 \
+  --memory-llm-base-url http://localhost:8006/v1 && \
+.venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memoryos_docqa_hotpotqa.yaml \
+  --n-samples 1000 \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memoryos_docqa__hotpotqa__qwen25-7b__full__8006__20260911 \
+  --llm-base-url http://localhost:8006/v1 \
+  --memory-llm-base-url http://localhost:8006/v1
+```
+
+## NQ-REAR → MSRS-Story → HotpotQA 串行准备命令（8007）
+
+这是下一轮代码修订后 MemoryOS Document-QA 队列，独立使用 `8007`，尚未启动；与其他端口上的队列无关。
+三项严格串行，前一项失败时不会启动后一项：
+
+- NQ-REAR：1,000 queries、9,633 shared passages，`scope=shared`；
+- MSRS-Story：test split 260 queries、1,138 shared chapters，`scope=shared`；
+- HotpotQA：1,000 queries、每题独立 10 paragraphs，不指定 shared scope。
+
+使用 `.venv-mem0` 和 `CUDA_VISIBLE_DEVICES=0`，使 MemoryOS 的本地 `all-MiniLM-L6-v2` embedding 使用 GPU0；
+不需要 embedding API、reranker 或 Neo4j。命令使用绝对结果目录，避免 tmux 外层 shell 展开变量造成空参数。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=0
+
+.venv-mem0/bin/python -c 'import torch; assert torch.cuda.is_available() and torch.cuda.device_count() >= 1, "CUDA/GPU0 unavailable; do not start the long run"; print(f"embedding CUDA device: {torch.cuda.get_device_name(0)}")' && \
+.venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memoryos_docqa_nq_rear.yaml \
+  --n-samples 1000 --scope shared \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memoryos_docqa__nq_rear__qwen25-7b__full__8007__20260911 \
+  --llm-base-url http://localhost:8007/v1 \
+  --memory-llm-base-url http://localhost:8007/v1 && \
+.venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memoryos_docqa_msrs_story.yaml \
+  --n-samples 260 --scope shared \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memoryos_docqa__msrs_story__qwen25-7b__test260__8007__20260911 \
+  --llm-base-url http://localhost:8007/v1 \
+  --memory-llm-base-url http://localhost:8007/v1 && \
+.venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memoryos_docqa_hotpotqa.yaml \
+  --n-samples 1000 \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memoryos_docqa__hotpotqa__qwen25-7b__full__8007__20260911 \
+  --llm-base-url http://localhost:8007/v1 \
+  --memory-llm-base-url http://localhost:8007/v1
+```
+
 ## Qwen2.5-14B HotpotQA 正式运行（n1000）
 
 本轮 answer/memory LLM 使用无 tool-call 的 `8007`；MemoryOS 继续使用 `.venv-amem` 和本地 CPU
