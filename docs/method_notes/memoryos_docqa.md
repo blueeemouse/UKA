@@ -216,6 +216,15 @@ export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 CUDA_VISIBLE_D
   --memory-llm-base-url http://localhost:8007/v1
 ```
 
+启动时使用交互式 tmux shell，再用 `send-keys` 发送上面的串行命令；不要把整段命令作为
+`tmux new-session` 的一次性 command。这样三项任务结束或中途失败后，session 会保留在 shell 提示符，
+便于查看 `SERIAL_QUEUE_EXIT` 和最后输出：
+
+```bash
+tmux new-session -d -s memoryos-nq-msrs-hotpotqa-8007 -c /home/lhz/code/LLM-KnowledgeArena
+tmux send-keys -t memoryos-nq-msrs-hotpotqa-8007:0 'cd /home/lhz/code/LLM-KnowledgeArena; export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=0; .venv-mem0/bin/python -c '\''import torch; assert torch.cuda.is_available() and torch.cuda.device_count() >= 1, "CUDA/GPU0 unavailable; do not start the long run"; print(f"embedding CUDA device: {torch.cuda.get_device_name(0)}")'\'' && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_nq_rear.yaml --n-samples 1000 --scope shared --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id memoryos_docqa__nq_rear__qwen25-7b__full__8007__20260911 --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1 && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_msrs_story.yaml --n-samples 260 --scope shared --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id memoryos_docqa__msrs_story__qwen25-7b__test260__8007__20260911 --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1 && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_hotpotqa.yaml --n-samples 1000 --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id memoryos_docqa__hotpotqa__qwen25-7b__full__8007__20260911 --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1; rc=$?; echo "SERIAL_QUEUE_EXIT=$rc"; echo "Session intentionally kept open; inspect with tmux attach -t memoryos-nq-msrs-hotpotqa-8007"' C-m
+```
+
 ## Qwen2.5-14B HotpotQA 正式运行（n1000）
 
 本轮 answer/memory LLM 使用无 tool-call 的 `8007`；MemoryOS 继续使用 `.venv-amem` 和本地 CPU
