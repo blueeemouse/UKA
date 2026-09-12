@@ -85,6 +85,26 @@ NQ-HTML 每题使用自己的完整 HTML 文档；Mem0 使用本地 `all-MiniLM-
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_docqa_nq_html.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
 ```
 
+## NQ-REAR 全量运行（2026-09-10，Qwen 7B）
+
+NQ-REAR 使用 HippoRAG2/REAR 的 9,633 条 shared passages 和 1,000 条 query；
+`scope=shared` 只 prepare 一次 corpus。Mem0 使用 `.venv-mem0` 本地加载
+`all-MiniLM-L6-v2`，`SentenceTransformer` 自动使用 CUDA，不需要 embedding API、Neo4j 或 reranker。
+本次 LLM 使用端口 `8008`，run ID 为
+`mem0_docqa__nq_rear__qwen25-7b__full__8008__20260910`。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+.venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/mem0_docqa_nq_rear.yaml \
+  --n-samples 1000 --scope shared \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id mem0_docqa__nq_rear__qwen25-7b__full__8008__20260910 \
+  --llm-base-url http://localhost:8008/v1 \
+  --memory-llm-base-url http://localhost:8008/v1
+```
+
 ## Qwen2.5-14B HotpotQA 正式运行（n1000）
 
 本轮使用独立的 `configs/experiments/mem0_docqa_hotpotqa_14b.yaml`，answer/memory LLM 均指向无
@@ -103,4 +123,23 @@ tool-call 的 Qwen2.5-14B 服务 `8007`。Mem0 使用本地 `all-MiniLM-L6-v2`�
 
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_docqa_twowikimultihopqa_14b.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
+```
+
+## 2026-09-12：NQ-REAR 全量运行（Qwen2.5-7B，8009，embedding GPU7）
+
+本轮使用与当前 2Wiki 实验相同的 Qwen2.5-7B-Instruct 服务 `8009` 作为 answer/memory LLM；
+Mem0 为 vector-only 配置（`enable_graph=false`），使用本地 `all-MiniLM-L6-v2` 和 FAISS，
+不需要 Neo4j、embedding API 或 reranker。NQ-REAR 使用 `scope=shared`，只 prepare 一次 shared corpus；
+本地 embedding 绑定物理 GPU7。
+
+```bash
+CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 \
+  .venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/mem0_docqa_nq_rear.yaml \
+  --n-samples 1000 --scope shared \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id mem0_docqa__nq_rear__qwen25-7b__full__8009__20260912 \
+  --llm-base-url http://localhost:8009/v1 \
+  --memory-llm-base-url http://localhost:8009/v1 \
+  2>&1 | tee /tmp/mem0-nq-rear-8009-gpu7.log
 ```

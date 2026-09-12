@@ -284,3 +284,20 @@ tail -f /tmp/memoryos-hotpotqa-8007-gpu7.log
 tail -f /tmp/memoryos-graphrag-medical-8007-gpu7.log
 tail -f /tmp/memoryos-graphrag-novel-8007-gpu7.log
 ```
+
+## 2026-09-12：MemoryOS HotpotQA（8009，embedding GPU7）
+
+本次运行使用 Qwen2.5-7B-Instruct `8009` 作为 answer/memory LLM；本地
+`all-MiniLM-L6-v2` embedding 绑定物理 GPU7。
+
+```bash
+CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 \
+  .venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memoryos_docqa_hotpotqa.yaml \
+  --n-samples 1000 \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memoryos_docqa__hotpotqa__qwen25-7b__full__8009__20260912 \
+  --llm-base-url http://localhost:8009/v1 \
+  --memory-llm-base-url http://localhost:8009/v1 \
+  2>&1 | tee /tmp/memoryos-hotpotqa-8009-gpu7.log
+```
