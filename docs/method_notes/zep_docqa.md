@@ -223,14 +223,82 @@ embedding 服务，例如：
 .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_frames_localwiki.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1
 ```
 
-## GraphRAG-Bench medical / novel（共享 corpus，Neo4j，n1000）
+## GraphRAG-Bench medical / novel（历史共享 Neo4j 方案，已被下面的 8007 方案取代）
 
-正式使用独立 `neo4j-zep-graphrag-bench`（Bolt `7703`）和 embedding API `7993`；两个 subset 串行执行：
+此前记录的方案使用共用 `neo4j-zep-graphrag-bench`（Bolt `7703`）和 embedding API `7993`；它保留为历史记录，
+本轮不再使用该共用 Neo4j：
 
 ```bash
 .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_graphrag_bench_medical.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8006/v1 &&
 .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_graphrag_bench_novel.yaml --scope subset --output-dir "$R" --llm-base-url http://localhost:8006/v1
 ```
+
+### GraphRAG-Bench 8007 串行运行准备（2026-09-12）
+
+本轮使用已经运行的 Qwen2.5-7B LLM `8007`。两个 subset 串行执行，因此只启动一个本项目 `.venv-zep` 的
+embedding 服务 `7993`，使用 `all-MiniLM-L6-v2`，明确放在物理 GPU 7 上。embedding 服务位于 tmux session
+`embedding-zep-graphrag-gpu7` 的 `graphrag-bench-7993` window：
+
+```bash
+tmux new-session -d -s embedding-zep-graphrag-gpu7 -n graphrag-bench-7993 -c /home/lhz/code/LLM-KnowledgeArena \
+  'CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-zep/bin/python -u scripts/serve_openai_embeddings.py --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --host 127.0.0.1 --port 7993 --device cuda:0'
+```
+
+本轮两个 subset 分别使用独立的 GraphRAG-Bench Neo4j 容器和 bind-mounted data 目录。此前共用的旧
+`neo4j-zep-graphrag-bench` 容器已停止，但其旧数据 `/raid5/lhz/neo4j/zep-graphrag-bench` 保留，不作为本轮运行的
+数据库：
+
+```bash
+MEDICAL_ROOT=/raid5/lhz/neo4j/zep/graphrag-bench/medical/qwen25-7b-20260912
+NOVEL_ROOT=/raid5/lhz/neo4j/zep/graphrag-bench/novel/qwen25-7b-20260912
+mkdir -p "$MEDICAL_ROOT/data" "$MEDICAL_ROOT/logs" "$NOVEL_ROOT/data" "$NOVEL_ROOT/logs"
+
+docker run -d --name neo4j-zep-graphrag-medical \
+  -p 7704:7687 -p 7504:7474 \
+  -e NEO4J_AUTH=neo4j/neo4jneo4j \
+  -e NEO4J_dbms_transaction_timeout=300s -e NEO4J_db_transaction_timeout=300s \
+  -v "$MEDICAL_ROOT/data:/data" -v "$MEDICAL_ROOT/logs:/logs" neo4j:5
+
+docker run -d --name neo4j-zep-graphrag-novel \
+  -p 7705:7687 -p 7505:7474 \
+  -e NEO4J_AUTH=neo4j/neo4jneo4j \
+  -e NEO4J_dbms_transaction_timeout=300s -e NEO4J_db_transaction_timeout=300s \
+  -v "$NOVEL_ROOT/data:/data" -v "$NOVEL_ROOT/logs:/logs" neo4j:5
+```
+
+medical Neo4j 使用 Bolt `7704`、HTTP `7504`，novel Neo4j 使用 Bolt `7705`、HTTP `7505`；两个容器内部均使用默认
+`neo4j` database。本轮每个 subset 的 shared-corpus runner 只连接自己的 Neo4j，因此两个 bench 在物理存储上也隔离。
+
+本轮正式串行命令已发送到 tmux session `zep-graphrag-bench-8007` 的 `serial-run` window；当前正在运行
+medical runner，novel runner 由 `&&` 等待 medical 成功退出后自动启动：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+MEDICAL_ROOT=/raid5/lhz/neo4j/zep/graphrag-bench/medical/qwen25-7b-20260912
+NOVEL_ROOT=/raid5/lhz/neo4j/zep/graphrag-bench/novel/qwen25-7b-20260912
+mkdir -p "$MEDICAL_ROOT/state" "$NOVEL_ROOT/state"
+
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py \
+  --config configs/experiments/zep_docqa_graphrag_bench_medical.yaml \
+  --scope subset \
+  --output-dir "$R/zep-graphrag-bench-medical-qwen25-7b-20260912" \
+  --llm-base-url http://127.0.0.1:8007/v1 \
+  --neo4j-uri bolt://127.0.0.1:7704 \
+  --save-graph-state "$MEDICAL_ROOT/state/graph_state.json" && \
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py \
+  --config configs/experiments/zep_docqa_graphrag_bench_novel.yaml \
+  --scope subset \
+  --output-dir "$R/zep-graphrag-bench-novel-qwen25-7b-20260912" \
+  --llm-base-url http://127.0.0.1:8007/v1 \
+  --neo4j-uri bolt://127.0.0.1:7705 \
+  --save-graph-state "$NOVEL_ROOT/state/graph_state.json"
+```
+
+上述命令显式使用 `--scope subset`，保证每个 subset 的 corpus 只 ingest 一次、随后回答该 subset 的全部问题；
+两个 runner 分别连接各自的 Neo4j，`--save-graph-state` 分别保存对应 corpus group 的定位信息，实际 graph 仍保存在
+各自 Neo4j 的 `data` 目录中。
 
 ### Extraction budget（2026-08-22）
 
@@ -323,6 +391,153 @@ R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_hotpotqa.yaml --output-dir "$R" && \
 .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_twowikimultihopqa.yaml --output-dir "$R" && \
 .venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_triviaqa.yaml --output-dir "$R"
+```
+
+## 当前 HotpotQA Qwen2.5-7B 正式运行（8006，graph 持久化）
+
+上面的 HotpotQA/2Wiki/TriviaQA budget rerun 是历史记录，使用的是旧的 `8007/7999` 服务组合；本轮 HotpotQA
+不使用那组服务。当前规范配置为 `configs/experiments/zep_docqa_hotpotqa_7b.yaml`，端口不写入配置文件名，
+而由配置内容和启动命令明确指定：LLM `8006`、HotpotQA 专属 embedding `8014`、独立 Neo4j Bolt `7725`。
+
+HotpotQA 使用本项目专属的 `all-MiniLM-L6-v2` embedding API `8014`；2Wiki 预留同一物理 GPU 7 上的专属 API `8015`，
+二者都在 tmux session `embedding-zep-docqa-gpu7` 的独立窗口中运行。Neo4j 容器为 `neo4j-zep-hotpotqa-8006-v3`，数据和日志位于：
+`/raid5/lhz/neo4j/zep/hotpotqa/qwen25-7b/graph-v3-8006/data` 和
+`/raid5/lhz/neo4j/zep/hotpotqa/qwen25-7b/graph-v3-8006/logs`。
+
+这里的 `graph-v3-8006` 不是 Zep 或 Graphiti 的版本号：此前 `graph-v2-8006` 对应一次被中断的运行，
+因此本轮使用新的隔离目录，避免把部分 graph 混入正式结果。后续新实验应优先使用包含数据集、模型和运行标识的明确目录名，
+不再单独依赖含义不明确的 `v2`/`v3`；本目录的具体含义、Neo4j 容器和 Bolt 端口必须同时记录在方法文档中。
+
+本轮 LLM 使用已经运行的 8006 服务；两个 Zep QA embedding 服务由本项目 `.venv-zep` 环境启动，命令记录如下：
+
+```bash
+# HotpotQA embedding（8014，物理 GPU 7）
+CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 \
+  .venv-zep/bin/python -u scripts/serve_openai_embeddings.py \
+  --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --host 127.0.0.1 --port 8014 --device cuda:0
+
+# 2Wiki embedding（8015，物理 GPU 7）
+CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 \
+  .venv-zep/bin/python -u scripts/serve_openai_embeddings.py \
+  --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --host 127.0.0.1 --port 8015 --device cuda:0
+```
+
+LLM `8006` 的启动命令由已有的 vLLM tmux 服务负责：
+
+```bash
+python -m vllm.entrypoints.openai.api_server \
+  --model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --port 8006 --host 0.0.0.0
+```
+
+两个 embedding 服务的 tmux 启动方式如下：
+
+```bash
+tmux new-session -d -s embedding-zep-docqa-gpu7 -n zep-hotpotqa-8014 -c /home/lhz/code/LLM-KnowledgeArena \
+  'CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-zep/bin/python -u scripts/serve_openai_embeddings.py --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --host 127.0.0.1 --port 8014 --device cuda:0'
+tmux new-window -t embedding-zep-docqa-gpu7 -n zep-2wiki-8015 -c /home/lhz/code/LLM-KnowledgeArena \
+  'CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-zep/bin/python -u scripts/serve_openai_embeddings.py --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --host 127.0.0.1 --port 8015 --device cuda:0'
+```
+
+Neo4j 首次启动和持久化命令如下；宿主机的 `data` 目录映射到容器内的 `/data`，因此不要删除该目录：
+
+```bash
+GRAPH_ROOT=/raid5/lhz/neo4j/zep/hotpotqa/qwen25-7b/graph-v3-8006
+mkdir -p "$GRAPH_ROOT/data" "$GRAPH_ROOT/logs"
+docker run -d --name neo4j-zep-hotpotqa-8006-v3 \
+  -p 7725:7687 -p 7525:7474 \
+  -e NEO4J_AUTH=neo4j/neo4jneo4j \
+  -v "$GRAPH_ROOT/data:/data" \
+  -v "$GRAPH_ROOT/logs:/logs" \
+  neo4j:5
+```
+
+canonical 启动命令（完整 HotpotQA validation，默认 `n_samples=1000`）为：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py \
+  --config configs/experiments/zep_docqa_hotpotqa_7b.yaml \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/zep-hotpotqa-qwen25-7b-8006 \
+  --llm-base-url http://127.0.0.1:8006/v1 \
+  --neo4j-uri bolt://127.0.0.1:7725 \
+  --save-graph-state /raid5/lhz/neo4j/zep/hotpotqa/qwen25-7b/graph-v3-8006/graph_state.json
+```
+
+本轮在 tmux session `zep-hotpotqa-qwen25-7b-8006` 中运行。graph 由 Neo4j `/data` bind mount 持久化，
+runner 完成后额外保存 `graph_state.json`，供后续 `--load-graph-state` load-only 运行复用。
+
+完整运行结束后，graph state 位于：
+
+```text
+/raid5/lhz/neo4j/zep/hotpotqa/qwen25-7b/graph-v3-8006/graph_state.json
+```
+
+后续复用同一 graph 时，保持 Neo4j 容器和上述 `data` 目录不变，使用 load-only 命令：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py \
+  --config configs/experiments/zep_docqa_hotpotqa_7b.yaml \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/zep-hotpotqa-qwen25-7b-8006 \
+  --llm-base-url http://127.0.0.1:8006/v1 \
+  --neo4j-uri bolt://127.0.0.1:7725 \
+  --load-graph-state /raid5/lhz/neo4j/zep/hotpotqa/qwen25-7b/graph-v3-8006/graph_state.json
+```
+
+`graph_state.json` 只保存 Neo4j 定位信息、scope 和 group id；真正的 graph 节点、边及 episode 都在
+`$GRAPH_ROOT/data` 中。只有首次 runner 完整结束并写出 `status=complete` 的 state 后，才能执行上述复用命令。
+
+## 当前 2WikiMultihopQA Qwen2.5-7B 运行（8009，graph 持久化）
+
+2Wiki 使用独立 LLM `8009`、专属 embedding API `8015`（物理 GPU 7）和独立 Neo4j Bolt `7727`。
+embedding 服务位于 tmux session `embedding-zep-docqa-gpu7` 的 `zep-2wiki-8015` 窗口；本次运行的
+Neo4j 容器为 `neo4j-zep-2wiki-qwen25-7b-8009`，graph 数据和日志分别位于：
+
+```text
+/raid5/lhz/neo4j/zep/2wikimultihopqa/qwen25-7b/run-8009-20260911/data
+/raid5/lhz/neo4j/zep/2wikimultihopqa/qwen25-7b/run-8009-20260911/logs
+```
+
+Neo4j 启动命令：
+
+```bash
+GRAPH_ROOT=/raid5/lhz/neo4j/zep/2wikimultihopqa/qwen25-7b/run-8009-20260911
+mkdir -p "$GRAPH_ROOT/data" "$GRAPH_ROOT/logs"
+docker run -d --name neo4j-zep-2wiki-qwen25-7b-8009 \
+  -p 7727:7687 -p 7527:7474 \
+  -e NEO4J_AUTH=neo4j/neo4jneo4j \
+  -v "$GRAPH_ROOT/data:/data" \
+  -v "$GRAPH_ROOT/logs:/logs" \
+  neo4j:5
+```
+
+2Wiki runner 命令（完整 validation，默认使用配置中的样本数）以及 graph state 保存位置：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py \
+  --config configs/experiments/zep_docqa_twowikimultihopqa_7b.yaml \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/zep-2wiki-qwen25-7b-8009 \
+  --llm-base-url http://127.0.0.1:8009/v1 \
+  --neo4j-uri bolt://127.0.0.1:7727 \
+  --save-graph-state /raid5/lhz/neo4j/zep/2wikimultihopqa/qwen25-7b/run-8009-20260911/graph_state.json
+```
+
+本次 runner 放在 tmux session `zep-2wiki-qwen25-7b-8009` 中。后续复用时保持 Neo4j 容器和上述 `data`
+目录不变，使用同一 state 文件改为 `--load-graph-state`；graph state 不是 graph 数据本身，真正的节点、边和
+episode 保存在上述 `data` 目录。
+
+2Wiki 的 load-only 命令为：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py \
+  --config configs/experiments/zep_docqa_twowikimultihopqa_7b.yaml \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/zep-2wiki-qwen25-7b-8009 \
+  --llm-base-url http://127.0.0.1:8009/v1 \
+  --neo4j-uri bolt://127.0.0.1:7727 \
+  --load-graph-state /raid5/lhz/neo4j/zep/2wikimultihopqa/qwen25-7b/run-8009-20260911/graph_state.json
 ```
 
 ## MultiHop-RAG 正式运行（共享 corpus，n1000，Qwen 7B）
