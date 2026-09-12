@@ -26,6 +26,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from ragbench.core.types import Sample
+from ragbench.data.loaders.nq_rear import load_nq_rear
 from ragbench.data.loaders.bamboogle import (
     DEFAULT_PARQUET as DEFAULT_BAMBOOGLE_PARQUET,
     load_bamboogle,
@@ -189,6 +190,10 @@ def _is_multihoprag(dataset: str) -> bool:
 
 def _load_samples(args: argparse.Namespace) -> tuple[list[Sample], str]:
     n_samples = None if args.n < 0 else args.n
+    if args.dataset == "nq-rear":
+        questions = getattr(args, "nq_questions", "/raid5/zhiyangli/benchmark/HippoRAG2/nq_rear.json")
+        corpus = getattr(args, "nq_corpus", "/raid5/zhiyangli/benchmark/HippoRAG2/nq_rear_corpus.json")
+        return load_nq_rear(questions, corpus, n_samples=n_samples), questions
     subset = _graphrag_bench_subset(args.dataset)
     if subset is not None:
         return (
@@ -258,10 +263,15 @@ def _sample_documents(samples: list[Sample], dataset: str) -> list[dict[str, Any
         dataset in {"hotpotqa", "frames"}
         or _is_2wiki(dataset)
         or _is_multihoprag(dataset)
+        or dataset == "nq-rear"
         or _graphrag_bench_subset(dataset) is not None
     )
     records: list[dict[str, Any]] = []
+    seen_context_lists: set[int] = set()
     for sample in samples:
+        if dedupe and id(sample.context_docs) in seen_context_lists:
+            continue
+        seen_context_lists.add(id(sample.context_docs))
         for i, doc in enumerate(sample.context_docs):
             text = doc.text.strip()
             if not text:
@@ -402,7 +412,7 @@ def _settings(args: argparse.Namespace) -> dict[str, Any]:
             "max_length": 500,
         },
         "extract_graph_nlp": {"text_analyzer": {"extractor_type": "regex_english"}},
-        "cluster_graph": {"max_cluster_size": 50},
+        "cluster_graph": {"max_cluster_size": 50, "use_lcc": getattr(args, "cluster_use_lcc", True)},
         "prune_graph": {"min_node_freq": 2, "min_node_degree": 1, "lcc_only": False},
         "extract_claims": {"enabled": False},
         "community_reports": {
@@ -934,6 +944,15 @@ def _query(
 ) -> tuple[str, Any, float]:
     if args.query_method == "hybrid":
         return _query_hybrid(workspace, args, sample, graph_context, usage)
+
+    if args.query_method == "local" and (
+        getattr(args, "local_search_prompt", None)
+        or getattr(args, "include_unclustered_entities", False)
+    ):
+        from scripts.graphrag_local_query import query_local
+        t0 = time.perf_counter()
+        response, context = query_local(workspace, args, sample.question)
+        return str(response).strip(), context, (time.perf_counter() - t0) * 1000
 
     engine = _load_query_engine(args.query_method)
     question = sample.question

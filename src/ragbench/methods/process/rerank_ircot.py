@@ -17,7 +17,7 @@ from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
 from ...retrievers.dense import DenseRetriever
 from ...retrievers.reranker import CrossEncoderReranker
-from .ircot import (
+from .ircot_legacy import (
     ANSWER_SYSTEM,
     ANSWER_TEMPLATE,
     COT_SYSTEM,

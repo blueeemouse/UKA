@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import copy
 import datetime as dt
+import hashlib
 import json
 import re
 import time
@@ -20,9 +21,10 @@ from typing import Any
 from tqdm import tqdm
 
 from scripts import run_graphrag_eval as base
+from scripts.graphrag_local_query import serialize_context
 
 
-SHARED_DATASETS = {"graphrag-bench-medical", "graphrag-bench-novel"}
+SHARED_DATASETS = {"nq-rear", "graphrag-bench-medical", "graphrag-bench-novel"}
 
 
 def parse_args() -> argparse.Namespace:
@@ -30,6 +32,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--dataset",
         choices=[
+            "nq-rear",
             "hotpotqa",
             "triviaqa",
             "frames",
@@ -41,6 +44,8 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument("--n", type=int, default=1000)
     p.add_argument("--parquet", default=None)
+    p.add_argument("--nq-questions", default="/raid5/zhiyangli/benchmark/HippoRAG2/nq_rear.json")
+    p.add_argument("--nq-corpus", default="/raid5/zhiyangli/benchmark/HippoRAG2/nq_rear_corpus.json")
     p.add_argument("--split", default="dev")
     p.add_argument("--graphrag-bench-root", default=base.DEFAULTS["graphrag_bench_root"])
     p.add_argument("--multihoprag-root", default=base.DEFAULTS["multihoprag_root"])
@@ -58,9 +63,14 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--prompt-dir", default=base.DEFAULTS["prompt_dir"])
     p.add_argument("--output-dir", default=base.DEFAULTS["output_dir"])
     p.add_argument("--corpus-scope", choices=["auto", "question-local", "shared"], default="auto")
-    p.add_argument("--modes", nargs="+", choices=["local", "global"], default=["local", "global"])
+    p.add_argument("--modes", nargs="+", choices=["local", "global"], default=["local"])
     p.add_argument("--community-level", type=int, default=2)
     p.add_argument("--response-type", default="Single Short Answer")
+    p.add_argument("--local-search-prompt", help="Explicit Local QA prompt override; use a fresh run prefix.")
+    p.add_argument("--include-unclustered-entities", action="store_true",
+                   help="Retain indexed entities without community membership during Local queries.")
+    p.add_argument("--cluster-use-lcc", action=argparse.BooleanOptionalAction, default=True,
+                   help="For new indexes only. Disable to cluster all connected components.")
     p.add_argument("--chunk-size", type=int, default=600)
     p.add_argument("--chunk-overlap", type=int, default=80)
     p.add_argument("--llm-max-tokens", type=int, default=128)
@@ -122,6 +132,31 @@ def _read_existing(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _check_query_config(args, paths):
+    """Prevent an adapted query run from silently reusing old predictions."""
+    prompt = Path(args.local_search_prompt).read_text() if args.local_search_prompt else None
+    if prompt is not None:
+        prompt.format(context_data="", response_type=args.response_type)
+    config = {
+        "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest() if prompt is not None else None,
+        "include_unclustered_entities": args.include_unclustered_entities,
+        "response_type": args.response_type,
+        "community_level": args.community_level,
+    }
+    adapted = bool(prompt is not None or args.include_unclustered_entities)
+    for mode_paths in paths.values():
+        prediction = mode_paths["prediction"]
+        manifest = prediction.with_suffix(".query_config.json")
+        has_predictions = prediction.exists() and prediction.stat().st_size > 0
+        if has_predictions and manifest.exists():
+            if json.loads(manifest.read_text()) != config:
+                raise ValueError("Query configuration changed; use a fresh --run-prefix.")
+        elif has_predictions and adapted:
+            raise ValueError("Existing predictions have no query provenance; use a fresh --run-prefix.")
+        if not has_predictions:
+            manifest.write_text(json.dumps(config, indent=2))
+
+
 def _write_metrics(
     args: argparse.Namespace,
     mode: str,
@@ -140,14 +175,17 @@ def _write_metrics(
         {
             "wall_clock_s": wall_clock_s,
             "avg_latency_ms": sum(latencies) / len(latencies) if latencies else None,
-            "prompt_tokens_total": 0,
-            "completion_tokens_total": 0,
+            "prompt_tokens_total": None,
+            "completion_tokens_total": None,
             "run_id": run_id,
             "query_method": mode,
             "index_method": "standard",
             "corpus_scope": scope,
             "workspace": workspace,
             "errors": sum(row.get("error") is not None for row in rows),
+            "local_search_prompt": getattr(args, "local_search_prompt", None),
+            "include_unclustered_entities": getattr(args, "include_unclustered_entities", False),
+            "requested_cluster_use_lcc": getattr(args, "cluster_use_lcc", True),
         }
     )
     metric_path = Path(args.output_dir) / "metrics" / f"{run_id}.json"
@@ -190,6 +228,18 @@ def _query_one(
     return row, context
 
 
+def _configure_index_model(workspace: Path, args: argparse.Namespace) -> None:
+    # Extraction and global map JSON need more room than final QA answers.
+    settings_path = workspace / "settings.yaml"
+    settings = base.yaml.safe_load(settings_path.read_text())
+    index_model = copy.deepcopy(settings["completion_models"]["default_completion_model"])
+    index_model["call_args"]["max_tokens"] = args.index_max_tokens
+    settings["completion_models"]["index_completion_model"] = index_model
+    for key in ("extract_graph", "summarize_descriptions", "global_search"):
+        settings[key]["completion_model_id"] = "index_completion_model"
+    settings_path.write_text(base.yaml.safe_dump(settings, sort_keys=False))
+
+
 def _run_shared(
     args: argparse.Namespace,
     samples: list[Any],
@@ -201,15 +251,7 @@ def _run_shared(
     index_started = time.perf_counter()
     if not (args.resume and marker.exists()):
         workspace = base.prepare_workspace(args, samples)
-        # Extraction and global map JSON need more room than final QA answers.
-        settings_path = workspace / "settings.yaml"
-        settings = base.yaml.safe_load(settings_path.read_text())
-        index_model = copy.deepcopy(settings["completion_models"]["default_completion_model"])
-        index_model["call_args"]["max_tokens"] = args.index_max_tokens
-        settings["completion_models"]["index_completion_model"] = index_model
-        for key in ("extract_graph", "summarize_descriptions", "global_search"):
-            settings[key]["completion_model_id"] = "index_completion_model"
-        settings_path.write_text(base.yaml.safe_dump(settings, sort_keys=False))
+        _configure_index_model(workspace, args)
         base.run_index(workspace, args)
         for name in ("entities", "relationships", "community_reports", "text_units"):
             table = base.pd.read_parquet(workspace / "output" / f"{name}.parquet")
@@ -233,7 +275,7 @@ def _run_shared(
             if not args.no_traces:
                 with paths[mode]["trace"].open("a" if args.resume or existing[mode] else "w") as out:
                     out.write(json.dumps({"qid": sample.qid, "mode": mode, "latency_ms": row["latency_ms"],
-                                          "context": str(context)[:12000]}, ensure_ascii=False) + "\n")
+                                          "context": serialize_context(context)}, ensure_ascii=False) + "\n")
             existing[mode].append(row)
             done[mode].add(str(sample.qid))
             if len(existing[mode]) == 1:
@@ -276,15 +318,24 @@ def _run_question_local(
             item_args = copy.copy(args)
             item_args.workspace_dir = str(item_root / _safe_id(str(sample.qid)))
             workspace = Path(item_args.workspace_dir) / args.dataset / "n1"
-            report_path = workspace / "output" / "community_reports.parquet"
+            marker = workspace / "index_complete.json"
             try:
-                if not (args.resume and report_path.exists()):
+                if not (args.resume and marker.exists()):
                     workspace = base.prepare_workspace(item_args, [sample])
+                    _configure_index_model(workspace, item_args)
+                    index_started = time.perf_counter()
                     base.run_index(workspace, item_args)
+                    for name in ("entities", "community_reports", "text_units"):
+                        table = base.pd.read_parquet(workspace / "output" / f"{name}.parquet")
+                        if table.empty:
+                            raise RuntimeError(f"Empty index table: {name}")
+                    marker.write_text(json.dumps({"index_wall_clock_s": time.perf_counter() - index_started}))
                 index_error = None
             except Exception as exc:
                 index_error = repr(exc)
 
+            if index_error is not None:
+                raise RuntimeError(f"Index failed for {sample.qid}: {index_error}")
             for mode in pending:
                 if index_error is None:
                     row, context = _query_one(workspace, args, sample, mode)
@@ -303,6 +354,8 @@ def _run_question_local(
                         "error": f"index: {index_error}",
                     }
                     context = None
+                if row.get("error"):
+                    raise RuntimeError(f"{mode} query failed for {sample.qid}: {row['error']}")
                 pred_files[mode].write(json.dumps(row, ensure_ascii=False) + "\n")
                 pred_files[mode].flush()
                 existing[mode].append(row)
@@ -316,7 +369,7 @@ def _run_question_local(
                                 "corpus_scope": "question-local",
                                 "workspace": str(workspace),
                                 "latency_ms": row["latency_ms"],
-                                "context": str(context)[:12000] if context is not None else None,
+                                "context": serialize_context(context),
                                 "error": row["error"],
                             },
                             ensure_ascii=False,
@@ -353,6 +406,7 @@ def main() -> int:
     prefix = args.run_prefix or f"graphrag_official_{{mode}}__{args.dataset}__qwen25-7b-instruct__n{len(samples)}__standard_{scope}__{date_tag}"
     run_ids = {mode: prefix.format(mode=mode) for mode in args.modes}
     paths = _result_paths(args, run_ids)
+    _check_query_config(args, paths)
     print(f"Loaded {len(samples)} samples from {source}; corpus_scope={scope}")
     print(f"Modes={args.modes}; run_ids={run_ids}")
     if scope == "shared":

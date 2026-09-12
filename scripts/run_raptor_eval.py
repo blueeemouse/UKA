@@ -1,7 +1,7 @@
 """Run RAPTOR on HotpotQA, TriviaQA, or GraphRAG-Bench samples.
 
 This script is a thin benchmark driver around the reference RAPTOR code in
-`/raid5/zhiyangli/CompareMethod/raptor`. It does not implement RAPTOR logic;
+`vendor/raptor` (pinned author commit). It does not implement RAPTOR logic;
 tree construction, retrieval, and answering are delegated to the RAPTOR
 package.
 """
@@ -28,7 +28,7 @@ from tqdm import tqdm
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-RAPTOR_ROOT = Path("/raid5/zhiyangli/CompareMethod/raptor")
+RAPTOR_ROOT = ROOT / "vendor" / "raptor"
 for path in (SRC, RAPTOR_ROOT):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
@@ -77,6 +77,11 @@ from ragbench.data.loaders.two_wiki_multihop import (
 from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.metrics.em_f1 import aggregate, best_score
 
+# Fail closed if the vendored author package was edited after pinning.
+for relative, expected in json.loads((RAPTOR_ROOT / "UPSTREAM.json").read_text())["sha256"].items():
+    if hashlib.sha256((RAPTOR_ROOT / relative).read_bytes()).hexdigest() != expected:
+        raise RuntimeError(f"Vendored RAPTOR source changed: {relative}")
+
 from raptor import RetrievalAugmentation, RetrievalAugmentationConfig
 from raptor.EmbeddingModels import BaseEmbeddingModel
 from raptor.QAModels import BaseQAModel
@@ -97,14 +102,14 @@ DEFAULTS = {
     "llm_model": "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct",
     "output_dir": "/raid5/zhiyangli/LLM-KnowledgeArena-Results",
     "n": 1000,
-    "top_k": 5,
-    "max_tokens": 3500,
+    "top_k": 0,
+    "max_tokens": 2000,
     "answer_max_tokens": 128,
     "summary_max_tokens": 100,
-    "tree_max_tokens": 150,
+    "tree_max_tokens": 100,
     "tree_num_layers": 5,
     "max_search_results": 10,
-    "tree_cache_dir": ".raptor_tree_cache",
+    "tree_cache_dir": ".raptor_reference_cache",
 }
 
 
@@ -143,12 +148,11 @@ class LocalQwenSummarizer(BaseSummarizationModel):
         response = self.client.chat.completions.create(
             model=self.model,
             messages=[
-                {"role": "system", "content": "You summarize evidence for question answering."},
+                {"role": "system", "content": "You are a helpful assistant."},
                 {
                     "role": "user",
                     "content": (
-                        "Write a concise factual summary preserving names, dates, "
-                        f"entities, and relationships.\n\nContext:\n{context}"
+                        f"Write a summary of the following, including as many key details as possible: {context}:"
                     ),
                 },
             ],
@@ -172,12 +176,9 @@ class LocalQwenQA(BaseQAModel):
             messages=[
                 {
                     "role": "system",
-                    "content": (
-                        "Answer the question using only the provided context. "
-                        "Return the answer directly and keep it concise."
-                    ),
+                    "content": "You are a helpful assistant.",
                 },
-                {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {question}\nAnswer:"},
+                {"role": "user", "content": f"using the folloing information {context}. Answer the following question in less than 5-7 words, if possible: {question}"},
             ],
             temperature=0,
             max_tokens=self.max_tokens,
@@ -206,12 +207,13 @@ class LocalSentenceTransformerEmbedding(BaseEmbeddingModel):
                 return cached
             embedding = self.model.encode(text, normalize_embeddings=False)
         arr = np.asarray(embedding, dtype=np.float32)
-        arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
+        if not np.isfinite(arr).all():
+            raise ValueError("Invalid embedding; refusing to fabricate vectors")
         norm = float(np.linalg.norm(arr))
         if norm > 0:
             arr = arr / norm
-        elif arr.size:
-            arr[0] = 1.0
+        else:
+            raise ValueError("Zero embedding vector")
         self._cache[text] = arr
         return arr
 
@@ -251,8 +253,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--device", default=None)
     parser.add_argument("--llm-base-url", default=DEFAULTS["llm_base_url"])
     parser.add_argument("--llm-model", default=DEFAULTS["llm_model"])
+    parser.add_argument("--summary-model", default=DEFAULTS["llm_model"])
+    parser.add_argument("--summary-base-url", default=None, help="Defaults to llm-base-url; endpoint must serve summary-model")
     parser.add_argument("--output-dir", default=DEFAULTS["output_dir"])
-    parser.add_argument("--top-k", type=int, default=DEFAULTS["top_k"])
+    parser.add_argument("--top-k", type=int, default=DEFAULTS["top_k"], help="0 = rank all nodes and fill the paper token budget; positive values are explicit ablations")
     parser.add_argument("--max-tokens", type=int, default=DEFAULTS["max_tokens"])
     parser.add_argument("--answer-max-tokens", type=int, default=DEFAULTS["answer_max_tokens"])
     parser.add_argument("--summary-max-tokens", type=int, default=DEFAULTS["summary_max_tokens"])
@@ -262,8 +266,7 @@ def parse_args() -> argparse.Namespace:
         "--tree-cache-dir",
         default=DEFAULTS["tree_cache_dir"],
         help=(
-            "Persistent RAPTOR tree cache. Cache identity is independent of the "
-            "answering LLM, so a tree built during a 7B run can be reused by 14B."
+            "Persistent tree cache keyed by complete build settings, summary model, prompt and source hashes."
         ),
     )
     parser.add_argument(
@@ -384,12 +387,23 @@ def _uses_shared_corpus(dataset: str) -> bool:
 def _tree_config_identity(args: argparse.Namespace) -> dict[str, Any]:
     """Only include settings that affect the serialized tree, not QA settings."""
     return {
-        "format_version": 1,
-        "implementation": "raptor-reference",
+        "format_version": 2,
+        "implementation": "raptor-author-7da1d48-paper-budget",
+        "reduction_dimension": 10,
+        "clustering_threshold": 0.1,
+        "summary_model": args.summary_model,
+        "summary_temperature": 0,
+        "summary_prompt": "You are a helpful assistant. / Write a summary of the following, including as many key details as possible: {context}:",
+        "source_sha256": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
+                          for p in sorted((RAPTOR_ROOT / "raptor").glob("*.py"))},
+        "adapter_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "seed": 42,
+        "dependencies": {name: __import__('importlib.metadata', fromlist=['version']).version(name)
+                         for name in ['umap-learn','scikit-learn','numpy','sentence-transformers','tiktoken']},
         "embed_model": str(Path(args.embed_model).resolve()),
         "tree_max_tokens": max(args.tree_max_tokens, 4096) if args.leaf_only else args.tree_max_tokens,
         "tree_num_layers": 1 if args.leaf_only else args.tree_num_layers,
-        "tree_top_k": args.top_k,
+        "tree_top_k": 5,
         "summary_max_tokens": args.summary_max_tokens,
         "leaf_only": args.leaf_only,
     }
@@ -428,13 +442,12 @@ def _load_or_build_tree(
 
     if tree_path.exists() and not rebuild:
         load_t0 = time.perf_counter()
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        if metadata.get("tree_config") != tree_config or metadata.get("tree_digest") != digest:
+            raise ValueError("Tree cache provenance mismatch; use --rebuild-trees")
+        if metadata.get("tree_sha256") != hashlib.sha256(tree_path.read_bytes()).hexdigest():
+            raise ValueError("Tree cache content hash mismatch; use --rebuild-trees")
         ra = RetrievalAugmentation(config=config, tree=str(tree_path))
-        metadata: dict[str, Any] = {}
-        if metadata_path.exists():
-            try:
-                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                metadata = {}
         return ra, {
             "cache_hit": True,
             "tree_path": str(tree_path),
@@ -449,6 +462,9 @@ def _load_or_build_tree(
 
     start_usage = usage.snapshot()
     build_t0 = time.perf_counter()
+    import random
+    random.seed(42)
+    np.random.seed(42)
     ra = RetrievalAugmentation(config=config)
     ra.add_documents(context_text)
     build_time_s = time.perf_counter() - build_t0
@@ -471,6 +487,7 @@ def _load_or_build_tree(
         "tree_path": str(tree_path),
         "built_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "built_by_model": build_model,
+        "tree_sha256": hashlib.sha256(tree_path.read_bytes()).hexdigest(),
         "tree_config": tree_config,
         "corpus_utf8_bytes": len(context_text.encode("utf-8")),
         "build_cost": build_cost,
@@ -585,6 +602,12 @@ def _long_form_metrics_from_predictions(pred_path: Path) -> dict[str, Any]:
 def main() -> int:
     args = parse_args()
     logging.getLogger().setLevel(logging.WARNING)
+    if args.top_k < 0:
+        raise ValueError("top-k must be >= 0")
+    from raptor.cluster_tree_builder import ClusterTreeConfig
+    import raptor
+    if Path(raptor.__file__).resolve().parent != RAPTOR_ROOT / "raptor":
+        raise RuntimeError("Wrong RAPTOR package imported")
 
     print(f"[1/4] Loading {args.dataset} samples (n={args.n})")
     samples, parquet = _load_samples(args)
@@ -597,17 +620,18 @@ def main() -> int:
     print(f"[3/4] Connecting LLM at {args.llm_base_url} (model={args.llm_model})")
     client = OpenAI(api_key="EMPTY", base_url=args.llm_base_url)
     usage = UsageCounter()
-    summarizer = LocalQwenSummarizer(client, args.llm_model, usage)
+    summary_client = OpenAI(api_key="EMPTY", base_url=args.summary_base_url or args.llm_base_url)
+    summarizer = LocalQwenSummarizer(summary_client, args.summary_model, usage)
     qa_model = LocalQwenQA(client, args.llm_model, usage, args.answer_max_tokens)
 
     config = RetrievalAugmentationConfig(
         qa_model=qa_model,
         summarization_model=summarizer,
         embedding_model=embedding_model,
-        tr_top_k=args.top_k,
+        tr_top_k=args.top_k or 5,
         tr_num_layers=1 if args.leaf_only else None,
         tr_start_layer=0 if args.leaf_only else None,
-        tb_top_k=args.top_k,
+        tb_top_k=5,
         tb_max_tokens=max(args.tree_max_tokens, 4096) if args.leaf_only else args.tree_max_tokens,
         tb_num_layers=1 if args.leaf_only else args.tree_num_layers,
         tb_summarization_length=args.summary_max_tokens,
@@ -618,7 +642,7 @@ def main() -> int:
         tree_cache_dir = ROOT / tree_cache_dir
 
     run_id = args.run_id or (
-        f"raptor__{args.dataset}__qwen25-7b-instruct__n{len(samples)}__"
+        f"raptor_aligned__{args.dataset}__qwen25-7b-instruct__n{len(samples)}__"
         f"top{args.top_k}__{dt.datetime.now().strftime('%Y%m%d-%H%M')}"
     )
     print(f"[4/4] Running RAPTOR -> run_id={run_id}")
@@ -633,7 +657,15 @@ def main() -> int:
     pred_path = pred_dir / f"{run_id}.jsonl"
     trace_path = trace_dir / f"{run_id}.jsonl"
     metric_path = metric_dir / f"{run_id}.json"
+    if any(p.exists() for p in [pred_path, trace_path, metric_path]):
+        raise ValueError("Use a fresh run-id; existing results are preserved")
+    manifest = {"run_id": run_id, "args": vars(args), "tree_config": tree_config,
+                "algorithm": "collapsed-tree-token-budget" if not args.leaf_only and not args.top_k else "explicit-ablation",
+                "adaptations": ["MiniLM embedding retained by user request", "Qwen local chat transport and summary model"],
+                "upstream": json.loads((RAPTOR_ROOT / "UPSTREAM.json").read_text())}
+    (metric_dir / f"{run_id}.manifest.json").write_text(json.dumps(manifest, indent=2))
 
+    error_count = 0
     em_list: list[float] = []
     f1_list: list[float] = []
     latencies: list[float] = []
@@ -661,7 +693,7 @@ def main() -> int:
             scope="shared-corpus",
             tree_config=tree_config,
             usage=usage,
-            build_model=args.llm_model,
+            build_model=args.summary_model,
             rebuild=args.rebuild_trees,
         )
         print(
@@ -693,18 +725,19 @@ def main() -> int:
                         scope=str(sample.qid),
                         tree_config=tree_config,
                         usage=usage,
-                        build_model=args.llm_model,
+                        build_model=args.summary_model,
                         rebuild=args.rebuild_trees,
                     )
                 prediction, layer_information = ra.answer_question(
                     question=question,
-                    top_k=args.top_k,
+                    top_k=args.top_k or len(ra.tree.all_nodes),
                     max_tokens=args.max_tokens,
                     collapse_tree=not args.leaf_only,
                     return_layer_information=True,
                 )
             except Exception as exc:
                 error = repr(exc)
+                error_count += 1
             if tree_info is not None and (shared_tree is None or not latencies):
                 build_time_s_total += float(tree_info["build_time_s"])
                 tree_load_time_s_total += float(tree_info["load_time_s"])
@@ -777,6 +810,7 @@ def main() -> int:
     metrics = aggregate(em_list, f1_list)
     metrics.update(
         {
+            "errors": error_count,
             "wall_clock_s": wall_s,
             "avg_latency_ms": sum(latencies) / len(latencies) if latencies else None,
             "prompt_tokens_total": usage.prompt_tokens,
@@ -806,7 +840,7 @@ def main() -> int:
     print(json.dumps(metrics, indent=2))
     print(f"\nPredictions: {pred_path}")
     print(f"Metrics:     {metric_path}")
-    return 0
+    return int(error_count > 0)
 
 
 if __name__ == "__main__":

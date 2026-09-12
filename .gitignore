@@ -82,3 +82,7 @@ envs/*/include/
 workspaces/**
 runs/**
 logs/**.raptor_tree_cache/
+
+.reference_deps/
+.reference_models/
+.raptor_reference_cache/

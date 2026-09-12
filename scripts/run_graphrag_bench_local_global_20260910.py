@@ -1,4 +1,4 @@
-"""Launch two independent official GraphRAG-Bench runs and summarize complete outputs."""
+"""Resume official GraphRAG-Bench Local only; preserve historical Global outputs."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import json
@@ -15,8 +15,16 @@ def prefix(subset, port):
 
 
 def run(subset, port):
+    rid = prefix(subset, port).format(mode='local')
+    metric = RESULTS/'metrics'/f'{rid}.json'
+    pred = RESULTS/'predictions'/f'{rid}.jsonl'
+    if metric.exists() and pred.exists():
+        rows = [json.loads(line) for line in pred.read_text().splitlines() if line.strip()]
+        if len(rows) == 1000 and len({row['qid'] for row in rows}) == 1000 and not any(row.get('error') for row in rows):
+            print(f'{subset} Local already complete; retaining existing metrics.', flush=True)
+            return subset, port, 0
     cmd = [PYTHON, '-u', '-m', 'scripts.run_graphrag_official_eval',
-           '--dataset', f'graphrag-bench-{subset}', '--n', '1000', '--modes', 'local', 'global',
+           '--dataset', f'graphrag-bench-{subset}', '--n', '1000', '--modes', 'local',
            '--llm-base-url', f'http://127.0.0.1:{port}/v1',
            '--embed-base-url', 'http://127.0.0.1:8013/v1',
            '--workspace-dir', str(ROOT/'workspaces'/f'graphrag_bench_official_{TAG}'),
@@ -33,15 +41,15 @@ def run(subset, port):
 
 
 def summarize(runs):
-    lines = [f'## GraphRAG-Bench official Local / Global — {TAG}', '',
+    lines = [f'## GraphRAG-Bench official Local (resumed) — {TAG}', '',
              'Qwen2.5-7B-Instruct; Medical: 8010, Novel: 8011. Embedding: all-MiniLM-L6-v2 on physical GPU 7, port 8013 (PyTorch 2.12.0+cu130).',
-             'First 1000 questions per subset, full deduplicated shared corpus; standard LLM entity/relation extraction and community reports. Local and Global reuse the same subset index. Chunk size 600, overlap 80; community level 2. Index/global completion budget 2048; Local budget 512; concise paragraph response style. Official CLI prompts retained.',
-             'EM/F1 and long-form ROUGE-L/token metrics are repository metrics, not the complete official benchmark judge suite. Token usage is unavailable from the CLI return value; it is not zero. Index time is separate; query wall time covers both modes in the current invocation.', '',
+             'First 1000 questions per subset, full deduplicated shared corpus; standard LLM entity/relation extraction and community reports. Local reuses the existing subset index; Global is paused and excluded from this resumed run. Chunk size 600, overlap 80; community level 2. Index/global completion budget 2048; Local budget 512; concise paragraph response style. Official CLI prompts retained.',
+             'EM/F1 and long-form ROUGE-L/token metrics are repository metrics, not the complete official benchmark judge suite. Token usage is unavailable from the CLI return value; it is not zero. Index time is separate; query wall time describes the recorded invocation; resumed query latency includes saved rows.', '',
              '| Subset | Mode | N | EM | F1 | ROUGE-L | Token Precision | Token Recall | Avg Latency ms | Index seconds | Predictions JSONL | Metrics JSON |',
              '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|']
     for subset,port,code in runs:
         if code: raise RuntimeError(f'{subset} exited {code}; no complete summary published')
-        for mode in ['local','global']:
+        for mode in ['local']:
             rid=prefix(subset,port).format(mode=mode)
             mp=RESULTS/'metrics'/f'{rid}.json'; pp=RESULTS/'predictions'/f'{rid}.jsonl'
             m=json.loads(mp.read_text()); rows=[json.loads(x) for x in pp.read_text().splitlines() if x]

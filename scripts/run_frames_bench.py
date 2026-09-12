@@ -24,6 +24,8 @@ from ragbench.methods.process.graph_memory_subquery import (
     GraphMemorySubQueryRAG,
 )
 from ragbench.methods.process.ircot import IRCoTConfig, IRCoTRAG
+from ragbench.retrievers.bm25 import BM25Retriever
+from ragbench.llm.local_completion import LocalCompletionClient
 from ragbench.methods.process.rat import RAT, RATConfig
 from ragbench.methods.process.rerank_ircot import RerankIRCoT, RerankIRCoTConfig
 from ragbench.methods.process.rerank_rag import RerankRAG, RerankRAGConfig
@@ -92,6 +94,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--max-tokens", type=int, default=DEFAULTS["max_tokens"])
     p.add_argument("--multi-step-max-steps", type=int, default=2)
     p.add_argument("--ircot-max-steps", type=int, default=4)
+    p.add_argument("--ircot-reference-max-steps", type=int, default=10)
+    p.add_argument("--ircot-reference-top-k", type=int, default=6)
+    p.add_argument("--ircot-prompt-dataset", choices=["hotpotqa", "2wikimultihopqa"])
+    p.add_argument("--ircot-prompt-set", choices=["1", "2", "3"], default="1")
     p.add_argument("--rat-max-steps", type=int, default=4)
     p.add_argument("--react-max-steps", type=int, default=6)
     p.add_argument("--device", default=None)
@@ -184,13 +190,18 @@ def _build_method(args: argparse.Namespace) -> Any:
             ),
         )
     if args.method == "ircot":
+        if not args.ircot_prompt_dataset:
+            raise ValueError("Specify --ircot-prompt-dataset to disclose author demonstration transfer for this dataset")
         return IRCoTRAG(
-            retriever=retriever,
-            llm=llm,
+            retriever=BM25Retriever(),
+            llm=LocalCompletionClient(args.llm_model, args.llm_base_url),
             config=IRCoTConfig(
-                top_k=args.top_k,
-                max_steps=args.ircot_max_steps,
+                top_k=args.ircot_reference_top_k,
+                max_steps=args.ircot_reference_max_steps,
                 max_answer_tokens=args.max_tokens,
+                tokenizer_model=args.llm_model,
+                prompt_dataset=args.ircot_prompt_dataset,
+                prompt_set=args.ircot_prompt_set,
             ),
         )
     if args.method == "rerank_ircot":
