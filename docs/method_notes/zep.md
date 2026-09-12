@@ -79,6 +79,27 @@ answer(query):
 每个 `add_episode` 调用在 `_run_zep_async.py` 中被 try/except 包裹，
 单个 episode 的 JSON 解析失败不会中断整个 sample（参考 memory-in-the-llm-era 的做法）。
 
+### Memory benchmark 的 sample-level 生命周期
+
+需要将 memory benchmark 与 document-QA 的两种 corpus 协议区分开：
+
+| 场景 | 一个逻辑 `group_id` 对应的内容 |
+|---|---|
+| QA question-local | 一道 question 的独立 corpus |
+| QA shared-corpus | 整个共享 corpus，所有 questions 共用 |
+| Memory benchmark | 一个 conversation/context sample，多个 query 共用 |
+
+LOCOMO loader 按 conversation 返回一个 `Sample`；该 sample 的 `conversation_turns`/`context_docs` 保存完整
+conversation，`qa_items` 保存该 conversation 的全部问题。`run_memory_benchmark` 对每个 sample 只调用一次
+`prepare_sample()`，然后回答其中的所有 QA。因此它不是“一条 query 一个 corpus”，而是“一个 sample/context 对应多个
+query”；多个 conversation 才对应多个逻辑分区。当前 LOCOMO 数据实际返回 10 个 conversation-level samples，
+每个 sample 有独立的 `sample_id`。
+
+Zep 在 memory 路径中以 `sample_id` 作为 `group_id` 写入和检索：同一 conversation 的多个 query 复用同一个 graph，
+不同 conversation 通过不同 `group_id` 隔离。若将来为 memory benchmark 增加 graph 持久化，state 应记录每个 sample
+的 `group_id`，而不是为每个 query 建立 database 或 group。这个结论目前只作为生命周期/隔离协议记录；当前没有计划
+在 memory benchmark 上重跑，也不在本次修改中新增其 graph save/load 接口。
+
 ### Answer Context 的各粒度 limits
 
 zep 检索返回四种粒度（edges、nodes、episodes、communities），每种粒度独立取 top 条拼入 answer prompt。`top_k` 会显式传给 Graphiti 的 `SearchConfig.limit`；Graphiti 对四种粒度分别应用这个 limit，因此这里的 `top_k` 是 **per-granularity limit**，不是四种结果合计的总上限。answer context 仍沿用 Memory-in-the-LLM-Era 和 MemoryData zep_local 的 5/5/all/3 结构：
