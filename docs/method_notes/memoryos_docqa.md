@@ -263,3 +263,24 @@ tmux send-keys -t memoryos-nq-hotpot-8007:0 'cd /home/lhz/code/LLM-KnowledgeAren
 tmux new-session -d -s memoryos-mab-msrs-8008 -c /home/lhz/code/LLM-KnowledgeArena
 tmux send-keys -t memoryos-mab-msrs-8008:0 'cd /home/lhz/code/LLM-KnowledgeArena && export CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && set -o pipefail && .venv-mem0/bin/python -c "import torch; assert torch.cuda.is_available() and torch.cuda.device_count() >= 1; print(torch.cuda.get_device_name(0))" && .venv-mem0/bin/python -u scripts/run_memoryos_longmemeval.py --config configs/experiments/memoryos_mab_lme.yaml --output-dir "$R" --run-id memoryos__mab_lme__qwen25-7b__full__8008__20260911 --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --llm-base-url http://localhost:8008/v1 --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --memory-llm-base-url http://localhost:8008/v1 2>&1 | tee /tmp/memoryos-mab-lme-8008.log && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_msrs_story.yaml --n-samples 260 --scope shared --output-dir "$R" --run-id memoryos_docqa__msrs_story__qwen25-7b__test260__8008__20260911 --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1 2>&1 | tee /tmp/memoryos-msrs-story-8008.log; rc=$?; echo "SERIAL_QUEUE_EXIT=$rc"; echo "Session intentionally kept open"' C-m
 ```
+
+## 2026-09-12：HotpotQA → GraphRAG-Bench medical → novel（8007，embedding GPU7）
+
+HotpotQA 上一轮因 GPU0 与并行队列争用显存而产生大量 OOM，旧 run 已清理。本轮重新运行 HotpotQA，
+随后串行运行 GraphRAG-Bench medical 和 novel。三项均使用 Qwen2.5-7B-Instruct 的 answer/memory LLM @
+`8007`；MemoryOS 的本地 `all-MiniLM-L6-v2` embedding 使用 `.venv-mem0`，并绑定物理 GPU7（进程内
+设备编号为 0）。GraphRAG-Bench 两项使用 `scope=subset`，各 1,000 questions；前一项失败时不会启动后一项。
+
+```bash
+tmux new-session -d -s memoryos-hotpot-graphrag-8007-gpu7 -c /home/lhz/code/LLM-KnowledgeArena
+tmux send-keys -t memoryos-hotpot-graphrag-8007-gpu7:0 'cd /home/lhz/code/LLM-KnowledgeArena && export CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && set -o pipefail && .venv-mem0/bin/python -c "import torch; assert torch.cuda.is_available() and torch.cuda.device_count() >= 1; print(torch.cuda.get_device_name(0))" && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_hotpotqa.yaml --n-samples 1000 --output-dir "$R" --run-id memoryos_docqa__hotpotqa__qwen25-7b__full__8007__20260912 --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1 2>&1 | tee /tmp/memoryos-hotpotqa-8007-gpu7.log && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_graphrag_bench_medical.yaml --n-samples 1000 --scope subset --output-dir "$R" --run-id memoryos_docqa__graphrag_bench_medical__qwen25-7b__full__8007__20260912 --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1 2>&1 | tee /tmp/memoryos-graphrag-medical-8007-gpu7.log && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_graphrag_bench_novel.yaml --n-samples 1000 --scope subset --output-dir "$R" --run-id memoryos_docqa__graphrag_bench_novel__qwen25-7b__full__8007__20260912 --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1 2>&1 | tee /tmp/memoryos-graphrag-novel-8007-gpu7.log; rc=$?; echo "SERIAL_QUEUE_EXIT=$rc"; echo "Session intentionally kept open"' C-m
+```
+
+监控：
+
+```bash
+tmux capture-pane -pt memoryos-hotpot-graphrag-8007-gpu7:0 -S -40
+tail -f /tmp/memoryos-hotpotqa-8007-gpu7.log
+tail -f /tmp/memoryos-graphrag-medical-8007-gpu7.log
+tail -f /tmp/memoryos-graphrag-novel-8007-gpu7.log
+```
