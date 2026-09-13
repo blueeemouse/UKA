@@ -73,9 +73,10 @@ def validate_index(workspace):
     if tables['entities'].empty or tables['text_units'].empty:
         raise ValueError(f"Empty graph/source index: {workspace}")
     missing=set(tables['communities']['community'])-set(tables['community_reports']['community'])
-    if missing:
-        raise ValueError(f"Missing {len(missing)} community reports; index is incomplete: {workspace}")
-    return {name:len(table) for name,table in tables.items()}
+    # Partial LLM report generation is allowed by the user; keep coverage visible.
+    return {**{name:len(table) for name,table in tables.items()},
+            "missing_community_reports":len(missing),
+            "community_report_coverage":len(set(tables["communities"]["community"])-missing)/max(1,len(tables["communities"]))}
 
 
 def main():

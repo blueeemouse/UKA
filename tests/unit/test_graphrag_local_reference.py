@@ -22,14 +22,15 @@ class GraphRAGLocalReferenceTests(unittest.TestCase):
         self.assertIsNone(cfg.extract_graph.prompt)
         self.assertIsNone(cfg.local_search.prompt)
         self.assertTrue(all(x.vector_size==384 for x in cfg.vector_store.index_schema.values()))
-    def test_incomplete_community_reports_rejected(self):
+    def test_partial_reports_allowed_and_coverage_recorded(self):
         import pandas as pd
         tables={k:pd.DataFrame({'id':['a']}) for k in ['entities','relationships','text_units']}
         tables['communities']=pd.DataFrame({'community':[1,2]})
         tables['community_reports']=pd.DataFrame({'community':[1]})
         with patch('pandas.read_parquet',side_effect=lambda p:tables[p.stem]):
-            with self.assertRaisesRegex(ValueError,'Missing 1'):
-                validate_index(Path('/tmp/index'))
+            result=validate_index(Path('/tmp/index'))
+            self.assertEqual(result['missing_community_reports'],1)
+            self.assertEqual(result['community_report_coverage'],0.5)
             tables['community_reports']=pd.DataFrame({'community':[1,2]})
             self.assertEqual(validate_index(Path('/tmp/index'))['community_reports'],2)
     def test_official_api_and_cwd_restore(self):
