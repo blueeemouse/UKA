@@ -19,6 +19,7 @@ from .document_qa import (
     truncate_rendered_document,
 )
 from .mem0_g import Mem0GConfig, Mem0GMemoryMethod
+from .mem0_g_state import safe_graph_state_id
 
 
 @dataclass
@@ -35,7 +36,7 @@ class Mem0GDocumentQAConfig(Mem0GConfig):
 
 
 class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
-    """Store each question's source documents in one Mem0-G namespace.
+    """Store a question or shared corpus's documents in one Mem0-G namespace.
 
     This is intentionally independent from the two-speaker conversation adapter.
     Vector facts and graph relations remain two upstream retrieval channels: the
@@ -62,10 +63,25 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
             self._document_qa_ingest_tokenizer = AutoTokenizer.from_pretrained(model)
         return self._document_qa_ingest_tokenizer
 
-    def _sample_runtime_config(self, sample_id: str) -> Mem0GDocumentQAConfig:
-        return replace(self.config, memory_dir=str(Path(self.config.memory_dir) / sample_id), reset_on_init=True)
+    def _sample_runtime_config(
+        self,
+        sample_id: str,
+        *,
+        reset_on_init: bool = True,
+    ) -> Mem0GDocumentQAConfig:
+        """Use an isolated vector runtime while keeping Neo4j externally shared."""
+        return replace(
+            self.config,
+            memory_dir=str(Path(self.config.memory_dir) / "samples" / safe_graph_state_id(sample_id)),
+            reset_on_init=reset_on_init,
+        )
 
-    def _create_memory_runtime(self, config: Mem0GDocumentQAConfig):
+    def _create_memory_runtime(
+        self,
+        config: Mem0GDocumentQAConfig,
+        *,
+        enable_graph: bool = True,
+    ):
         """Configure upstream hooks only for this new document-QA runtime."""
         from mem0 import Memory
 
@@ -73,26 +89,6 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
         memory_dir.mkdir(parents=True, exist_ok=True)
         faiss_dir = memory_dir / "faiss"
         faiss_dir.mkdir(parents=True, exist_ok=True)
-
-        if config.graph_provider == "neo4j":
-            graph_config: dict[str, Any] = {
-                "url": config.neo4j_url,
-                "username": config.neo4j_user,
-                "password": config.neo4j_password,
-            }
-            if config.neo4j_database:
-                graph_config["database"] = config.neo4j_database
-            graph_store = {
-                "provider": "neo4j",
-                "config": graph_config,
-                "custom_prompt": config.graph_custom_prompt,
-            }
-        else:
-            graph_store = {
-                "provider": "kuzu",
-                "config": {"db": config.graph_db_path},
-                "custom_prompt": config.graph_custom_prompt,
-            }
 
         memory_config = {
             "vector_store": {
@@ -105,12 +101,32 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
             },
             "llm": {"provider": config.memory_llm_provider, "config": self._llm_config(config)},
             "embedder": {"provider": "huggingface", "config": self._embedding_config(config)},
-            "graph_store": graph_store,
             "history_db_path": str(memory_dir / "history.db"),
             # Mem0-G's normal add(prompt=...) path does not consume prompt.
             # This is its documented runtime-level fact-extraction hook.
             "custom_instructions": config.ingest_custom_instructions,
         }
+        if enable_graph and config.enable_graph:
+            if config.graph_provider == "neo4j":
+                graph_config: dict[str, Any] = {
+                    "url": config.neo4j_url,
+                    "username": config.neo4j_user,
+                    "password": config.neo4j_password,
+                }
+                if config.neo4j_database:
+                    graph_config["database"] = config.neo4j_database
+                graph_store = {
+                    "provider": "neo4j",
+                    "config": graph_config,
+                    "custom_prompt": config.graph_custom_prompt,
+                }
+            else:
+                graph_store = {
+                    "provider": "kuzu",
+                    "config": {"db": config.graph_db_path},
+                    "custom_prompt": config.graph_custom_prompt,
+                }
+            memory_config["graph_store"] = graph_store
         memory = Memory.from_config(memory_config)
         if config.reset_on_init and hasattr(memory, "reset"):
             memory.reset()
@@ -118,8 +134,22 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
 
     def prepare_sample(self, sample: Sample) -> None:
         self._close_memory_runtime()
-        sample_id = sample.qid
-        self.memory = self._create_memory_runtime(self._sample_runtime_config(sample_id))
+        sample_id = sample.sample_id or sample.qid
+        if self.config.graph_state_mode == "load":
+            self._ensure_graph_runtime()
+            self.memory = self._create_memory_runtime(
+                self._sample_runtime_config(sample_id, reset_on_init=True),
+                enable_graph=False,
+            )
+        elif self.config.graph_state_mode == "build":
+            self.memory = self._create_memory_runtime(
+                self._sample_runtime_config(sample_id, reset_on_init=False),
+                enable_graph=True,
+            )
+        else:
+            # Preserve the original combined vector+graph runtime for legacy
+            # experiments and downstream subclasses using this call shape.
+            self.memory = self._create_memory_runtime(self.config)
         self._current_sample_id = sample_id
         self._document_user_id = f"{sample_id}::documents"
 
@@ -187,6 +217,9 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
             "ingest_truncated_document_count": len(truncations),
             "ingest_truncations": truncations,
             "prepare_token_usage_available": False,
+            "graph_reused": self.config.graph_state_mode == "load",
+            "graph_ingest_skipped": self.config.graph_state_mode == "load",
+            "vector_runtime_mode": "vector_only" if self.config.graph_state_mode == "load" else "full",
             **dict(graph_prepare_stats),
         }
 
@@ -214,7 +247,18 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
         )
         search_ms = (time.perf_counter() - search_t0) * 1000.0
         results = self._extract_results(payload)
-        relations = self._extract_graph_relations(payload)
+        graph_search_ms = 0.0
+        if self.config.graph_state_mode == "load":
+            graph_t0 = time.perf_counter()
+            graph_payload = self.graph_memory.graph.search(
+                query.question,
+                {"user_id": self._document_user_id},
+                self.config.top_k,
+            )
+            graph_search_ms = (time.perf_counter() - graph_t0) * 1000.0
+            relations = self._extract_graph_relations(graph_payload)
+        else:
+            relations = self._extract_graph_relations(payload)
         docs = [self._memory_to_doc(item, self._document_user_id, index) for index, item in enumerate(results)]
 
         context = format_document_qa_context(docs) or "No retrieved documents."
@@ -241,9 +285,12 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
                 "input_mode": "document_qa",
                 "document_user_id": self._document_user_id,
                 "memory_search_latency_ms": search_ms,
+                "graph_search_latency_ms": graph_search_ms,
                 "llm_latency_ms": llm_ms,
                 "n_vector_memories": len(results),
                 "n_graph_relations": len(relations),
+                "graph_reused": self.config.graph_state_mode == "load",
+                "graph_ingest_skipped": self.config.graph_state_mode == "load",
                 "graph_relations": relations,
                 **self._last_prepare_stats,
             },

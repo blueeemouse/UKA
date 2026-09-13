@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
-
+from .mem0_g_state import safe_graph_state_id
 
 DEFAULT_ANSWER_PROMPT = """You are an intelligent memory assistant tasked with retrieving accurate information from conversation memories.
 
@@ -71,6 +71,9 @@ class Mem0GConfig:
     temperature: float = 0.0
     prompt_template: str = DEFAULT_ANSWER_PROMPT
     reset_on_init: bool = False
+    graph_state_mode: str = "legacy"  # "legacy", "build", or "load"
+    graph_state_path: str | None = None
+    loaded_graph_state: dict[str, Any] | None = None
 
 
 class Mem0GMemoryMethod(RAGMethod):
@@ -80,14 +83,21 @@ class Mem0GMemoryMethod(RAGMethod):
     def __init__(self, config: Mem0GConfig, answer_llm: LLMClient):
         self.config = config
         self.memory = None
+        self.graph_memory = None
         self.answer_llm = answer_llm
         self._current_sample_id: str | None = None
         self._current_speaker_a: str | None = None
         self._current_speaker_b: str | None = None
         self._last_prepare_stats: dict[str, Any] = {}
         self._source_map: dict[str, list[str]] = {}
+        if self.config.graph_state_mode not in {"legacy", "build", "load"}:
+            raise ValueError(f"Unsupported Mem0-G graph_state_mode: {self.config.graph_state_mode!r}")
+        if self.config.graph_state_mode in {"build", "load"} and not self.config.enable_graph:
+            raise ValueError("Mem0-G graph state modes require enable_graph=True")
+        if self.config.graph_state_mode == "load" and self.config.loaded_graph_state is None:
+            raise ValueError("graph_state_mode='load' requires loaded_graph_state")
 
-    def _create_memory_runtime(self, config: Mem0GConfig):
+    def _create_memory_runtime(self, config: Mem0GConfig, *, enable_graph: bool = True):
         from mem0 import Memory
 
         memory_dir = Path(config.memory_dir)
@@ -95,22 +105,6 @@ class Mem0GMemoryMethod(RAGMethod):
         faiss_dir = memory_dir / "faiss"
         faiss_dir.mkdir(parents=True, exist_ok=True)
 
-        if config.graph_provider == "neo4j":
-            graph_store = {
-                "provider": "neo4j",
-                "config": {
-                    "url": config.neo4j_url,
-                    "username": config.neo4j_user,
-                    "password": config.neo4j_password,
-                },
-            }
-            if config.neo4j_database:
-                graph_store["config"]["database"] = config.neo4j_database
-        else:
-            graph_store = {
-                "provider": "kuzu",
-                "config": {"db": config.graph_db_path},
-            }
         memory_config = {
             "vector_store": {
                 "provider": "faiss",
@@ -128,21 +122,56 @@ class Mem0GMemoryMethod(RAGMethod):
                 "provider": "huggingface",
                 "config": self._embedding_config(config),
             },
-            "graph_store": graph_store,
             "history_db_path": str(memory_dir / "history.db"),
         }
+        if enable_graph and config.enable_graph:
+            if config.graph_provider == "neo4j":
+                graph_store = {
+                    "provider": "neo4j",
+                    "config": {
+                        "url": config.neo4j_url,
+                        "username": config.neo4j_user,
+                        "password": config.neo4j_password,
+                    },
+                }
+                if config.neo4j_database:
+                    graph_store["config"]["database"] = config.neo4j_database
+            else:
+                graph_store = {
+                    "provider": "kuzu",
+                    "config": {"db": config.graph_db_path},
+                }
+            memory_config["graph_store"] = graph_store
         memory = Memory.from_config(memory_config)
         if config.reset_on_init and hasattr(memory, "reset"):
             memory.reset()
         return memory
 
+    def _sample_runtime_config(self, sample_id: str, *, reset_on_init: bool) -> Mem0GConfig:
+        """Use sample-local vector storage for graph-cache modes."""
+        if self.config.graph_state_mode == "legacy":
+            return self.config
+        sample_dir = Path(self.config.memory_dir) / "samples" / safe_graph_state_id(sample_id)
+        return replace(self.config, memory_dir=str(sample_dir), reset_on_init=reset_on_init)
+
+    def _ensure_graph_runtime(self) -> None:
+        if self.graph_memory is not None:
+            return
+        graph_dir = Path(self.config.memory_dir) / "graph_runtime"
+        graph_config = replace(self.config, memory_dir=str(graph_dir), reset_on_init=False)
+        self.graph_memory = self._create_memory_runtime(graph_config, enable_graph=True)
+
     def _close_memory_runtime(self) -> None:
         if self.memory is not None:
-            if hasattr(self.memory, "reset"):
+            if self.config.graph_state_mode == "legacy" and hasattr(self.memory, "reset"):
                 self.memory.reset()
             if hasattr(self.memory, "close"):
                 self.memory.close()
         self.memory = None
+        if self.config.graph_state_mode != "load" and self.graph_memory is not None:
+            if hasattr(self.graph_memory, "close"):
+                self.graph_memory.close()
+            self.graph_memory = None
         self._source_map = {}
 
     def _llm_config(self, config: Mem0GConfig) -> dict[str, Any]:
@@ -272,9 +301,20 @@ class Mem0GMemoryMethod(RAGMethod):
 
     def prepare_sample(self, sample: Sample) -> None:
         self._close_memory_runtime()
-        self.memory = self._create_memory_runtime(self.config)
 
         sample_id = sample.sample_id or sample.qid
+        if self.config.graph_state_mode == "load":
+            self._ensure_graph_runtime()
+            runtime_config = self._sample_runtime_config(sample_id, reset_on_init=True)
+            self.memory = self._create_memory_runtime(runtime_config, enable_graph=False)
+        elif self.config.graph_state_mode == "build":
+            runtime_config = self._sample_runtime_config(sample_id, reset_on_init=False)
+            self.memory = self._create_memory_runtime(runtime_config, enable_graph=True)
+        else:
+            # Keep the legacy call shape intact for existing test doubles and
+            # downstream subclasses that override this hook.
+            self.memory = self._create_memory_runtime(self.config)
+
         speaker_a = str(sample.metadata.get("speaker_a") or "speaker_a")
         speaker_b = str(sample.metadata.get("speaker_b") or "speaker_b")
         speaker_a_user_id, speaker_b_user_id = self._user_ids(sample_id)
@@ -332,6 +372,9 @@ class Mem0GMemoryMethod(RAGMethod):
             "memory_add_batch_count": batch_count,
             "prepare_token_usage_available": False,
             "graph_entities_added": total_graph_entities,
+            "graph_reused": self.config.graph_state_mode == "load",
+            "graph_ingest_skipped": self.config.graph_state_mode == "load",
+            "vector_runtime_mode": "vector_only" if self.config.graph_state_mode == "load" else "full",
             "memory_add_failed_batches": failed_batch_count,
             "memory_add_failed_batch_error_types": sorted(failed_batch_error_types),
             **dict(graph_prepare_stats),
@@ -347,6 +390,8 @@ class Mem0GMemoryMethod(RAGMethod):
         return []
 
     def _extract_graph_relations(self, search_result: Any) -> list[dict[str, str]]:
+        if isinstance(search_result, list):
+            return [r for r in search_result if isinstance(r, dict)]
         if isinstance(search_result, dict):
             relations = search_result.get("relations")
             if isinstance(relations, list):
@@ -436,6 +481,19 @@ class Mem0GMemoryMethod(RAGMethod):
         )
         speaker_a_search_ms = (time.perf_counter() - speaker_a_t0) * 1000.0
 
+        speaker_a_graph_ms = 0.0
+        speaker_b_graph_ms = 0.0
+        if self.config.graph_state_mode == "load":
+            graph_t0 = time.perf_counter()
+            speaker_a_graph_search = self.graph_memory.graph.search(
+                query.question,
+                {"user_id": speaker_a_user_id},
+                self.config.top_k,
+            )
+            speaker_a_graph_ms = (time.perf_counter() - graph_t0) * 1000.0
+        else:
+            speaker_a_graph_search = speaker_a_search
+
         speaker_b_t0 = time.perf_counter()
         speaker_b_search = self.memory.search(
             query=query.question,
@@ -443,12 +501,23 @@ class Mem0GMemoryMethod(RAGMethod):
             top_k=self.config.top_k,
         )
         speaker_b_search_ms = (time.perf_counter() - speaker_b_t0) * 1000.0
+
+        if self.config.graph_state_mode == "load":
+            graph_t0 = time.perf_counter()
+            speaker_b_graph_search = self.graph_memory.graph.search(
+                query.question,
+                {"user_id": speaker_b_user_id},
+                self.config.top_k,
+            )
+            speaker_b_graph_ms = (time.perf_counter() - graph_t0) * 1000.0
+        else:
+            speaker_b_graph_search = speaker_b_search
         search_ms = (time.perf_counter() - search_t0) * 1000.0
 
         speaker_a_results = self._extract_results(speaker_a_search)
         speaker_b_results = self._extract_results(speaker_b_search)
-        speaker_a_relations = self._extract_graph_relations(speaker_a_search)
-        speaker_b_relations = self._extract_graph_relations(speaker_b_search)
+        speaker_a_relations = self._extract_graph_relations(speaker_a_graph_search)
+        speaker_b_relations = self._extract_graph_relations(speaker_b_graph_search)
 
         retrieved_docs = [
             self._memory_to_doc(item, speaker_a_user_id, index)
@@ -491,6 +560,10 @@ class Mem0GMemoryMethod(RAGMethod):
                 "memory_search_latency_ms": search_ms,
                 "speaker_a_search_latency_ms": speaker_a_search_ms,
                 "speaker_b_search_latency_ms": speaker_b_search_ms,
+                "speaker_a_graph_search_latency_ms": speaker_a_graph_ms,
+                "speaker_b_graph_search_latency_ms": speaker_b_graph_ms,
+                "graph_reused": self.config.graph_state_mode == "load",
+                "graph_ingest_skipped": self.config.graph_state_mode == "load",
                 "n_speaker_a_memories": len(speaker_a_results),
                 "n_speaker_b_memories": len(speaker_b_results),
                 "n_graph_relations": len(speaker_a_relations) + len(speaker_b_relations),

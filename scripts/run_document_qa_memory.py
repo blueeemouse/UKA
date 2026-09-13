@@ -39,6 +39,13 @@ from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.core.types import Sample
+from ragbench.methods.memory.mem0_g_state import (
+    build_graph_state,
+    load_graph_state,
+    summarize_graph_build_metadata,
+    validate_graph_state_for_run,
+    write_graph_state,
+)
 from ragbench.pipelines.run_document_qa_benchmark import run_document_qa_benchmark
 from ragbench.pipelines.run_document_qa_global import run_document_qa_global_benchmark
 
@@ -159,6 +166,16 @@ def _load_samples(dataset: dict[str, Any]):
     raise ValueError(f"Unsupported document-QA loader: {loader}")
 
 
+def _ensure_unique_sample_ids(samples: list[Sample]) -> None:
+    """Make state namespaces deterministic when a loader repeats a qid."""
+    counts: dict[str, int] = {}
+    for sample in samples:
+        counts[sample.qid] = counts.get(sample.qid, 0) + 1
+    for row_index, sample in enumerate(samples):
+        if counts[sample.qid] > 1:
+            sample.sample_id = f"{sample.qid}__row{row_index:04d}"
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True)
@@ -176,7 +193,18 @@ def _parse_args() -> argparse.Namespace:
         "--scope",
         choices=["sample", "subset", "shared"],
         default=None,
-        help="NQ-Open/NQ-REAR default to shared; other datasets default to sample.",
+        help="Use shared/subset corpus lifecycle for shared-corpus datasets; otherwise sample.",
+    )
+    graph_state = parser.add_mutually_exclusive_group()
+    graph_state.add_argument(
+        "--save-graph-state",
+        metavar="PATH",
+        help="Build the Neo4j graph and save a reusable graph-state manifest.",
+    )
+    graph_state.add_argument(
+        "--load-graph-state",
+        metavar="PATH",
+        help="Load a complete graph-state manifest and skip graph ingestion.",
     )
     return parser.parse_args()
 
@@ -213,13 +241,14 @@ def main() -> int:
     output_dir = Path(args.output_dir or experiment.get("output_dir") or ROOT / "results")
     method_name = str(method_config.get("method_name") or method_payload["name"])
     dataset_name = str(experiment.get("dataset_name") or dataset_payload["name"])
-    samples = _load_samples(dataset_payload)
+    samples = list(_load_samples(dataset_payload))
+    _ensure_unique_sample_ids(samples)
     dataset_loader = str(dataset_config.get("loader"))
     scope = args.scope or dataset_config.get("corpus_scope") or (
         "shared" if dataset_loader in {"nq_open", "nq_rear"} else "sample"
     )
     if scope in {"subset", "shared"} and dataset_loader not in {
-        "graphrag_bench", "multihoprag", "msrs_story", "nq_open", "nq_rear", "frames_mlperf"
+        "graphrag_bench", "multihoprag", "msrs_story", "nq_open", "nq_rear"
     }:
         raise ValueError("--scope subset/shared is supported only for shared-corpus document-QA loaders")
     if args.max_corpus_docs is not None:
@@ -245,14 +274,14 @@ def main() -> int:
         seed,
         int(method_config["top_k"]) if method_config.get("top_k") is not None else None,
     )
-    method_cls = _symbol(str(method_payload["class"]))
+    if "dataset_name" in config_field_names:
+        method_config["dataset_name"] = dataset_name
     if "memory_dir" in config_field_names:
         method_config["memory_dir"] = str(output_dir / "runtime" / method_name / run_id)
     if "run_id" in config_field_names:
         method_config["run_id"] = run_id
-    answer_llm = LocalVLLMClient(**llm_config)
-    method = method_cls(config=config_cls(**method_config), answer_llm=answer_llm)
-    print(f"Loaded {len(samples)} {dataset_name} samples; running {method_name}: {run_id}")
+
+    corpus_sample: Sample | None = None
     if scope in {"subset", "shared"}:
         if not samples:
             raise ValueError("Cannot run a subset-scoped benchmark with zero samples")
@@ -269,6 +298,70 @@ def main() -> int:
             },
             sample_id=f"{dataset_name}::corpus",
         )
+
+    graph_state_path: Path | None = None
+    graph_state: dict[str, Any] | None = None
+    state_sample_ids = [
+        str(corpus_sample.sample_id or corpus_sample.qid)
+        if corpus_sample is not None
+        else str(sample.sample_id or sample.qid)
+        for sample in ([corpus_sample] if corpus_sample is not None else samples)
+        if sample is not None
+    ]
+    if args.save_graph_state or args.load_graph_state:
+        if method_config.get("graph_provider") != "neo4j":
+            raise ValueError("Mem0-G graph state save/load currently requires graph_provider=neo4j")
+        if args.load_graph_state:
+            graph_state_path = Path(args.load_graph_state).resolve()
+            graph_state = load_graph_state(graph_state_path)
+            if graph_state.get("neo4j_url"):
+                method_config["neo4j_url"] = graph_state["neo4j_url"]
+            if graph_state.get("neo4j_database"):
+                method_config["neo4j_database"] = graph_state["neo4j_database"]
+            method_config.update(
+                {
+                    "graph_state_mode": "load",
+                    "graph_state_path": str(graph_state_path),
+                    "loaded_graph_state": graph_state,
+                }
+            )
+        else:
+            graph_state_path = Path(args.save_graph_state).resolve()
+            method_config.update(
+                {
+                    "graph_state_mode": "build",
+                    "graph_state_path": str(graph_state_path),
+                }
+            )
+        state_config = config_cls(**method_config)
+        if graph_state is not None:
+            validate_graph_state_for_run(
+                graph_state,
+                config=state_config,
+                dataset_name=dataset_name,
+                sample_ids=state_sample_ids,
+                scope="document_qa",
+                corpus_scope=scope,
+            )
+        else:
+            write_graph_state(
+                graph_state_path,
+                build_graph_state(
+                    config=state_config,
+                    dataset_name=dataset_name,
+                    sample_ids=state_sample_ids,
+                    status="building",
+                    run_id=run_id,
+                    scope="document_qa",
+                    corpus_scope=scope,
+                ),
+            )
+
+    method_cls = _symbol(str(method_payload["class"]))
+    answer_llm = LocalVLLMClient(**llm_config)
+    method = method_cls(config=config_cls(**method_config), answer_llm=answer_llm)
+    print(f"Loaded {len(samples)} {dataset_name} samples; running {method_name}: {run_id}")
+    if corpus_sample is not None:
         metrics = run_document_qa_global_benchmark(
             method,
             samples,
@@ -279,6 +372,30 @@ def main() -> int:
         )
     else:
         metrics = run_document_qa_benchmark(method, samples, output_dir, run_id)
+
+    if args.save_graph_state:
+        graph_state_path = Path(args.save_graph_state).resolve()
+        graph_stats = summarize_graph_build_metadata(
+            output_dir / "metadata" / f"{run_id}.jsonl",
+            state_sample_ids,
+        )
+        state_config = config_cls(**method_config)
+        status = "complete" if graph_stats["complete"] else "partial"
+        write_graph_state(
+            graph_state_path,
+            build_graph_state(
+                config=state_config,
+                dataset_name=dataset_name,
+                sample_ids=state_sample_ids,
+                status=status,
+                run_id=run_id,
+                graph_stats=graph_stats,
+                scope="document_qa",
+                corpus_scope=scope,
+            ),
+        )
+        if status != "complete":
+            print(f"WARNING: graph state was saved as partial: {graph_state_path}")
 
     log_dir = output_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)

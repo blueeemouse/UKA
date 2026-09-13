@@ -29,6 +29,13 @@ if str(SRC) not in sys.path:
 from ragbench.data.loaders.locomo import load_locomo
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.methods.memory.mem0_g import Mem0GConfig, Mem0GMemoryMethod
+from ragbench.methods.memory.mem0_g_state import (
+    build_graph_state,
+    load_graph_state,
+    summarize_graph_build_metadata,
+    validate_graph_state_for_run,
+    write_graph_state,
+)
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
 
 
@@ -175,6 +182,17 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--llm-base-url", default=None, help="Override final answer LLM base URL.")
     parser.add_argument("--llm-api-key", default=None, help="Override final answer LLM API key.")
     parser.add_argument("--memory-llm-base-url", default=None, help="Override Mem0 internal LLM base URL.")
+    graph_state = parser.add_mutually_exclusive_group()
+    graph_state.add_argument(
+        "--save-graph-state",
+        metavar="PATH",
+        help="Build the Neo4j graph and save a reusable graph-state manifest.",
+    )
+    graph_state.add_argument(
+        "--load-graph-state",
+        metavar="PATH",
+        help="Load a complete graph-state manifest and skip graph ingestion.",
+    )
     return parser.parse_args()
 
 
@@ -245,6 +263,52 @@ def main() -> int:
     samples = load_locomo(dataset_config["path"], n_samples=dataset_config.get("n_samples"))
     print(f"Loaded {len(samples)} samples")
 
+    sample_ids = [str(sample.sample_id or sample.qid) for sample in samples]
+    if args.save_graph_state or args.load_graph_state:
+        if method_config.get("graph_provider") != "neo4j":
+            raise ValueError("Mem0-G graph state save/load currently requires graph_provider=neo4j")
+        if args.load_graph_state:
+            graph_state_path = Path(args.load_graph_state).resolve()
+            graph_state = load_graph_state(graph_state_path)
+            if graph_state.get("neo4j_url"):
+                method_config["neo4j_url"] = graph_state["neo4j_url"]
+            if graph_state.get("neo4j_database"):
+                method_config["neo4j_database"] = graph_state["neo4j_database"]
+            method_config.update(
+                {
+                    "graph_state_mode": "load",
+                    "graph_state_path": str(graph_state_path),
+                    "loaded_graph_state": graph_state,
+                }
+            )
+        else:
+            graph_state_path = Path(args.save_graph_state).resolve()
+            method_config.update(
+                {
+                    "graph_state_mode": "build",
+                    "graph_state_path": str(graph_state_path),
+                }
+            )
+        state_config = Mem0GConfig(**method_config)
+        if args.load_graph_state:
+            validate_graph_state_for_run(
+                graph_state,
+                config=state_config,
+                dataset_name=str(experiment.get("dataset_name") or "locomo"),
+                sample_ids=sample_ids,
+            )
+        else:
+            write_graph_state(
+                graph_state_path,
+                build_graph_state(
+                    config=state_config,
+                    dataset_name=str(experiment.get("dataset_name") or "locomo"),
+                    sample_ids=sample_ids,
+                    status="building",
+                    run_id=str(run_id),
+                ),
+            )
+
     print(f"Connecting answer LLM at {llm_config.get('base_url')} (model={llm_config.get('model')})")
     answer_llm = LocalVLLMClient(**llm_config)
 
@@ -261,6 +325,26 @@ def main() -> int:
         save_traces=save_traces,
         progress=progress,
     )
+    if args.save_graph_state:
+        graph_state_path = Path(args.save_graph_state).resolve()
+        graph_stats = summarize_graph_build_metadata(
+            output_dir / "metadata" / f"{run_id}.jsonl", sample_ids
+        )
+        state_config = Mem0GConfig(**method_config)
+        status = "complete" if graph_stats["complete"] else "partial"
+        write_graph_state(
+            graph_state_path,
+            build_graph_state(
+                config=state_config,
+                dataset_name=str(experiment.get("dataset_name") or "locomo"),
+                sample_ids=sample_ids,
+                status=status,
+                run_id=str(run_id),
+                graph_stats=graph_stats,
+            ),
+        )
+        if status != "complete":
+            print(f"WARNING: graph state was saved as partial: {graph_state_path}")
     _write_resolved_config(
         output_dir,
         str(run_id),

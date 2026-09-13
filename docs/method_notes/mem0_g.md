@@ -1,4 +1,4 @@
-# Mem0G (mem0 + Kuzu 图记忆) 方法笔记
+# Mem0G (mem0 + 图记忆) 方法笔记
 
 ## 7B Neo4j 修复后 rerun（当前汇报结果）
 
@@ -65,6 +65,61 @@ cd /home/lhz/code/LLM-KnowledgeArena
 Mem0G = mem0 向量记忆 + Kuzu 嵌入式图记忆。mem0 的 `Memory` 类在启用 `graph_store` 后，会自动在 `add()` 时抽取实体和关系写入 Kuzu，在 `search()` 时同时搜索向量库和图谱，返回两路结果。
 
 mem0 的图记忆功能在 commit `a488e190`（"feat(oss): port v3 pipeline"）中被移除。本方法通过独立的 submodule `third_party/mem0-g` 使用移除前的版本（`ac9cdd48` + normalize patch `f37082f6`）。
+
+## Neo4j graph state 复用
+
+对于 Neo4j 后端，可以把 graph 构建和正式实验拆成两个阶段。`--save-graph-state` 保存的是一个小的
+JSON manifest（数据集、sample/user 范围、Neo4j URI/database 和构建元信息），Neo4j 中的节点和关系仍然
+是实际数据源；它不是把 Neo4j 导出成单个 vector-index 文件。加载时只做轻量的定位校验，再创建两个 runtime：
+
+1. vector-only runtime：重新执行 vector fact extraction、embedding 和 FAISS 写入；
+2. graph runtime：只连接已有 Neo4j，并在查询时调用 graph search，不执行 graph ingest。
+
+因此 load 模式可以省掉构建 graph 阶段的实体/关系抽取 LLM 调用，同时保持 vector 部分按当前实验重新处理。
+默认不加这两个参数仍然走原来的 legacy 路径，便于复现历史结果；state 模式只支持 Neo4j。
+
+先构建并保存 graph：
+
+```bash
+.venv-mem0_g/bin/python scripts/run_mem0_g_locomo.py \
+    --config configs/experiments/mem0_g_neo4j_locomo_rerun.yaml \
+    --save-graph-state /raid5/zhiyangli/neo4j/mem0_g/locomo-graph-v1.json
+```
+
+复用 graph、重新构建 vector 并运行实验：
+
+```bash
+.venv-mem0_g/bin/python scripts/run_mem0_g_locomo.py \
+    --config configs/experiments/mem0_g_neo4j_locomo_rerun.yaml \
+    --load-graph-state /raid5/zhiyangli/neo4j/mem0_g/locomo-graph-v1.json
+```
+
+加载校验包括：state schema/status、Neo4j backend 和 endpoint、数据集、请求 sample/user 覆盖范围。构建时的
+LLM、当前查询/回答 LLM、embedding、batch/infer 等运行配置不作为加载条件，因此可以由一个 LLM 构建 graph，
+再由另一个 LLM 复用。旧 state 中的 `graph_config_fingerprint` 仅作为构建元信息保留，不再参与硬匹配。
+只有 `status=complete` 的 state 才允许加载；Neo4j 容器、database 以及 state manifest 都需要保留，删除数据库
+本身无法由 manifest 恢复。
+
+DocQA 也使用同一套 `legacy/build/load` 分支。`scripts/run_document_qa_memory.py` 支持相同的
+`--save-graph-state PATH` / `--load-graph-state PATH` 参数；共享 corpus 的 state namespace 是
+`{dataset}::corpus::documents`，`--scope shared` 或 `--scope subset` 下只会对 corpus prepare 一次。
+load 模式会复用 Neo4j graph，同时为当前运行重新建立 vector-only runtime，因此换 answer/memory LLM 时仍可
+保持 vector 侧按当前配置重算。未传这两个参数时，DocQA 仍走原来的 legacy combined runtime。
+
+### 为什么仍然保留 complete 标记
+
+这里需要区分两种状态：单个 `add()`/document ingest 失败时，runner 可以记录错误并继续后续 batch 或 document；但
+graph state 一旦被标记为 `complete`，后续实验会把它当作已经构建好的事实来源，跳过 graph ingest。由于 Mem0-G
+的 vector/graph 写入不是一个可回滚的统一事务，某个 batch 可能已经写入部分节点、关系或 vector 后才失败。因此
+`complete` 仍然只应在构建过程没有观察到明确失败信号时写入。这里不再把运行配置 fingerprint 作为加载条件，避免
+阻止跨 LLM 复用一个已经定位明确的 Neo4j graph：
+
+- `entity_type` 缺失但使用 `unknown` fallback 时，实体仍会写入，不阻止 `complete`；
+- 非法 entity、非法 relation、单条 edge 写入失败、`graph_degraded`、vector batch 异常、prepare error 或缺失 sample
+  时，只允许保存为 `partial`，不能作为默认 load state；
+- `partial` 不会阻止当前 benchmark 完成，它只阻止该 manifest 被当作完整 graph 自动加载；
+- 这表示“没有观察到明确失败信号”，不等价于事务意义上的所有事实都已进入 Neo4j。尤其是 LLM 静默返回空抽取结果时，
+  上游目前不会抛出明确错误，仍需结合模型日志和抽取统计判断。
 
 ### 与 mem0 方法的差异
 
@@ -165,6 +220,7 @@ neo4j_database: neo4j
 
 ```text
 src/ragbench/methods/memory/mem0_g.py     # Mem0GConfig + Mem0GMemoryMethod
+src/ragbench/methods/memory/mem0_g_state.py # Neo4j graph state manifest / validation
     Mem0GConfig: 方法配置 dataclass，默认 enable_graph=True
     Mem0GMemoryMethod: 继承 RAGMethod
         _create_memory_runtime(): 创建带 graph_store 的 Memory 实例
