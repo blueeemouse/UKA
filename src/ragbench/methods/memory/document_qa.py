@@ -168,7 +168,11 @@ def fit_document_qa_answer_prompt(
                 "original_tokens": len(source_tokens),
                 "used_tokens": best_count,
             }
-        dropped_ranks = list(range(rank + 1, len(documents) + 1))
+            dropped_start = rank + 1
+        else:
+            # The overflowing document itself was not sent when no prefix fit.
+            dropped_start = rank
+        dropped_ranks = list(range(dropped_start, len(documents) + 1))
         break
 
     sent_prompt, sent_context = build_prompt(selected)

@@ -17,7 +17,7 @@ from .document_qa import (
     DOCUMENT_QA_ANSWER_PROMPT,
     DOCUMENT_QA_SYSTEM_PROMPT,
     document_turns,
-    format_document_qa_context,
+    fit_document_qa_answer_prompt,
     render_ingest_document,
     truncate_rendered_document,
 )
@@ -36,6 +36,8 @@ class AMemDocumentQAConfig(AMemConfig):
     ingest_tokenizer_model: str | None = None
     answer_system_prompt: str = DOCUMENT_QA_SYSTEM_PROMPT
     prompt_template: str = DOCUMENT_QA_ANSWER_PROMPT
+    answer_input_budget_tokens: int | None = None
+    answer_tokenizer_model: str | None = None
 
 
 class AMemDocumentQAMethod(AMemMemoryMethod):
@@ -69,6 +71,19 @@ class AMemDocumentQAMethod(AMemMemoryMethod):
 
             self._document_qa_ingest_tokenizer = AutoTokenizer.from_pretrained(model)
         return self._document_qa_ingest_tokenizer
+
+    def _answer_tokenizer(self):
+        budget = getattr(self.config, "answer_input_budget_tokens", None)
+        if budget is None:
+            return None
+        model = getattr(self.config, "answer_tokenizer_model", None) or self.config.memory_llm_model
+        if not hasattr(self, "_document_qa_answer_tokenizer"):
+            from transformers import AutoTokenizer
+
+            self._document_qa_answer_tokenizer = AutoTokenizer.from_pretrained(
+                model, local_files_only=True
+            )
+        return self._document_qa_answer_tokenizer
 
     def prepare_sample(self, sample: Sample) -> None:
         tokenizer = self._ingest_tokenizer()
@@ -116,8 +131,14 @@ class AMemDocumentQAMethod(AMemMemoryMethod):
         root_memories, context_memories, docs, _context, source_id_groups, search_ms = self._retrieve_context(
             query.question
         )
-        context = format_document_qa_context(docs) or "No retrieved documents."
-        prompt = self.config.prompt_template.format(context=context, question=query.question)
+        prompt, sent_docs, answer_budget_audit = fit_document_qa_answer_prompt(
+            docs,
+            question=query.question,
+            system_prompt=self.config.answer_system_prompt,
+            prompt_template=self.config.prompt_template,
+            tokenizer=self._answer_tokenizer(),
+            input_budget_tokens=getattr(self.config, "answer_input_budget_tokens", None),
+        )
 
         llm_t0 = time.perf_counter()
         response = self.answer_llm.complete(
@@ -132,6 +153,7 @@ class AMemDocumentQAMethod(AMemMemoryMethod):
             reasoning_steps=[
                 f"A-MEM dense root search returned {len(root_memories)} notes",
                 f"A-MEM context contains {len(context_memories)} notes",
+                f"A-MEM answer sends {len(sent_docs)} context documents",
             ],
             prompt=prompt,
             raw_completion=response.text,
@@ -145,9 +167,11 @@ class AMemDocumentQAMethod(AMemMemoryMethod):
                 "expand_linked_neighbors": self.config.expand_linked_neighbors,
                 "n_retrieved": len(root_memories),
                 "n_context_memories": len(context_memories),
+                "n_context_docs_sent": len(sent_docs),
                 "retrieved_source_id_groups": source_id_groups,
                 "search_latency_ms": search_ms,
                 "llm_latency_ms": llm_ms,
+                **answer_budget_audit,
                 **self._last_prepare_stats,
             },
         )

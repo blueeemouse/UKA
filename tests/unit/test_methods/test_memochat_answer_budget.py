@@ -62,3 +62,22 @@ def test_docqa_answer_budget_keeps_legacy_path_disabled_by_default():
     assert "a b c" in prompt
     assert audit["answer_input_budget_tokens"] is None
     assert audit["answer_request_input_tokens_before_budget"] is None
+
+
+def test_docqa_answer_budget_audits_fully_dropped_overflow_document():
+    documents = [
+        Document(doc_id="d1", text="alpha beta gamma"),
+        Document(doc_id="d2", text="delta epsilon"),
+    ]
+
+    _prompt, sent, audit = fit_document_qa_answer_prompt(
+        documents,
+        question="What is the answer?",
+        system_prompt="Answer from context.",
+        prompt_template="Context:\n{context}\nQuestion: {question}\nAnswer:",
+        tokenizer=_WhitespaceTokenizer(),
+        input_budget_tokens=10,
+    )
+
+    assert sent == []
+    assert audit["answer_context_dropped_doc_ranks"] == [1, 2]

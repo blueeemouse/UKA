@@ -16,7 +16,10 @@
 
 最终 answer 对齐 main 分支 Naive RAG：`top_k=5`、`temperature=0`、`max_tokens=128` 与
 `system + Context / Question / Answer` QA prompt。A-MEM 的 dense note retrieval 与可选 link expansion 仍按方法自身
-配置执行。
+配置执行。回答前会使用目标回答模型 tokenizer 对完整 chat request 做输入预算检查；当前
+`answer_input_budget_tokens=28000`，为 32K serving context 预留回答和格式开销。超限时只从检索结果尾部
+丢弃 evidence，必要时对第一个超限文档做 prefix 截断，不改变 A-MEM 的检索、note 添加或 link expansion。
+完整检索结果仍保留在 trace 中，并记录实际发送文档及 token 截断审计信息。
 
 ## Ingestion 语义
 
@@ -45,6 +48,31 @@ export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 .venv-amem/bin/python scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_hotpotqa.yaml --output-dir "$R" --llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1 &&
 .venv-amem/bin/python scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_triviaqa.yaml --output-dir "$R" --llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1
+```
+
+## MSRS-Story 重跑（2026-09-13，Qwen2.5-7B，8007）
+
+此前误用 `.venv-mem0` 运行 A-MEM；该环境没有 A-MEM 上游无条件导入的
+`litellm`，因此在 `prepare_corpus` 初始化阶段失败。A-MEM 应继续使用其既有的
+`.venv-amem` 环境。该环境的 PyTorch 为 CPU 版，所以本次 SentenceTransformer
+embedding 按既有 A-MEM 运行约定使用 CPU；`CUDA_VISIBLE_DEVICES` 不会将 CPU-only
+环境变为 GPU embedding。
+
+本次只重跑 A-MEM，使用独立 retry run ID；MSRS-Story test split 为 260 queries，
+共享 corpus 为 1,138 个 documents，LLM 使用 `8007`。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/amem_docqa_msrs_story.yaml \
+  --n-samples 260 --scope shared \
+  --output-dir "$R" \
+  --run-id amem_docqa__msrs_story__qwen25-7b__full__8007__20260913_retry \
+  --llm-base-url http://localhost:8007/v1 \
+  --memory-llm-base-url http://localhost:8007/v1 \
+  2>&1 | tee /tmp/amem-msrs-story-8007-retry.log
 ```
 
 ## 7B 正式运行：2WikiMultihopQA dev（n1000）

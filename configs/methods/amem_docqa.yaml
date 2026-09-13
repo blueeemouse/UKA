@@ -16,6 +16,11 @@ config:
   memory_embedding_model: /raid5/zhiyangli/model/all-MiniLM-L6-v2
   answer_max_tokens: 128
   temperature: 0.0
+  # Count the complete system+user request with the target Qwen tokenizer.
+  # A-MEM expansion can otherwise exceed the 32K serving context window.
+  # The fitting step only drops/truncates tail evidence; retrieval itself is unchanged.
+  answer_input_budget_tokens: 28000
+  answer_tokenizer_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
   reset_on_init: true
   expand_linked_neighbors: true
   max_linked_neighbors: 10
