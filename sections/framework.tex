@@ -1,216 +1,156 @@
 % Requires graphicx and tikz in the parent document.
-% Scope: knowledge stored outside LLM parameters. Choices are composable.
+% Scope: knowledge stored outside LLM parameters.
+% Construction forms and organization structures are composable dimensions.
 \begin{table*}[t]
     \centering
     \caption{
-        A unified design space for external knowledge in RAG and memory systems.
-        External refers to storage outside LLM parameters, including
-        document-sourced and interaction-derived knowledge.
-        The framework separates knowledge setup, construction and maintenance,
-        and query-time access and utilization. Knowledge arrival and update
-        regimes are independent of knowledge source.
+        A two-layer design space for external knowledge in RAG and memory systems.
+        Layer 1 covers knowledge construction, organization, and maintenance;
+        Layer 2 covers query processing, retrieval, evidence processing, and
+        generation/reasoning. Agentic control is a system property that can
+        operate across both layers.
     }
     \label{tab:simplified-design-space}
 
     \resizebox{\textwidth}{!}{%
     \begin{tikzpicture}[
-        setupblock/.style={
-            draw, rounded corners=2mm, thin, align=center,
-            text width=4.60cm, minimum height=2.15cm,
-            inner sep=4pt, fill=gray!5
+        constructionblock/.style={
+            draw, rounded corners=2mm, thin, align=left,
+            text width=9.55cm, minimum height=2.85cm,
+            inner sep=5pt, fill=gray!5
         },
-        writeblock/.style={
+        maintenanceblock/.style={
             draw, rounded corners=2mm, thin, align=center,
-            text width=6.25cm, minimum height=1.95cm,
+            text width=3.65cm, minimum height=2.05cm,
             inner sep=4pt, fill=gray!5
         },
         moduleblock/.style={
             draw, rounded corners=2mm, thin, align=center,
-            text width=4.60cm, minimum height=2.70cm,
+            text width=4.65cm, minimum height=3.35cm,
             inner sep=4pt, fill=gray!5
         },
-        moduletitle/.style={
-            align=center, font=\bfseries, text width=4.8cm
-        },
         layertitle/.style={align=center, font=\bfseries\large},
-        rowtitle/.style={
-            align=center, font=\bfseries\footnotesize,
-            rotate=90, text width=2.7cm
-        }
+        sectiontitle/.style={align=center, font=\bfseries}
     ]
-        \def\xA{-7.80}
-        \def\xB{-2.60}
-        \def\xC{ 2.60}
-        \def\xD{ 7.80}
-
-        \node[align=center, font=\bfseries\Large] at (0,15.25)
+        \node[align=center, font=\bfseries\Large] at (0,12.00)
             {\textsc{Unified External Knowledge Framework}};
 
-        % Part I: source, representation, and temporal regime are separate axes.
+        % Layer 1: persistent knowledge management.
         \draw[rounded corners=2mm, thick]
-            (-10.45,11.30) rectangle (10.45,14.65);
-        \draw[thick] (-10.45,13.70) -- (10.45,13.70);
-        \node[layertitle] at (0,14.15)
-            {\textsc{Part I: Knowledge Setup} $S$};
+            (-10.65,3.35) rectangle (10.65,11.45);
+        \draw[thick] (-10.65,10.55) -- (10.65,10.55);
+        \node[layertitle] at (0,11.00)
+            {\textsc{Layer 1: Knowledge Management}};
 
-        \node[setupblock] at (\xA,12.50) {
-            \textbf{Knowledge Source}\\[5pt]
+        \node[sectiontitle] at (0,10.10)
+            {K1: Knowledge Construction \& Organization};
+        \node[constructionblock] at (-5.20,8.15) {
+            \textbf{Knowledge Construction}\\[4pt]
+            \textit{What form is retained or extracted from raw information?}\\[6pt]
             \small
-            Documents / Databases\\
-            Interactions / Observations\\
-            Mixed Sources
+            \textbf{Raw:} Original documents, dialogues, or trajectories\\[4pt]
+            \textbf{Semantic:} Extracted facts or summaries\\[4pt]
+            \textbf{Structured:} Entities, relations, attributes, or time fields
         };
-        \node[setupblock] at (\xB,12.50) {
-            \textbf{Knowledge Unit}\\[5pt]
+        \node[constructionblock] at (5.20,8.15) {
+            \textbf{Knowledge Organization}\\[4pt]
+            \textit{How is the resulting knowledge organized?}\\[6pt]
             \small
-            Raw Chunks / Turns\\
-            Facts / Events / Summaries\\[3pt]
-            Metadata: Time, Scope, Provenance
-        };
-        \node[setupblock] at (\xC,12.50) {
-            \textbf{Knowledge Organization}\\[5pt]
-            \small
-            Flat\\
-            Hierarchical\\
-            Graph / Hybrid
-        };
-        \node[setupblock] at (\xD,12.50) {
-            \textbf{Arrival \& Update Regime}\\[5pt]
-            \small
-            Arrival: Batch / Incremental\\[3pt]
-            Updates: None / Append-only\\
-            Revision / Deletion
+            \textbf{Chunk:} Text blocks or sequences\\[4pt]
+            \textbf{Graph:} Nodes and relations\\[4pt]
+            \textbf{Tree:} Hierarchical, tree-based structures\\[4pt]
+            \textbf{Hybrid:} Combinations of Chunk, Graph, and Tree
         };
 
-        % Part II: persistent operations; systems need not support all choices.
+        \draw[thin] (-10.65,6.40) -- (10.65,6.40);
+        \node[sectiontitle] at (0,5.95) {K2: Knowledge Maintenance};
+        \node[maintenanceblock] at (-8.40,4.55) {
+            \textbf{Consolidation / Merge}\\[6pt]
+            \small
+            Integrate duplicate, related,\\
+            or fragmented knowledge
+        };
+        \node[maintenanceblock] at (-4.20,4.55) {
+            \textbf{Conflict Resolution}\\[6pt]
+            \small
+            Identify and handle\\
+            contradictory knowledge
+        };
+        \node[maintenanceblock] at (0,4.55) {
+            \textbf{Update / Revision}\\[6pt]
+            \small
+            Modify or replace existing\\
+            knowledge using new information
+        };
+        \node[maintenanceblock] at (4.20,4.55) {
+            \textbf{Temporal / Version}\\
+            \textbf{Management}\\[6pt]
+            \small
+            Track knowledge states\\
+            and versions over time
+        };
+        \node[maintenanceblock] at (8.40,4.55) {
+            \textbf{Forgetting / Eviction}\\[6pt]
+            \small
+            Delete or downweight knowledge\\
+            by importance, recency, usage,\\
+            or storage constraints
+        };
+
+        % Layer 2: functional modules, not a mandatory one-pass pipeline.
+        % E transforms query-local evidence; K2 changes persistent knowledge.
         \draw[rounded corners=2mm, thick]
-            (-10.45,7.75) rectangle (10.45,10.95);
-        \draw[thick] (-10.45,10.05) -- (10.45,10.05);
-        \node[layertitle] at (0,10.50)
-            {\textsc{Part II: Knowledge Construction \& Maintenance} $U$};
+            (-10.65,-1.85) rectangle (10.65,2.95);
+        \draw[thick] (-10.65,2.05) -- (10.65,2.05);
+        \node[layertitle] at (0,2.50)
+            {\textsc{Layer 2: Knowledge Retrieval \& Utilization}};
 
-        \node[writeblock] at (-6.95,8.85) {
-            \textbf{Construction}\\[5pt]
+        \node[moduleblock] at (-7.95,0.10) {
+            \textbf{Q: Query Processing}\\[6pt]
+            \textit{What to look for?}\\[8pt]
             \small
-            Segment / Extract / Summarize\\
-            Organize / Link / Index\\
-            Preserve Source Metadata
+            Preserve / Rewrite / Expand\\
+            Decompose / Plan\\[6pt]
+            Form search queries and subgoals
         };
-        \node[writeblock] at (0,8.85) {
-            \textbf{Maintenance}\\[5pt]
+        \node[moduleblock] at (-2.65,0.10) {
+            \textbf{R: Retrieval}\\[6pt]
+            \textit{Where and how to search?}\\[8pt]
             \small
-            Insert / Merge / Resolve Conflicts\\
-            Revise / Version / Forget\\
-            Refresh Indexes and Derived Units
+            Select Sources / Search Scope\\
+            Sparse / Dense / Hybrid Search\\
+            Graph / Tree Retrieval\\[6pt]
+            Acquire candidate knowledge
         };
-        \node[writeblock] at (6.95,8.85) {
-            \textbf{Persistent Knowledge State}\\[5pt]
-            $K_t = U_{S,\pi}(K_{t-1},x_t)$\\[5pt]
+        \node[moduleblock] at (2.65,0.10) {
+            \textbf{E: Evidence Processing}\\[6pt]
+            \textit{Which evidence to use?}\\[8pt]
             \small
-            $x_t$: Incoming Data or Update Event\\
-            Fixed Snapshot or Evolving State
+            Rerank / Filter / Fuse\\
+            Compress / Verify\\[6pt]
+            Prepare effective evidence\\
+            for reasoning and generation
         };
-
-        % Part III: execution patterns, not disjoint primitive inventories.
-        % Stateful or multi-step code alone does not imply agentic control.
-        \draw[rounded corners=2mm, thick]
-            (-10.45,-0.40) rectangle (10.45,7.40);
-        \draw[thick] (-10.45,6.55) -- (10.45,6.55);
-        \draw[thick] (-10.45,5.65) -- (10.45,5.65);
-        \draw[thick] (-10.45,2.60) -- (10.45,2.60);
-        \draw[thick] (-5.20,-0.40) -- (-5.20,6.55);
-        \draw[thick] (0,-0.40) -- (0,6.55);
-        \draw[thick] (5.20,-0.40) -- (5.20,6.55);
-
-        \node[layertitle] at (0,6.98)
-            {\textsc{Part III: Knowledge Access \& Utilization}};
-        \node[moduletitle] at (\xA,6.10) {Query Processing $Q$};
-        \node[moduletitle] at (\xB,6.10) {Retrieval $R$};
-        \node[moduletitle] at (\xC,6.10) {Evidence Processing $E$};
-        \node[moduletitle] at (\xD,6.10) {Reasoning \& Generation $G$};
-        \node[rowtitle] at (-11.05,4.15) {Fixed Execution};
-        \node[rowtitle] at (-11.05,1.10) {Feedback-driven Execution};
-
-        % Fixed execution may use LLM calls and multiple prescribed steps.
-        \node[moduleblock] at (\xA,4.15) {
-            \textbf{Direct / Prescribed Transformation}\\[5pt]
+        \node[moduleblock] at (7.95,0.10) {
+            \textbf{G: Generation / Reasoning}\\[6pt]
+            \textit{How to reason and answer?}\\[8pt]
             \small
-            Identity / Query Rewrite\\
-            Query Decomposition\\
-            Entity / Relation Extraction
-        };
-        \node[moduleblock] at (\xB,4.15) {
-            \textbf{Configured Retrieval}\\[5pt]
-            \small
-            BM25 / Dense / Hybrid\\
-            Tree / Graph Retrieval\\
-            Time / User / Session Filters
-        };
-        \node[moduleblock] at (\xC,4.15) {
-            \textbf{Prescribed Evidence Processing}\\[5pt]
-            \small
-            Select / Filter / Deduplicate\\
-            Rerank / Compress\\
-            Merge / Aggregate
-        };
-        \node[moduleblock] at (\xD,4.15) {
-            \textbf{Prescribed Answering}\\[5pt]
-            \small
-            Evidence-grounded Generation\\
-            Chain-of-Thought\\
-            Evidence Synthesis
+            Evidence-grounded Reasoning\\
+            Answer / Summarize / Synthesize\\
+            Draft / Revise\\[6pt]
+            Produce the task response
         };
 
-        % Feedback affects a subsequent operation or termination decision.
-        \node[moduleblock] at (\xA,1.10) {
-            \textbf{State-conditioned Query}\\[5pt]
-            \small
-            Reasoning / Draft / Observation\\
-            $\rightarrow$ Query Reformulation\\
-            or Follow-up Subqueries
-        };
-        \node[moduleblock] at (\xB,1.10) {
-            \textbf{Feedback-guided Retrieval}\\[5pt]
-            \small
-            Update Search Targets / Scope\\
-            Select Retriever / Tool\\
-            Continue or Stop Retrieval
-        };
-        \node[moduleblock] at (\xC,1.10) {
-            \textbf{Feedback-based Refinement}\\[5pt]
-            \small
-            Assess Sufficiency / Conflicts\\
-            Revise Evidence Selection\\
-            Request Additional Evidence
-        };
-        \node[moduleblock] at (\xD,1.10) {
-            \textbf{Feedback-guided Answering}\\[5pt]
-            \small
-            Interleave Reasoning and Retrieval\\
-            Revise Drafts Using New Evidence\\
-            Decide Whether to Continue
-        };
-
-        % Configuration/state distinction and cross-cutting control policy.
-        % Preserve the existing label for references in the parent document.
+        % Agentic is a cross-cutting property, not a fifth query-time module.
         \node[
-            draw, rounded corners=2mm, thin, align=center,
-            text width=20.35cm, minimum height=1.10cm,
-            inner sep=4pt, fill=gray!8
-        ] at (0,-1.20) {
-            \textbf{System Instance:}
-            $\mathcal{I}=\langle S,U,Q,R,E,G,\pi\rangle$
-            \quad subject to compatibility and resource constraints\\[4pt]
+            draw, dashed, rounded corners=2mm, thin, align=center,
+            text width=20.65cm, minimum height=1.35cm,
+            inner sep=5pt, fill=gray!8
+        ] at (0,-2.95) {
+            \textbf{Agentic Control: A System Property across K1, K2, Q, R, E, and G}\\[5pt]
             \small
-            $S$: Knowledge Setup \quad
-            $U$: Construction / Maintenance \quad
-            $\pi$: Control Policy across Write and Query Operations
-        };
-        \node[align=center, text width=20.6cm, font=\small] at (0,-2.30) {
-            $K_t$ is persistent knowledge; query-local working state is separate.
-            Agentic control uses intermediate observations to adapt subsequent operations.\\[3pt]
-            The same primitives can participate in fixed or feedback-driven execution;
-            arrival mode and the number of steps alone do not determine agency.
+            Use goals, intermediate observations, and feedback to select operations,\\
+            invoke tools, revisit stages, and decide when to stop.
         };
     \end{tikzpicture}%
     }
