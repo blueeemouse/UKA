@@ -21,15 +21,25 @@ IRCoT (Interleaving Retrieval with Chain-of-Thought) 来自 Trivedi et al.。核
 
 ## Memory Benchmark 迁移适配
 
-迁移自 main 分支 `src/ragbench/methods/process/ircot.py`（commit `975e27dd`）。
+memory bench 中的检索对象不是抽象的字符串，而是统一的 `Document`：
 
-### Prompt 适配
+- LoCoMo：每个对话 turn 一个 `Document`，`title` 是 session，`text` 是 speaker 和 turn 内容；
+- LongMemEval/MAB-LME：每个 session turn 一个 `Document`，`title` 是 session id，`text` 是 role 和内容；
+- runner 在 sample 级别调用 `prepare_sample()`，方法将这些 `Document` 建立为当前 sample 的检索 corpus。
 
-- **CoT 推理 prompt**（`COT_SYSTEM` / `COT_TEMPLATE`）：`"provided context"` → `"provided conversation history context"`；`"Context:"` → `"Conversation history context:"`。职责是生成从对话历史中推导出的单句事实推理。
-- **最终回答 prompt**（`ANSWER_SYSTEM` / `ANSWER_TEMPLATE`）：替换为 memory-aware `DEFAULT_SYSTEM` / `DEFAULT_PROMPT_TEMPLATE`，与 naive/rerank/subquery/adaptive 完全一致。IRCoT 的 template 额外包含 `{reasoning}` 字段用于传入累积 CoT 推理。
-- **上下文格式化**（`_format_context()`）：移除 `"Wikipedia Title:"` 前缀改为 `"Title:"`（与 naive_rag 保持一致）。
+因此可以沿用 main 的 paragraph/document 检索逻辑，但 evidence 的展示必须保留 session/turn 语义，不能使用 Wikipedia 领域文本。实际检查两个 benchmark 后，`Document.title` 都是 session 标识而不是语义标题：LoCoMo 使用 `session_1`、`session_2` 等，MAB-LME 使用 `session_0`、`session_1` 等；`Document.text` 则包含 speaker/role 和 turn 内容。
 
-### 2026-09-09 IRCoT 源码对齐（已实施）
+### Prompt 适配（memory-domain 保留）
+
+main 的 prompt 包含 HotpotQA/2Wiki 的 Wikipedia few-shot 示例和 `Wikipedia Title:` 指令；这些内容不直接迁移到 memory bench。已确定不使用：
+
+- Wikipedia few-shot 示例；
+- Wikipedia page title 指令；
+- 与 Wikipedia 页面检索绑定的额外指令。
+
+不使用 `Wikipedia Title:`；现有 memory evidence 的 `[i] Title: session_N` 格式可以继续保留。main 的 IRCoT prompt builder 本身也没有把 timestamp 加入 prompt，因此这里不存在需要迁移的 timestamp 逻辑。CoT 和最终回答均继续使用原来的 memory-domain prompt（包括原来的 conversation-history、Reasoning 和回答指令），只复用 main 的 completion transport；不迁移 Wikipedia few-shot。
+
+### 2026-09-09 IRCoT 控制流对齐（历史版本已实施）
 
 对齐参照：
 
@@ -46,15 +56,35 @@ IRCoT (Interleaving Retrieval with Chain-of-Thought) 来自 Trivedi et al.。核
 4. **恢复 answer marker**：CoT prompt 不再禁止最终答案标记；如果首句匹配源码使用的 `answer is` 模式（例如 `So the answer is: ...`），立即停止迭代。
 5. **保留硬上限**：达到 `max_steps` 时停止。空生成作为防御性停止条件，并在 trace 中记录停止原因。
 
-本次只对齐控制流和 prompt 所需的终止语义，不修改当前 memory benchmark 参数：`top_k=10`、`max_steps=4`、`max_context_docs=25`、`max_tokens_per_step=96`、`max_answer_tokens=128` 和 `temperature=0.0` 均保持不变。源码的 `retrieval_count`、`global_max_num_paras` 和默认最大句数不直接移植，因为当前方法使用的是本地 dense retriever 和 memory benchmark 配置。
+上述内容对应当前已经完成的 dense/chat 版本；后续 main 对齐会作为新的实现阶段，不覆盖历史结果的解释。
+
+### 2026-09-14 main 对齐（已实施）
+
+以下内容已经适配；prompt 的 memory-domain 文本保持原实现：
+
+1. **检索 backend**：DenseRetriever 改为 main 的标题+正文 BM25；保留 `top_k=10`，并保留当前 sample 级 prepare 生命周期。
+2. **query/filter 控制流**：继续使用原问题（移除 WH 词）和最近一条有效 reasoning 句作为 query；使用 main 的纯推理句过滤、WH 词过滤、近重复段落判断和长段落过滤实现。
+3. **文档合并**：累计 evidence 上限改为 15；新段落超过 600 词时跳过；title 和正文均高度相似的段落不重复追加。
+4. **句子切分**：项目 `.venv` 安装 `spacy==3.8.14` 和 `en_core_web_sm==3.8.0`，使用 main 同款 parser-backed 英文句子切分；只有模型/ spaCy 不可用时才回退到 spaCy `blank("en") + sentencizer` 或正则首句。
+5. **停止与答案抽取**：保留最大步数、空生成和 answer marker 停止；同时采用 main 的 `answer is` 匹配和最终答案抽取逻辑，支持带/不带冒号的形式。
+6. **LLM transport**：保持原 memory runner 的 Chat Completion（system + user prompt），因为原 prompt 在末尾包含生成说明/`Answer:`，不迁移 main 的 text-completion continuation 接口。
+7. **最终 reader**：保留原 memory-domain 最终回答 prompt，因此仍按原实现将累计 reasoning 放入 `Reasoning` 区域；不迁移 main 的 Wikipedia reader prompt。
+8. **参数**：`max_steps=10`、`max_context_docs=15`、`max_tokens_per_step=300`；`top_k=10` 和 `max_answer_tokens=128` 保持 memory bench 约定；`temperature=0.0` 保持不变。
+9. **ingest metadata**：继续保留现有 `prepare_with_metadata`、sample/corpus scope、prepare latency 和 token 字段。IRCoT prepare 不调用 LLM，因此 token 仍记录为 `not_applicable`/`null`。
+
+### Evidence 长度处理
+
+main 的 `para_to_text(title, para, 350)` 会在格式化 evidence 时把每段最多保留 350 个词；同时 `_merge_docs()` 会跳过超过 600 词的段落。这个设计主要服务于 Wikipedia paragraph：限制单个段落占用的上下文窗口，避免少数长段落挤压 few-shot、问题和生成预算。
+
+memory bench 不直接搬运 350 词截断：对话 turn 需要保留完整内容，尾部可能包含日期、数量或结论。只保留 main 的超过 600 词过滤。抽样检查中，LoCoMo 的最长 turn 为 81 词；MAB-LME 的一个样本最长 turn 为 648 词，其中 332 个 turn 超过 350 词、2 个超过 600 词，因此在 MAB 上强行截断会实际丢失不少尾部信息。当前 evidence 继续使用完整 memory turn。
 
 ### Ingest metadata
 
-`IRCoTRAG.prepare_sample()` 现在记录文档数、chunk 数以及 token 使用状态。IRCoT 的 prepare 阶段只执行 DenseRetriever 的 embedding/indexing，没有 LLM 调用，因此 `prepare_llm_*_tokens` 使用 `null`，并将 `prepare_token_usage_source` 标记为 `not_applicable`。
+`IRCoTRAG.prepare_sample()` 记录文档数、chunk 数以及 token 使用状态。历史 dense 版本的 prepare 阶段执行 embedding/indexing；目标 BM25 版本只执行本地索引。两者都不调用 LLM，因此 `prepare_llm_*_tokens` 使用 `null`，并将 `prepare_token_usage_source` 标记为 `not_applicable`。
 
 QA runner 会围绕实际的 `prepare_sample()` 或 `prepare_corpus()` 调用测量 `prepare_latency_ms`，并按生命周期写入 `metadata/{run_id}.jsonl`：逐题 corpus 每个 sample 一条，共享 corpus 每个 corpus 一条。汇总 metrics 同时记录 ingest record 数、错误数和 latency 总/平均值。
 
-CoT prompt 同时保留源码的问答结构和 memory benchmark 所需的 conversation-history 措辞；最终回答 prompt 沿用当前 memory-aware 约定。
+当前版本不使用 few-shot，prompt 文本沿用原来的 memory-domain CoT/reader prompt，runner 固定使用原来的 Chat Completion。
 
 ### Smoke validation（2026-09-09）
 
@@ -67,16 +97,42 @@ CoT prompt 同时保留源码的问答结构和 memory benchmark 所需的 conve
 | MultiHop-RAG QA | 1 / 1 | corpus | 397.23 ms | `not_applicable` |
 | GraphRAG-Bench medical QA | 1 / 1 | corpus | 346.53 ms | `not_applicable` |
 
-IRCoT 的 ingest 只执行本地 embedding/indexing，不调用 LLM，因此不会产生可从 LLM API 获取的 ingest token；metadata 仍明确记录 `prepare_token_usage_available=false`、`prepare_llm_call_count=0` 和各 token 字段为 `null`。回答阶段 token 仍记录在 trace 和 metrics 中。
+IRCoT 的 ingest 只执行本地 BM25 indexing，不调用 LLM，因此不会产生可从 LLM API 获取的 ingest token；metadata 仍明确记录 `prepare_token_usage_available=false`、`prepare_llm_call_count=0` 和各 token 字段为 `null`。回答阶段 token 仍记录在 trace 和 metrics 中。
 
-### 参数约定
+### Continuation smoke（2026-09-14，旧 dense 版本）
+
+使用 Qwen2.5-7B-Instruct（8006）的 `/completions` 接口，在 CPU embedding 环境下各运行 1 个 sample/问题；该 smoke 只验证 Completion transport、无 few-shot prompt、停止链路和 metadata 落盘，不代表正式效果。
+
+| 场景 | 结果 | CoT/回答 token | ingest latency | 备注 |
+|------|------|----------------|----------------|------|
+| LoCoMo | 请求成功，结果非空 | 20 | 1239.73 ms | 单题回答带有额外上下文片段，后续需调 prompt/抽取 |
+| MAB-LME | `50 hours/week`（gold `50`） | 124 | 5782.05 ms | 请求和最终回答链路正常 |
+
+LoCoMo run：`/tmp/ircot-continuation-smoke/ircot_continuation_locomo_smoke_cpu_20260914_retry`；MAB-LME run：`/tmp/ircot-continuation-smoke/ircot_continuation_mab_lme_smoke_cpu_20260914`。
+
+### BM25 + 原 memory prompt smoke（2026-09-14）
+
+使用 8006 的 Chat Completion 接口、main 对齐后的本地 BM25、原 memory-domain prompt，运行 1 个 LoCoMo sample/问题：
+
+| 场景 | 结果 | CoT/回答 token | ingest latency | ingest token |
+|------|------|----------------|----------------|--------------|
+| LoCoMo | 返回 `yesterday`，无 runner/API 错误 | 231 completion / 11320 prompt | 79.87 ms | `not_applicable`，0 calls |
+| MAB-LME | 返回 `50`，gold 为 `50` | 413 completion / 69528 prompt | 1483.87 ms | `not_applicable`，0 calls |
+
+临时 run：`/tmp/ircot-bm25-smoke/ircot_bm25_chat_locomo_smoke_20260914`、`/tmp/ircot-bm25-smoke/ircot_bm25_chat_mab_smoke_20260914`。该 smoke 同时确认 BM25 标题+正文检索、近重复/长段落过滤链路、原 prompt 和 sample 级 ingest metadata 均能工作。
+
+安装 `spacy==3.8.14` 后先用 spaCy fallback 各运行 1 个问题：LoCoMo 返回 `yesterday`（ingest `85.997 ms`），MAB-LME 返回 `50`（ingest `1667.621 ms`），两次均正常完成。随后已将 freeze 中的 `en_core_web_sm==3.8.0` 模型包安装到项目 `.venv`，当前 IRCoT 会实际加载 main 同款 parser-backed splitter；模型路径为 `.venv/lib/python3.11/site-packages/en_core_web_sm`。
+
+使用该模型再次进行 LoCoMo 1 题 smoke，返回仍为 `yesterday`，无错误，ingest latency 为 `215.723 ms`。
+
+### 参数约定（当前实现）
 
 | 参数 | 值 | 说明 |
 |------|---|------|
 | `top_k` | 10 | 每步检索 10 篇文档（与 naive 对齐） |
-| `max_steps` | 4 | 最多 4 轮检索-推理循环 |
-| `max_context_docs` | 25 | 累积上下文文档上限（10 × 2.5，保持 main 上相对 top_k 的比例） |
-| `max_tokens_per_step` | 96 | 每步 CoT 推理最大 tokens |
+| `max_steps` | 10 | 对齐 main 的最多检索-推理循环 |
+| `max_context_docs` | 15 | 对齐 main 的累计 evidence 上限 |
+| `max_tokens_per_step` | 300 | 对齐 main 的中间 CoT 最大 tokens |
 | `max_answer_tokens` | 128 | 最终回答最大 tokens |
 | `temperature` | 0.0 | 所有 LLM 调用 |
 
@@ -84,8 +140,10 @@ IRCoT 的 ingest 只执行本地 embedding/indexing，不调用 LLM，因此不�
 
 ### 运行命令
 
+以下命令使用当前 BM25/Chat Completion 入口；配置中的旧 embedder 字段暂时保留以兼容实验配置，但 IRCoT runner 不会加载 embedding 模型。
+
 ```bash
-# 7B LOCOMO (answer LLM port 8006, embedding device cuda:0)
+# 7B LOCOMO (answer LLM port 8006; IRCoT uses local BM25, no embedding service)
 source .venv/bin/activate && CUDA_VISIBLE_DEVICES=0 python scripts/run_ircot_rag_locomo.py \
   --config configs/experiments/ircot_rag_locomo.yaml \
   --llm-base-url http://localhost:8006/v1

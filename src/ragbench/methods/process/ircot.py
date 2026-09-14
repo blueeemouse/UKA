@@ -20,7 +20,12 @@ from dataclasses import dataclass
 from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
-from ...retrievers.dense import DenseRetriever
+from ...retrievers.bm25 import BM25Retriever
+from .ircot_source_helpers import (
+    is_para_closely_matching,
+    remove_reasoning_sentences,
+    remove_wh_words,
+)
 
 COT_SYSTEM = (
     "You are an iterative retrieval question-answering assistant. Generate one "
@@ -55,16 +60,11 @@ Reasoning:
 Question: {question}
 Answer:"""
 
-ANSWER_MARKER_RE = re.compile(r"\banswer\s+is\s*: ?", re.IGNORECASE)
-REASONING_STARTERS = ("thus ", "thus,", "so ", "so,", "that is,", "therefore", "hence")
-ARITHMETIC_REASONING_RE = re.compile(
-    r"(.*)(\d[\d,]*\.?\d+|\d+) ([+-]) (\d[\d,]*\.?\d+|\d+) = (\d[\d,]*\.?\d+|\d+)(.*)"
-)
-WH_WORDS = {"who", "what", "when", "where", "why", "which", "how", "does", "is"}
+ANSWER_PATTERN = re.compile(r".* answer is:? (.*)\.?", re.IGNORECASE)
 
 
 def _first_sentence(text: str) -> str:
-    """Return the first generated sentence, matching the source behavior."""
+    """Fallback sentence splitting for environments without the spaCy model."""
     text = re.sub(r"\s+", " ", text.strip())
     if not text:
         return ""
@@ -74,43 +74,51 @@ def _first_sentence(text: str) -> str:
     return text
 
 
-def _is_reasoning_sentence(sentence: str) -> bool:
-    """Match the source filter for sentences unsuitable as retrieval queries."""
-    normalized = sentence.strip().lower()
-    if any(normalized.startswith(starter) for starter in REASONING_STARTERS):
-        return True
-    return bool(ARITHMETIC_REASONING_RE.match(sentence))
-
-
-def _remove_reasoning_sentences(sentences: list[str]) -> list[str]:
-    return [sentence for sentence in sentences if not _is_reasoning_sentence(sentence)]
-
-
-def _remove_wh_words(text: str) -> str:
-    return " ".join(word for word in text.split(" ") if word.strip().lower() not in WH_WORDS)
-
-
 def _retrieval_query(question: str, generated_sentences: list[str]) -> str:
     """Use the latest valid generated sentence, falling back to the question."""
-    valid_sentences = _remove_reasoning_sentences(generated_sentences)
+    valid_sentences = remove_reasoning_sentences(generated_sentences)
     candidate = valid_sentences[-1].strip() if valid_sentences else question
-    return _remove_wh_words(candidate)
+    return remove_wh_words(candidate)
 
 
 def _has_answer_marker(sentence: str) -> bool:
-    return bool(ANSWER_MARKER_RE.search(sentence))
+    return bool(ANSWER_PATTERN.match(sentence.strip()))
+
+
+def _load_sentence_splitter(model_name: str):
+    """Load upstream's spaCy splitter, with a dependency-light spaCy fallback."""
+    try:
+        import importlib
+
+        import spacy
+
+        package = importlib.import_module(model_name)
+        nlp = package.load()
+    except (ImportError, OSError):
+        try:
+            nlp = spacy.blank("en")
+            nlp.add_pipe("sentencizer")
+        except (NameError, UnboundLocalError):
+            # Keep minimal environments without spaCy usable for unit tests.
+            def fallback(text: str) -> list[str]:
+                sentence = _first_sentence(text)
+                return [sentence] if sentence else []
+
+            return fallback
+    return lambda text: [sentence.text for sentence in nlp(text).sents]
 
 
 @dataclass
 class IRCoTConfig:
     method_name: str = "ircot"
     top_k: int = 10
-    max_steps: int = 4
-    max_context_docs: int = 25
+    max_steps: int = 10
+    max_context_docs: int = 15
     chunk_mode: str = "paragraph"
-    max_tokens_per_step: int = 96
+    max_tokens_per_step: int = 300
     max_answer_tokens: int = 128
     temperature: float = 0.0
+    spacy_model: str = "en_core_web_sm"
     cot_system_prompt: str = COT_SYSTEM
     cot_prompt_template: str = COT_TEMPLATE
     answer_system_prompt: str = ANSWER_SYSTEM
@@ -123,36 +131,26 @@ class IRCoTRAG(RAGMethod):
 
     def __init__(
         self,
-        retriever: DenseRetriever,
+        retriever: BM25Retriever,
         llm: LLMClient,
         config: IRCoTConfig | None = None,
+        *,
+        sentence_splitter=None,
     ):
         self.retriever = retriever
         self.llm = llm
         self.config = config or IRCoTConfig()
+        if self.config.chunk_mode != "paragraph":
+            raise ValueError("Memory IRCoT operates on paragraph/document chunks")
+        if min(self.config.top_k, self.config.max_steps, self.config.max_context_docs) <= 0:
+            raise ValueError("Retrieval and context budgets must be positive")
+        self.sentence_splitter = sentence_splitter or _load_sentence_splitter(
+            self.config.spacy_model
+        )
         self._last_prepare_stats: dict[str, object] = {}
 
     def _chunk(self, docs: list[Document]) -> list[Document]:
-        if self.config.chunk_mode == "paragraph":
-            return list(docs)
-        if self.config.chunk_mode == "sentence":
-            chunks: list[Document] = []
-            for d in docs:
-                sents = d.metadata.get("sentences") or [d.text]
-                for i, s in enumerate(sents):
-                    s = (s or "").strip()
-                    if not s:
-                        continue
-                    chunks.append(
-                        Document(
-                            doc_id=f"{d.doc_id}::{i}",
-                            text=s,
-                            title=d.title,
-                            metadata={"parent_doc_id": d.doc_id, "sent_id": i},
-                        )
-                    )
-            return chunks
-        raise ValueError(f"Unknown chunk_mode: {self.config.chunk_mode}")
+        return list(docs)
 
     def prepare_sample(self, sample: Sample) -> None:
         chunks = self._chunk(sample.context_docs)
@@ -176,15 +174,20 @@ class IRCoTRAG(RAGMethod):
         return "\n\n".join(parts)
 
     def _merge_docs(self, current: list[Document], new_docs: list[Document]) -> list[Document]:
-        seen = {d.doc_id for d in current}
         merged = list(current)
+        titles = [d.title or d.doc_id for d in merged]
+        paragraphs = [d.text for d in merged]
         for doc in new_docs:
-            if doc.doc_id in seen:
-                continue
-            merged.append(doc)
-            seen.add(doc.doc_id)
             if len(merged) >= self.config.max_context_docs:
                 break
+            if len(doc.text.split(" ")) > 600:
+                continue
+            title = doc.title or doc.doc_id
+            if is_para_closely_matching(titles, paragraphs, title, doc.text):
+                continue
+            merged.append(doc)
+            titles.append(title)
+            paragraphs.append(doc.text)
         return merged
 
     def answer(self, query: Query) -> tuple[Answer, Trace]:
@@ -200,6 +203,7 @@ class IRCoTRAG(RAGMethod):
         retrieval_query = _retrieval_query(query.question, [])
         for step in range(1, self.config.max_steps + 1):
             docs = self.retriever.search(retrieval_query, top_k=self.config.top_k)
+            before_doc_ids = {d.doc_id for d in retrieved}
             retrieved = self._merge_docs(retrieved, docs)
             retrieval_rounds.append(
                 {
@@ -207,18 +211,22 @@ class IRCoTRAG(RAGMethod):
                     "query": retrieval_query,
                     "doc_ids": [d.doc_id for d in docs],
                     "scores": [d.score for d in docs],
+                    "new_doc_ids": [
+                        d.doc_id for d in retrieved if d.doc_id not in before_doc_ids
+                    ],
+                    "context_doc_count": len(retrieved),
                 }
             )
 
             context = self._format_context(retrieved)
             reasoning = " ".join(reasoning_steps).strip()
-            cot_prompt = self.config.cot_prompt_template.format(
+            cot_body = self.config.cot_prompt_template.format(
                 context=context,
                 question=query.question,
                 reasoning=reasoning or "(none)",
             )
             resp = self.llm.complete(
-                cot_prompt,
+                cot_body,
                 system=self.config.cot_system_prompt,
                 max_tokens=self.config.max_tokens_per_step,
                 temperature=self.config.temperature,
@@ -226,7 +234,8 @@ class IRCoTRAG(RAGMethod):
             prompt_tokens += resp.prompt_tokens
             completion_tokens += resp.completion_tokens
 
-            sentence = _first_sentence(resp.text)
+            sentences = self.sentence_splitter(resp.text.strip())
+            sentence = sentences[0].strip() if sentences else ""
             raw_generations.append(resp.text)
             if not sentence:
                 stop_reason = "empty_generation"
@@ -242,13 +251,13 @@ class IRCoTRAG(RAGMethod):
 
         context = self._format_context(retrieved)
         reasoning = " ".join(reasoning_steps).strip()
-        final_prompt = self.config.answer_prompt_template.format(
+        final_body = self.config.answer_prompt_template.format(
             context=context,
-            reasoning=reasoning or "(none)",
             question=query.question,
+            reasoning=reasoning or "(none)",
         )
         final_resp = self.llm.complete(
-            final_prompt,
+            final_body,
             system=self.config.answer_system_prompt,
             max_tokens=self.config.max_answer_tokens,
             temperature=self.config.temperature,
@@ -257,14 +266,19 @@ class IRCoTRAG(RAGMethod):
         completion_tokens += final_resp.completion_tokens
         raw_generations.append("FINAL: " + final_resp.text)
 
-        final_answer = final_resp.text.strip().strip(" .\"'")
+        raw_answer = final_resp.text.strip()
+        match = ANSWER_PATTERN.match(raw_answer)
+        final_answer = match.group(1) if match else raw_answer
+        if final_answer.endswith("."):
+            final_answer = final_answer[:-1]
+        final_answer = final_answer.strip(" .\"'")
 
         total_ms = (time.perf_counter() - t0) * 1000.0
         trace = Trace(
             retrieved_docs=retrieved,
             reasoning_steps=reasoning_steps,
             tool_calls=retrieval_rounds,
-            prompt=final_prompt,
+            prompt=final_body,
             raw_completion="\n\n".join(raw_generations),
             token_usage={
                 "prompt_tokens": prompt_tokens,

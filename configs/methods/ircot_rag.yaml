@@ -4,9 +4,9 @@ class: ragbench.methods.process.ircot:IRCoTRAG
 config:
   method_name: ircot
   top_k: 10
-  max_steps: 4
-  max_context_docs: 25
+  max_steps: 10
+  max_context_docs: 15
   chunk_mode: paragraph
-  max_tokens_per_step: 96
+  max_tokens_per_step: 300
   max_answer_tokens: 128
   temperature: 0.0

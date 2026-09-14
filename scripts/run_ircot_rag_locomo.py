@@ -30,7 +30,7 @@ from ragbench.data.loaders.locomo import load_locomo
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.methods.process.ircot import IRCoTConfig, IRCoTRAG
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
-from ragbench.retrievers.dense import DenseRetriever
+from ragbench.retrievers.bm25 import BM25Retriever
 
 
 def _load_yaml(path: str | Path) -> dict[str, Any]:
@@ -248,8 +248,8 @@ def main() -> int:
     samples = load_locomo(dataset_config["path"], n_samples=dataset_config.get("n_samples"))
     print(f"Loaded {len(samples)} samples")
 
-    print(f"Loading embedding model: {embedder_config.get('model_name_or_path')}")
-    retriever = DenseRetriever(**embedder_config)
+    print("Using local title+text BM25 retriever (no embedding service required)")
+    retriever = BM25Retriever()
 
     print(f"Connecting answer LLM at {llm_config.get('base_url')} (model={llm_config.get('model')})")
     answer_llm = LocalVLLMClient(**llm_config)

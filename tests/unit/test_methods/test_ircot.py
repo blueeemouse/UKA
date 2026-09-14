@@ -48,7 +48,7 @@ class _FakeLLM(LLMClient):
         return LLMResponse(self.responses.pop(0), prompt_tokens=3, completion_tokens=2)
 
 
-def _method(llm: _FakeLLM, max_steps: int = 4) -> tuple[IRCoTRAG, _FakeRetriever]:
+def _method(llm: _FakeLLM, max_steps: int = 10) -> tuple[IRCoTRAG, _FakeRetriever]:
     retriever = _FakeRetriever()
     method = IRCoTRAG(
         retriever,
@@ -100,7 +100,7 @@ def test_empty_generation_is_a_defensive_stop() -> None:
     assert trace.extra["stop_reason"] == "empty_generation"
 
 
-def test_prepare_records_dense_indexing_metadata_without_llm_tokens() -> None:
+def test_prepare_records_bm25_indexing_metadata_without_llm_tokens() -> None:
     llm = _FakeLLM([])
     method, retriever = _method(llm)
     sample = Sample(
@@ -119,3 +119,34 @@ def test_prepare_records_dense_indexing_metadata_without_llm_tokens() -> None:
     assert metadata["prepare_token_usage_available"] is False
     assert metadata["prepare_token_usage_source"] == "not_applicable"
     assert metadata["prepare_llm_prompt_tokens"] is None
+
+
+def test_source_alignment_defaults_and_memory_prompt_are_retained() -> None:
+    llm = _FakeLLM(["So the answer is: fact.", "final answer"])
+    method, _ = _method(llm)
+
+    assert method.config.max_steps == 10
+    assert method.config.max_context_docs == 15
+    assert method.config.max_tokens_per_step == 300
+    assert method.config.max_answer_tokens == 128
+
+    method.answer(Query("q1", "What happened?"))
+    assert "Conversation history context:" in llm.calls[0]["prompt"]
+    assert "Generate exactly one next factual reasoning sentence" in llm.calls[0]["prompt"]
+    assert "Reasoning:" in llm.calls[-1]["prompt"]
+    assert llm.calls[0]["system"] == method.config.cot_system_prompt
+
+
+def test_merge_docs_filters_long_and_near_duplicate_paragraphs() -> None:
+    llm = _FakeLLM([])
+    method, _ = _method(llm)
+    current = [Document(doc_id="d1", title="session_1", text="A useful memory.")]
+    new_docs = [
+        Document(doc_id="d2", title="session_1", text="A useful memory."),
+        Document(doc_id="d3", title="session_1", text="A different memory."),
+        Document(doc_id="d4", title="session_1", text="word " * 601),
+    ]
+
+    merged = method._merge_docs(current, new_docs)
+
+    assert [doc.doc_id for doc in merged] == ["d1", "d3"]

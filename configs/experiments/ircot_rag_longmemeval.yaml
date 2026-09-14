@@ -1,5 +1,5 @@
 name: ircot__longmemeval__qwen25-7b-instruct
-description: Full LongMemEval run for IRCoT RAG using local Qwen2.5-7B-Instruct vLLM and local embedding.
+description: Full LongMemEval run for IRCoT RAG using local Qwen2.5-7B-Instruct vLLM and local BM25.
 dataset_name: longmemeval
 method:
   ref: configs/methods/ircot_rag.yaml

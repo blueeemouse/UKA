@@ -1,5 +1,5 @@
 name: ircot__locomo__qwen25-7b-instruct
-description: Full LOCOMO run for IRCoT RAG using local Qwen2.5-7B-Instruct vLLM and local embedding.
+description: Full LOCOMO run for IRCoT RAG using local Qwen2.5-7B-Instruct vLLM and local BM25.
 dataset_name: locomo
 method:
   ref: configs/methods/ircot_rag.yaml
