@@ -1,0 +1,217 @@
+% Requires graphicx and tikz in the parent document.
+% Scope: knowledge stored outside LLM parameters. Choices are composable.
+\begin{table*}[t]
+    \centering
+    \caption{
+        A unified design space for external knowledge in RAG and memory systems.
+        External refers to storage outside LLM parameters, including
+        document-sourced and interaction-derived knowledge.
+        The framework separates knowledge setup, construction and maintenance,
+        and query-time access and utilization. Knowledge arrival and update
+        regimes are independent of knowledge source.
+    }
+    \label{tab:simplified-design-space}
+
+    \resizebox{\textwidth}{!}{%
+    \begin{tikzpicture}[
+        setupblock/.style={
+            draw, rounded corners=2mm, thin, align=center,
+            text width=4.60cm, minimum height=2.15cm,
+            inner sep=4pt, fill=gray!5
+        },
+        writeblock/.style={
+            draw, rounded corners=2mm, thin, align=center,
+            text width=6.25cm, minimum height=1.95cm,
+            inner sep=4pt, fill=gray!5
+        },
+        moduleblock/.style={
+            draw, rounded corners=2mm, thin, align=center,
+            text width=4.60cm, minimum height=2.70cm,
+            inner sep=4pt, fill=gray!5
+        },
+        moduletitle/.style={
+            align=center, font=\bfseries, text width=4.8cm
+        },
+        layertitle/.style={align=center, font=\bfseries\large},
+        rowtitle/.style={
+            align=center, font=\bfseries\footnotesize,
+            rotate=90, text width=2.7cm
+        }
+    ]
+        \def\xA{-7.80}
+        \def\xB{-2.60}
+        \def\xC{ 2.60}
+        \def\xD{ 7.80}
+
+        \node[align=center, font=\bfseries\Large] at (0,15.25)
+            {\textsc{Unified External Knowledge Framework}};
+
+        % Part I: source, representation, and temporal regime are separate axes.
+        \draw[rounded corners=2mm, thick]
+            (-10.45,11.30) rectangle (10.45,14.65);
+        \draw[thick] (-10.45,13.70) -- (10.45,13.70);
+        \node[layertitle] at (0,14.15)
+            {\textsc{Part I: Knowledge Setup} $S$};
+
+        \node[setupblock] at (\xA,12.50) {
+            \textbf{Knowledge Source}\\[5pt]
+            \small
+            Documents / Databases\\
+            Interactions / Observations\\
+            Mixed Sources
+        };
+        \node[setupblock] at (\xB,12.50) {
+            \textbf{Knowledge Unit}\\[5pt]
+            \small
+            Raw Chunks / Turns\\
+            Facts / Events / Summaries\\[3pt]
+            Metadata: Time, Scope, Provenance
+        };
+        \node[setupblock] at (\xC,12.50) {
+            \textbf{Knowledge Organization}\\[5pt]
+            \small
+            Flat\\
+            Hierarchical\\
+            Graph / Hybrid
+        };
+        \node[setupblock] at (\xD,12.50) {
+            \textbf{Arrival \& Update Regime}\\[5pt]
+            \small
+            Arrival: Batch / Incremental\\[3pt]
+            Updates: None / Append-only\\
+            Revision / Deletion
+        };
+
+        % Part II: persistent operations; systems need not support all choices.
+        \draw[rounded corners=2mm, thick]
+            (-10.45,7.75) rectangle (10.45,10.95);
+        \draw[thick] (-10.45,10.05) -- (10.45,10.05);
+        \node[layertitle] at (0,10.50)
+            {\textsc{Part II: Knowledge Construction \& Maintenance} $U$};
+
+        \node[writeblock] at (-6.95,8.85) {
+            \textbf{Construction}\\[5pt]
+            \small
+            Segment / Extract / Summarize\\
+            Organize / Link / Index\\
+            Preserve Source Metadata
+        };
+        \node[writeblock] at (0,8.85) {
+            \textbf{Maintenance}\\[5pt]
+            \small
+            Insert / Merge / Resolve Conflicts\\
+            Revise / Version / Forget\\
+            Refresh Indexes and Derived Units
+        };
+        \node[writeblock] at (6.95,8.85) {
+            \textbf{Persistent Knowledge State}\\[5pt]
+            $K_t = U_{S,\pi}(K_{t-1},x_t)$\\[5pt]
+            \small
+            $x_t$: Incoming Data or Update Event\\
+            Fixed Snapshot or Evolving State
+        };
+
+        % Part III: execution patterns, not disjoint primitive inventories.
+        % Stateful or multi-step code alone does not imply agentic control.
+        \draw[rounded corners=2mm, thick]
+            (-10.45,-0.40) rectangle (10.45,7.40);
+        \draw[thick] (-10.45,6.55) -- (10.45,6.55);
+        \draw[thick] (-10.45,5.65) -- (10.45,5.65);
+        \draw[thick] (-10.45,2.60) -- (10.45,2.60);
+        \draw[thick] (-5.20,-0.40) -- (-5.20,6.55);
+        \draw[thick] (0,-0.40) -- (0,6.55);
+        \draw[thick] (5.20,-0.40) -- (5.20,6.55);
+
+        \node[layertitle] at (0,6.98)
+            {\textsc{Part III: Knowledge Access \& Utilization}};
+        \node[moduletitle] at (\xA,6.10) {Query Processing $Q$};
+        \node[moduletitle] at (\xB,6.10) {Retrieval $R$};
+        \node[moduletitle] at (\xC,6.10) {Evidence Processing $E$};
+        \node[moduletitle] at (\xD,6.10) {Reasoning \& Generation $G$};
+        \node[rowtitle] at (-11.05,4.15) {Fixed Execution};
+        \node[rowtitle] at (-11.05,1.10) {Feedback-driven Execution};
+
+        % Fixed execution may use LLM calls and multiple prescribed steps.
+        \node[moduleblock] at (\xA,4.15) {
+            \textbf{Direct / Prescribed Transformation}\\[5pt]
+            \small
+            Identity / Query Rewrite\\
+            Query Decomposition\\
+            Entity / Relation Extraction
+        };
+        \node[moduleblock] at (\xB,4.15) {
+            \textbf{Configured Retrieval}\\[5pt]
+            \small
+            BM25 / Dense / Hybrid\\
+            Tree / Graph Retrieval\\
+            Time / User / Session Filters
+        };
+        \node[moduleblock] at (\xC,4.15) {
+            \textbf{Prescribed Evidence Processing}\\[5pt]
+            \small
+            Select / Filter / Deduplicate\\
+            Rerank / Compress\\
+            Merge / Aggregate
+        };
+        \node[moduleblock] at (\xD,4.15) {
+            \textbf{Prescribed Answering}\\[5pt]
+            \small
+            Evidence-grounded Generation\\
+            Chain-of-Thought\\
+            Evidence Synthesis
+        };
+
+        % Feedback affects a subsequent operation or termination decision.
+        \node[moduleblock] at (\xA,1.10) {
+            \textbf{State-conditioned Query}\\[5pt]
+            \small
+            Reasoning / Draft / Observation\\
+            $\rightarrow$ Query Reformulation\\
+            or Follow-up Subqueries
+        };
+        \node[moduleblock] at (\xB,1.10) {
+            \textbf{Feedback-guided Retrieval}\\[5pt]
+            \small
+            Update Search Targets / Scope\\
+            Select Retriever / Tool\\
+            Continue or Stop Retrieval
+        };
+        \node[moduleblock] at (\xC,1.10) {
+            \textbf{Feedback-based Refinement}\\[5pt]
+            \small
+            Assess Sufficiency / Conflicts\\
+            Revise Evidence Selection\\
+            Request Additional Evidence
+        };
+        \node[moduleblock] at (\xD,1.10) {
+            \textbf{Feedback-guided Answering}\\[5pt]
+            \small
+            Interleave Reasoning and Retrieval\\
+            Revise Drafts Using New Evidence\\
+            Decide Whether to Continue
+        };
+
+        % Configuration/state distinction and cross-cutting control policy.
+        % Preserve the existing label for references in the parent document.
+        \node[
+            draw, rounded corners=2mm, thin, align=center,
+            text width=20.35cm, minimum height=1.10cm,
+            inner sep=4pt, fill=gray!8
+        ] at (0,-1.20) {
+            \textbf{System Instance:}
+            $\mathcal{I}=\langle S,U,Q,R,E,G,\pi\rangle$
+            \quad subject to compatibility and resource constraints\\[4pt]
+            \small
+            $S$: Knowledge Setup \quad
+            $U$: Construction / Maintenance \quad
+            $\pi$: Control Policy across Write and Query Operations
+        };
+        \node[align=center, text width=20.6cm, font=\small] at (0,-2.30) {
+            $K_t$ is persistent knowledge; query-local working state is separate.
+            Agentic control uses intermediate observations to adapt subsequent operations.\\[3pt]
+            The same primitives can participate in fixed or feedback-driven execution;
+            arrival mode and the number of steps alone do not determine agency.
+        };
+    \end{tikzpicture}%
+    }
+\end{table*}
