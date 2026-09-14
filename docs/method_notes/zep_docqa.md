@@ -540,6 +540,85 @@ cd /home/lhz/code/LLM-KnowledgeArena
   --load-graph-state /raid5/lhz/neo4j/zep/2wikimultihopqa/qwen25-7b/run-8009-20260911/graph_state.json
 ```
 
+## NQ-REAR / MSRS-Story 实验（2026-09-13 起，NQ LLM 8006，MSRS LLM 8010）
+
+本轮运行两个 shared-corpus benchmark：NQ-REAR 的 1,000 道题和 MSRS-Story test split 的 260 道题。
+两者使用独立的 experiment YAML、Neo4j 容器和 graph data 目录；现在由不同的 LLM 并行运行，并各自使用独立
+embedding API。两套配置均显式关闭 community search，QA context 配额仍为 `2/2/1/0`，每个启用的 Graphiti
+scope 的候选检索 limit 由配置中的 `top_k=5` 控制。
+
+配置文件：
+
+- `configs/experiments/zep_docqa_nq_rear.yaml`：NQ-REAR，LLM `8006`、embedding `8016`、Neo4j Bolt `7728`；
+- `configs/experiments/zep_docqa_msrs_story.yaml`：MSRS-Story，LLM `8010`、embedding `8018`、Neo4j Bolt `7729`。
+
+NQ-REAR 使用已经运行的 Qwen2.5-7B-Instruct `8006`，MSRS-Story 使用已经运行的同一模型 `8010`。两个
+embedding 均使用本项目 `.venv-zep` 环境中的 `all-MiniLM-L6-v2`（384 维），监听在物理 GPU 7，但分别位于
+不同 tmux session：NQ 使用 `embedding-zep-nq-msrs-gpu7` 的 `nq-msrs-8016` window，MSRS 使用
+`embedding-zep-msrs-story-gpu7` 的 `msrs-story-8018` window。
+
+```bash
+tmux new-session -d -s embedding-zep-nq-msrs-gpu7 -n nq-msrs-8016 -c /home/lhz/code/LLM-KnowledgeArena \
+  'CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-zep/bin/python -u scripts/serve_openai_embeddings.py --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --host 127.0.0.1 --port 8016 --device cuda:0'
+
+tmux new-session -d -s embedding-zep-msrs-story-gpu7 -n msrs-story-8018 -c /home/lhz/code/LLM-KnowledgeArena \
+  'CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-zep/bin/python -u scripts/serve_openai_embeddings.py --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --host 127.0.0.1 --port 8018 --device cuda:0'
+```
+
+两个 embedding API 均已通过实际 `/v1/embeddings` 请求验证，返回 384 维向量；NQ 使用 `8016`，MSRS 使用 `8018`。
+
+Neo4j 分别使用以下 bind-mounted 目录；`graph_state.json` 只保存后续 load-only 所需的 URI/database/group id，真正的
+Graphiti nodes、edges、episodes 保存在对应的 `data` 目录：
+
+```bash
+NQ_ROOT=/raid5/lhz/neo4j/zep/nq-rear/qwen25-7b-8006-20260913
+MSRS_ROOT=/raid5/lhz/neo4j/zep/msrs-story/qwen25-7b-8006-20260913
+mkdir -p "$NQ_ROOT/data" "$NQ_ROOT/logs" "$MSRS_ROOT/data" "$MSRS_ROOT/logs"
+
+docker run -d --name neo4j-zep-nq-rear-qwen25-7b-8006 \
+  -p 7728:7687 -p 7528:7474 \
+  -e NEO4J_AUTH=neo4j/neo4jneo4j \
+  -e NEO4J_dbms_transaction_timeout=300s -e NEO4J_db_transaction_timeout=300s \
+  -v "$NQ_ROOT/data:/data" -v "$NQ_ROOT/logs:/logs" neo4j:5
+
+docker run -d --name neo4j-zep-msrs-story-qwen25-7b-8006 \
+  -p 7729:7687 -p 7529:7474 \
+  -e NEO4J_AUTH=neo4j/neo4jneo4j \
+  -e NEO4J_dbms_transaction_timeout=300s -e NEO4J_db_transaction_timeout=300s \
+  -v "$MSRS_ROOT/data:/data" -v "$MSRS_ROOT/logs:/logs" neo4j:5
+```
+
+两个 Neo4j 容器均已验证为 `neo4j online`。MSRS 的 Neo4j 容器虽然名称和 data 路径沿用了最初准备时的
+`8006` 标识，但此前一直是空库；本次 LLM 改为 `8010` 不需要重启或重建它，仍连接 Bolt `7729`。
+
+NQ-REAR 的原始串行命令曾通过 `tmux send-keys` 发送到 `zep-qa-nq-msrs-8006:serial-run`；随后安装 guard，
+让该 pane 在 NQ 结束后关闭，阻止串行命令中的 MSRS 段启动。NQ 仍在原进程中运行，完整日志写入
+`/tmp/zep-qa-nq-msrs-8006.log`。原始命令保留如下，便于审计：
+
+```bash
+set -o pipefail; cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+mkdir -p /raid5/lhz/neo4j/zep/nq-rear/qwen25-7b-8006-20260913/state /raid5/lhz/neo4j/zep/msrs-story/qwen25-7b-8006-20260913/state
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_nq_rear.yaml --n-samples 1000 --scope shared --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/zep-nq-rear-qwen25-7b-8006 --llm-base-url http://127.0.0.1:8006/v1 --neo4j-uri bolt://127.0.0.1:7728 --save-graph-state /raid5/lhz/neo4j/zep/nq-rear/qwen25-7b-8006-20260913/state/graph_state.json 2>&1 | tee /tmp/zep-qa-nq-msrs-8006.log && \
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_msrs_story.yaml --n-samples 260 --scope shared --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/zep-msrs-story-qwen25-7b-8006 --llm-base-url http://127.0.0.1:8006/v1 --neo4j-uri bolt://127.0.0.1:7729 --save-graph-state /raid5/lhz/neo4j/zep/msrs-story/qwen25-7b-8006-20260913/state/graph_state.json 2>&1 | tee -a /tmp/zep-qa-nq-msrs-8006.log
+```
+
+NQ runner 的当前进程为 `2501425`，guard 位于同一 session 的 `cancel-msrs-after-nq` window；guard 仅在该
+NQ 进程退出后关闭 `serial-run` pane。
+
+MSRS-Story 已改为独立并行运行，使用单独的 tmux session `zep-msrs-story-8010` 的 `run` window，日志写入
+`/tmp/zep-msrs-story-8010.log`，实际命令为：
+
+```bash
+set -o pipefail; cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+.venv-zep/bin/python -u scripts/run_zep_document_qa.py --config configs/experiments/zep_docqa_msrs_story.yaml --n-samples 260 --scope shared --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/zep-msrs-story-qwen25-7b-8010 --llm-base-url http://127.0.0.1:8010/v1 --neo4j-uri bolt://127.0.0.1:7729 --save-graph-state /raid5/lhz/neo4j/zep/msrs-story/qwen25-7b-8006-20260913/state/graph_state.json 2>&1 | tee /tmp/zep-msrs-story-8010.log
+```
+
+NQ-REAR 运行完成后，其 graph state 写入 NQ 的 `state/graph_state.json`；MSRS-Story 的 graph state 写入
+MSRS 的同名 `state/graph_state.json`。后续复用时保留对应 Neo4j 容器或重新挂载同一 `data` 目录，并将相应
+命令替换为 `--load-graph-state`。两个 benchmark 不能交叉使用对方的 state 或 Neo4j data 目录。
+
 ## MultiHop-RAG 正式运行（共享 corpus，n1000，Qwen 7B）
 
 MultiHop-RAG 使用独立 Neo4j `neo4j-zep-docqa-multihoprag`（Bolt `7710`，HTTP `7510`）和独立 embedding API `7991`；answer/memory LLM 使用 `8008`。
