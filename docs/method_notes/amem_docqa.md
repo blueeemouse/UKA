@@ -75,6 +75,56 @@ R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
   2>&1 | tee /tmp/amem-msrs-story-8007-retry.log
 ```
 
+## MSRS-Story 重跑：A-MEM token fitting 后接 Mem0（2026-09-13，8007）
+
+本轮使用回答前完整 prompt token fitting。A-MEM 仍使用 `.venv-amem`；该环境为 CPU-only PyTorch，
+因此不强制切换 embedding 设备。随后串行运行 Mem0，使用 `.venv-mem0` 和本地 `all-MiniLM-L6-v2`，
+通过 `CUDA_VISIBLE_DEVICES=7` 让其在 CUDA 可用时使用 GPU7。Mem0 使用 FAISS 本地存储，不需要额外的
+embedding API、Neo4j 或 Docker 服务。两个任务共用 8007，但严格串行。
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+status=0
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/amem_docqa_msrs_story.yaml \
+  --n-samples 260 --scope shared \
+  --output-dir "$R" \
+  --run-id amem_docqa__msrs_story__qwen25-7b__full__8007__20260913_tokenfit \
+  --llm-base-url http://localhost:8007/v1 \
+  --memory-llm-base-url http://localhost:8007/v1 \
+  2>&1 | tee /tmp/amem-msrs-story-8007-tokenfit.log || status=$?
+if [ "$status" -eq 0 ]; then
+  CUDA_VISIBLE_DEVICES=7 .venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+    --config configs/experiments/mem0_docqa_msrs_story.yaml \
+    --n-samples 260 --scope shared \
+    --output-dir "$R" \
+    --run-id mem0_docqa__msrs_story__qwen25-7b__full__8007__20260913_gpu7 \
+    --llm-base-url http://localhost:8007/v1 \
+    --memory-llm-base-url http://localhost:8007/v1 \
+    2>&1 | tee /tmp/mem0-msrs-story-8007-gpu7.log || status=$?
+fi
+echo "SERIAL_QUEUE_EXIT=$status"
+echo "Session intentionally kept open"
+```
+
+## MSRS-Story 长答案正式重跑（2026-09-14，8006，GPU7）
+
+该轮与 Mem0、MemoryOS 串行执行；完整 queue 命令记录在
+`docs/benchmark_notes/msrs_story.md`。A-MEM 使用 `.venv-amem`，本地 embedding
+绑定 GPU7，no-tool-call Qwen2.5-7B 使用 `http://localhost:8006/v1`：
+
+```bash
+CUDA_VISIBLE_DEVICES=7 .venv-amem/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/amem_docqa_msrs_story.yaml \
+  --n-samples 260 --scope shared \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id amem_docqa__msrs_story__qwen25-7b__longform__8006__20260914_gpu7 \
+  --llm-base-url http://localhost:8006/v1 \
+  --memory-llm-base-url http://localhost:8006/v1
+```
+
 ## 7B 正式运行：2WikiMultihopQA dev（n1000）
 
 2Wiki 每题独立处理 10 篇 Wikipedia paragraphs，dataset YAML 固定 dev 前 1,000 题。A-MEM 在 8006 队列先运行，随后

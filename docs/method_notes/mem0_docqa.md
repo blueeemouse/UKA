@@ -143,3 +143,36 @@ CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=
   --memory-llm-base-url http://localhost:8009/v1 \
   2>&1 | tee /tmp/mem0-nq-rear-8009-gpu7.log
 ```
+
+## MSRS-Story（2026-09-13，Qwen2.5-7B，8007，GPU7）
+
+使用 `configs/experiments/mem0_docqa_msrs_story.yaml`，test split 取 260 题，`scope=shared`，
+共享 1,138 个 documents。Mem0 使用 `.venv-mem0`、本地 `all-MiniLM-L6-v2` 和 FAISS；通过
+`CUDA_VISIBLE_DEVICES=7` 请求 GPU7，若 CUDA 可用则 SentenceTransformer 使用该卡。不需要 Neo4j 或额外
+embedding 服务。该任务与 A-MEM token-fitting 重跑共用 8007，但由同一个 tmux shell 串行执行。
+
+```bash
+CUDA_VISIBLE_DEVICES=7 .venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/mem0_docqa_msrs_story.yaml \
+  --n-samples 260 --scope shared \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id mem0_docqa__msrs_story__qwen25-7b__full__8007__20260913_gpu7 \
+  --llm-base-url http://localhost:8007/v1 \
+  --memory-llm-base-url http://localhost:8007/v1
+```
+
+## MSRS-Story 长答案正式重跑（2026-09-14，8006，GPU7）
+
+该轮与 A-MEM、MemoryOS 串行执行；完整 queue 命令记录在
+`docs/benchmark_notes/msrs_story.md`。Mem0 使用 `.venv-mem0`、本地 embedding
+和 GPU7，no-tool-call Qwen2.5-7B 使用 `http://localhost:8006/v1`：
+
+```bash
+CUDA_VISIBLE_DEVICES=7 .venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/mem0_docqa_msrs_story.yaml \
+  --n-samples 260 --scope shared \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id mem0_docqa__msrs_story__qwen25-7b__longform__8006__20260914_gpu7 \
+  --llm-base-url http://localhost:8006/v1 \
+  --memory-llm-base-url http://localhost:8006/v1
+```

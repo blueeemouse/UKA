@@ -39,6 +39,7 @@ from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.core.types import Sample
+from ragbench.methods.memory.document_qa import apply_dataset_answer_profile
 from ragbench.methods.memory.mem0_g_state import (
     build_graph_state,
     load_graph_state,
@@ -247,6 +248,7 @@ def main() -> int:
     scope = args.scope or dataset_config.get("corpus_scope") or (
         "shared" if dataset_loader in {"nq_open", "nq_rear"} else "sample"
     )
+    apply_dataset_answer_profile(method_config, config_field_names, dataset_config)
     if scope in {"subset", "shared"} and dataset_loader not in {
         "graphrag_bench", "multihoprag", "msrs_story", "nq_open", "nq_rear"
     }:

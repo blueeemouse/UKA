@@ -129,6 +129,71 @@ The Naive RAG document-QA wrapper and its MSRS-only configs were used only for
 the initial wiring smoke test and have been removed after validation; the
 regular Naive RAG implementation remains unchanged.
 
+## Long-form answer adaptation
+
+The original shared QA settings were designed for short-answer benchmarks:
+the answer prompt asked the model to return a named entity, date, number, or
+short phrase, and the answer generation budget was usually only 128 tokens.
+That is a poor fit for MSRS-Story: its gold answers are multi-source,
+long-form summaries. A model can retrieve the right evidence and still score
+poorly if it is instructed to be brief or is stopped after 128 tokens. The
+frozen shared-7B run in `runs/shared7b_20260912/job.py` uses the same
+long-form summary instruction and a 1024-token final-answer budget.
+
+The repository therefore enables an MSRS-only answer profile in
+`configs/datasets/msrs_story.yaml`:
+
+- `answer_prompt_profile: msrs_story_long_form` selects the long-form prompt;
+- `answer_max_tokens: 1024` raises the final answer budget;
+- the profile is applied by both the generic document-QA runner and the Zep
+  runner, so Mem0-G, Mem0, MemoryBank, MemoChat, and Zep use the same
+  long-form answer semantics where their adapters expose those fields;
+- other datasets do not declare this profile and retain their existing prompt
+  and 128-token defaults.
+
+Letta's formal MSRS configuration is
+`configs/experiments/letta_docqa_msrs_story.yaml`. It uses
+`archival_prefill + agent_loop`, explicitly enables
+`archival_memory_search`, sets the agent-loop generation budget to 1024, and
+adds the long-form instruction to the per-question agent-loop message. Its
+agent-loop path returns the complete answer; it does not use the historical
+workflow `_first_sentence` post-processing. The document-QA preparation path
+also applies QA isolation, removing conversation/history and memory-mutation
+tools while retaining archival search.
+
+This adaptation intentionally does not impose the `1800/200` character
+chunking used by the RAG-oriented frozen job. The MSRS loader keeps the shared
+chapter-level corpus, while each memory adapter retains its own ingestion and
+retrieval granularity. It also does not add a second shared summary reader:
+for Mem0-G and Zep, the adapter's answer LLM is already the final reader over
+retrieved evidence. GraphRAG and RAPTOR-specific MSRS settings are outside
+the scope of the memory-method adaptation.
+
+## 2026-09-14 long-form memory rerun: Mem0 → A-MEM → MemoryOS
+
+The three memory methods are run serially against the same no-tool-call
+Qwen2.5-7B server at `http://localhost:8006/v1`, using 260 test questions and
+the shared 1,138-document corpus. Mem0 and MemoryOS use `.venv-mem0`, while
+A-MEM uses `.venv-amem`, matching the method notes. Local embedding work is
+bound to physical GPU7. The MSRS answer profile supplies the long-form prompt
+and 1024-token answer budget.
+
+The queue remains open after completion so logs and exit status stay inspectable:
+
+```bash
+tmux new-session -d -s mem0-amem-memoryos-msrs-8006-gpu7 -c /home/lhz/code/LLM-KnowledgeArena
+tmux send-keys -t mem0-amem-memoryos-msrs-8006-gpu7:0 'cd /home/lhz/code/LLM-KnowledgeArena && export CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && set -o pipefail && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_docqa_msrs_story.yaml --n-samples 260 --scope shared --output-dir "$R" --run-id mem0_docqa__msrs_story__qwen25-7b__longform__8006__20260914_gpu7 --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1 2>&1 | tee /tmp/mem0-msrs-longform-8006-gpu7.log && .venv-amem/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/amem_docqa_msrs_story.yaml --n-samples 260 --scope shared --output-dir "$R" --run-id amem_docqa__msrs_story__qwen25-7b__longform__8006__20260914_gpu7 --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1 2>&1 | tee /tmp/amem-msrs-longform-8006-gpu7.log && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_msrs_story.yaml --n-samples 260 --scope shared --output-dir "$R" --run-id memoryos_docqa__msrs_story__qwen25-7b__longform__8006__20260914_gpu7 --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1 2>&1 | tee /tmp/memoryos-msrs-longform-8006-gpu7.log; rc=$?; echo "SERIAL_QUEUE_EXIT=$rc"; echo "Session intentionally kept open"; exec bash' C-m
+```
+
+The `&&` chain stops at the first failed method. Monitor with:
+
+```bash
+tmux capture-pane -p -t mem0-amem-memoryos-msrs-8006-gpu7:0 -S -80
+tail -f /tmp/mem0-msrs-longform-8006-gpu7.log
+tail -f /tmp/amem-msrs-longform-8006-gpu7.log
+tail -f /tmp/memoryos-msrs-longform-8006-gpu7.log
+```
+
 ## Initial smoke tests
 
 Both methods were exercised against the Qwen2.5-7B-Instruct OpenAI-compatible

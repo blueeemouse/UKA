@@ -26,6 +26,89 @@ Question: {question}
 Answer:"""
 
 
+# MSRS-Story gold answers are long-form summaries rather than short entity
+# spans.  Keep this profile in code so the wording is shared by every memory
+# adapter, while the dataset YAML controls when it is enabled and how many
+# tokens may be generated.
+MSRS_STORY_ANSWER_SYSTEM_PROMPT = (
+    "Write a coherent, evidence-grounded summary answering the question. "
+    "Include relevant details from the supplied sources. Do not force a short "
+    "entity answer. Do not invent facts. Return only the answer, without "
+    "source identifiers."
+)
+
+MSRS_STORY_ANSWER_PROMPT = """Context:
+{context}
+Question: {question}"""
+
+MSRS_STORY_AGENT_LOOP_USER_PREFIX = (
+    "Search archival memory before replying when the answer depends on the "
+    "context. Do not guess, and do not modify memory during QA. "
+    "Write a coherent, evidence-grounded summary answering the question. "
+    "Include relevant details from the supplied sources. Do not force a short "
+    "entity answer. Do not invent facts. Return only the answer, without "
+    "source identifiers."
+)
+
+
+def apply_dataset_answer_profile(
+    method_config: dict[str, object],
+    config_field_names: set[str],
+    dataset_config: dict[str, object],
+) -> None:
+    """Apply dataset-specific answer settings to a document-QA method.
+
+    The answer prompt is method-configured, but the same semantic fields have
+    two names across the adapters (``prompt_template`` and ``answer_prompt``).
+    This keeps the MSRS-Story exception in one place without changing the
+    conversation-memory defaults or the short-answer document-QA defaults.
+    """
+    profile = dataset_config.get("answer_prompt_profile")
+    if profile is None:
+        return
+    if profile != "msrs_story_long_form":
+        raise ValueError(f"Unsupported document-QA answer prompt profile: {profile!r}")
+
+    max_tokens = dataset_config.get("answer_max_tokens")
+    if max_tokens is not None:
+        method_config["answer_max_tokens"] = int(max_tokens)
+        if "agent_loop_max_tokens" in config_field_names:
+            method_config["agent_loop_max_tokens"] = int(max_tokens)
+
+    is_letta_agent_loop = {
+        "additional_tools",
+        "agent_loop_max_tokens",
+        "system_prompt_mode",
+    }.issubset(config_field_names)
+    if is_letta_agent_loop:
+        # Letta's MSRS path uses the agent loop. Its answer_prompt and
+        # answer_system_prompt fields belong to the old external-answer
+        # workflow and are not consumed by that path.
+        method_config["answer_mode"] = "agent_loop"
+        # Letta's ``include_base_tools`` no longer implies the legacy archival
+        # tools.  The MSRS agent-loop profile must therefore opt in explicitly
+        # so the agent can search the passages inserted by archival_prefill.
+        additional_tools = list(method_config.get("additional_tools") or [])
+        if "archival_memory_search" not in additional_tools:
+            additional_tools.append("archival_memory_search")
+        method_config["additional_tools"] = additional_tools
+    if "system_prompt_mode" in config_field_names:
+        # Use the same paper-aligned agent-loop system prompt as memgpt_letta;
+        # the user prefix below is still retained as a short per-question cue.
+        method_config["system_prompt_mode"] = "memgpt_paper"
+        if "agent_loop_user_prefix" in config_field_names:
+            method_config["agent_loop_user_prefix"] = MSRS_STORY_AGENT_LOOP_USER_PREFIX
+    else:
+        # External-answer document-QA adapters (for example Mem0-G and Zep)
+        # consume these fields directly after retrieval.
+        if "answer_system_prompt" in config_field_names:
+            method_config["answer_system_prompt"] = MSRS_STORY_ANSWER_SYSTEM_PROMPT
+        if "prompt_template" in config_field_names:
+            method_config["prompt_template"] = MSRS_STORY_ANSWER_PROMPT
+        if "answer_prompt" in config_field_names:
+            method_config["answer_prompt"] = MSRS_STORY_ANSWER_PROMPT
+
+
 # This is deliberately phrased as an input-specific refinement, not as a
 # contradiction of a conversation-memory method's system prompt.  Methods may
 # use it only through an upstream-supported custom-instruction hook.

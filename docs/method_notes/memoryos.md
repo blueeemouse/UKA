@@ -120,6 +120,8 @@ MemoryOS 的写入阶段会拆成多个内部 LLM 调用，对应 MemoryData run
 ## 运行环境
 
 MemoryOS 不需要独立子模块或独立 venv。方法实现为纯 Python，不依赖外部 MemoryOS 包。
+自 2026-09-14 起，MemoryOS 的所有新 benchmark run 统一使用 `.venv-mem0`；不得因为与 A-MEM、MemoChat
+依赖兼容而改用 `.venv-amem`。此前使用其他环境的结果应在登记时明确标注，不能与统一环境的新结果混写。
 
 依赖：
 
@@ -127,9 +129,9 @@ MemoryOS 不需要独立子模块或独立 venv。方法实现为纯 Python，�
 openai, sentence_transformers, numpy, tqdm
 ```
 
-上述依赖在现存的 `.venv-amem` 中已满足（A-MEM、MemoChat 共用同一环境）。
+上述依赖在现存的 `.venv-mem0` 中已满足。
 
-Runner 复用 `run_amem_*.py` 的通用 helper（`_load_yaml`、`_make_run_id`、`_write_resolved_config` 等），因此直接用 `.venv-amem` 的 Python 即可：
+Runner 复用 `run_amem_*.py` 的通用 helper（`_load_yaml`、`_make_run_id`、`_write_resolved_config` 等），因此新的 MemoryOS run 直接用 `.venv-mem0` 的 Python 即可；文档中更早日期的 `.venv-amem` 命令仅保留作历史记录：
 
 ```bash
 .venv-amem/bin/python scripts/run_memoryos_locomo.py \
@@ -806,4 +808,46 @@ answer LLM 和 MemoryOS 内部 LLM 都使用 Qwen2.5-7B-Instruct @ `8008`；本�
 ```bash
 tmux new-session -d -s memoryos-mab-msrs-8008 -c /home/lhz/code/LLM-KnowledgeArena
 tmux send-keys -t memoryos-mab-msrs-8008:0 'cd /home/lhz/code/LLM-KnowledgeArena && export CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && set -o pipefail && .venv-mem0/bin/python -u scripts/run_memoryos_longmemeval.py --config configs/experiments/memoryos_mab_lme.yaml --output-dir "$R" --run-id memoryos__mab_lme__qwen25-7b__full__8008__20260911 --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --llm-base-url http://localhost:8008/v1 --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --memory-llm-base-url http://localhost:8008/v1 2>&1 | tee /tmp/memoryos-mab-lme-8008.log && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_msrs_story.yaml --n-samples 260 --scope shared --output-dir "$R" --run-id memoryos_docqa__msrs_story__qwen25-7b__test260__8008__20260911 --llm-base-url http://localhost:8008/v1 --memory-llm-base-url http://localhost:8008/v1 2>&1 | tee /tmp/memoryos-msrs-story-8008.log; rc=$?; echo "SERIAL_QUEUE_EXIT=$rc"; echo "Session intentionally kept open"' C-m
+```
+
+## 2026-09-14：MemoryOS 7B 统一环境串行重跑（8009，GPU7）
+
+为保证可复现性，本轮将 MemoryOS 的实验环境统一为 `.venv-mem0`。LoCoMo、2WikiMultihopQA-dev 和 HotpotQA
+按顺序串行运行，answer LLM 与 MemoryOS 内部 memory LLM 均使用 Qwen2.5-7B-Instruct @ `8009`；通过
+`CUDA_VISIBLE_DEVICES=7` 将本地 MiniLM embedding 绑定到物理 GPU7。三个 run 使用独立的显式 run ID：
+
+- LoCoMo：`memoryos__locomo__qwen25-7b-instruct__seed42__top10__20260914-mem0env`
+- 2WikiMultihopQA-dev：`memoryos_docqa__2wikimultihopqa-dev__qwen2.5-7b-instruct__n1000__seed42__top5__20260914-mem0env`
+- HotpotQA：`memoryos_docqa__hotpotqa__qwen25-7b__full__8009__20260914-mem0env`
+
+```bash
+tmux new-session -d -s memoryos-locomo-2wiki-hotpot-8009-mem0 -c /home/lhz/code/LLM-KnowledgeArena
+tmux send-keys -t memoryos-locomo-2wiki-hotpot-8009-mem0:0 'cd /home/lhz/code/LLM-KnowledgeArena && export CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && set -o pipefail && (.venv-mem0/bin/python -u scripts/run_memoryos_locomo.py --config configs/experiments/memoryos_locomo.yaml --output-dir "$R" --run-id memoryos__locomo__qwen25-7b-instruct__seed42__top10__20260914-mem0env --n-samples 10 --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --llm-base-url http://localhost:8009/v1 --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct --memory-llm-base-url http://localhost:8009/v1 2>&1 | tee /tmp/memoryos-locomo-8009-mem0.log && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_twowikimultihopqa.yaml --n-samples 1000 --output-dir "$R" --run-id memoryos_docqa__2wikimultihopqa-dev__qwen2.5-7b-instruct__n1000__seed42__top5__20260914-mem0env --llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1 2>&1 | tee /tmp/memoryos-2wiki-8009-mem0.log && .venv-mem0/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/memoryos_docqa_hotpotqa.yaml --n-samples 1000 --output-dir "$R" --run-id memoryos_docqa__hotpotqa__qwen25-7b__full__8009__20260914-mem0env --llm-base-url http://localhost:8009/v1 --memory-llm-base-url http://localhost:8009/v1 2>&1 | tee /tmp/memoryos-hotpotqa-8009-mem0.log); rc=$?; echo "SERIAL_QUEUE_EXIT=$rc"; echo "Session intentionally kept open"; exec bash' C-m
+```
+
+该命令只在前一个 run 成功时启动下一个 run；任何一步失败都会停止队列并保留 tmux session。监控：
+
+```bash
+tmux attach -t memoryos-locomo-2wiki-hotpot-8009-mem0
+tail -f /tmp/memoryos-locomo-8009-mem0.log
+tail -f /tmp/memoryos-2wiki-8009-mem0.log
+tail -f /tmp/memoryos-hotpotqa-8009-mem0.log
+```
+
+## 2026-09-14：MSRS-Story 长答案正式重跑（8006，GPU7）
+
+本轮与 Mem0、A-MEM 串行执行，使用 `configs/datasets/msrs_story.yaml` 中的
+long-form answer profile（1024 max tokens）。MemoryOS 使用 `.venv-mem0`，本地
+embedding 绑定 GPU7；answer LLM 与 memory LLM 均为 no-tool-call Qwen2.5-7B
+`http://localhost:8006/v1`。完整串行 queue 和监控命令见
+`docs/benchmark_notes/msrs_story.md`。单独运行 MemoryOS 时：
+
+```bash
+CUDA_VISIBLE_DEVICES=7 .venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memoryos_docqa_msrs_story.yaml \
+  --n-samples 260 --scope shared \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memoryos_docqa__msrs_story__qwen25-7b__longform__8006__20260914_gpu7 \
+  --llm-base-url http://localhost:8006/v1 \
+  --memory-llm-base-url http://localhost:8006/v1
 ```
