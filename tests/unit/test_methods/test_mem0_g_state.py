@@ -129,6 +129,29 @@ def test_graph_state_summary_rejects_missing_or_failed_ingest(tmp_path) -> None:
     assert summary["missing_sample_ids"] == ["sample-2"]
 
 
+def test_graph_state_summary_tolerates_skipped_malformed_extractions(tmp_path) -> None:
+    metadata_path = tmp_path / "metadata.jsonl"
+    metadata_path.write_text(
+        json.dumps(
+            {
+                "record_type": "ingest",
+                "sample_id": "sample-1",
+                "memory_add_failed_batches": 0,
+                "invalid_relations_skipped": 229,
+                "invalid_entity_items_skipped": 6,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    summary = summarize_graph_build_metadata(metadata_path, ["sample-1"])
+
+    assert summary["complete"] is True
+    assert summary["invalid_relations_skipped"] == 229
+    assert summary["invalid_entity_items_skipped"] == 6
+
+
 def test_load_mode_builds_vector_only_runtime(tmp_path) -> None:
     config = _config(tmp_path)
     config.graph_state_mode = "load"

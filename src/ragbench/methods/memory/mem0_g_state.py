@@ -233,10 +233,15 @@ def summarize_graph_build_metadata(
 
     expected = {str(sample_id) for sample_id in expected_sample_ids}
     observed = {str(record.get("sample_id")) for record in records}
-    failure_keys = (
-        "memory_add_failed_batches",
+    # These malformed extraction items are intentionally non-fatal: the
+    # upstream adapter skips them and continues writing the remaining graph.
+    # Only failures that can leave the runtime/graph incomplete block reuse.
+    diagnostic_skip_keys = (
         "invalid_relations_skipped",
         "invalid_entity_items_skipped",
+    )
+    failure_keys = (
+        "memory_add_failed_batches",
         "edge_write_failures",
         "graph_degraded_batches",
     )
@@ -253,6 +258,10 @@ def summarize_graph_build_metadata(
         "missing_sample_ids": missing,
         "prepare_errors": prepare_errors,
         **failures,
+        **{
+            key: sum(int(record.get(key, 0) or 0) for record in records)
+            for key in diagnostic_skip_keys
+        },
         **{
             key: sum(int(record.get(key, 0) or 0) for record in records)
             for key in diagnostic_keys

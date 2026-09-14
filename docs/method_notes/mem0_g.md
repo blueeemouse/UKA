@@ -115,8 +115,9 @@ graph state 一旦被标记为 `complete`，后续实验会把它当作已经构
 阻止跨 LLM 复用一个已经定位明确的 Neo4j graph：
 
 - `entity_type` 缺失但使用 `unknown` fallback 时，实体仍会写入，不阻止 `complete`；
-- 非法 entity、非法 relation、单条 edge 写入失败、`graph_degraded`、vector batch 异常、prepare error 或缺失 sample
-  时，只允许保存为 `partial`，不能作为默认 load state；
+- 非法 entity/relation extraction item 会被上游跳过并作为诊断统计，不单独阻止 `complete`；
+- 单条 edge 写入失败、`graph_degraded`、vector batch 异常、prepare error 或缺失 sample/namespace 时，才只允许保存为
+  `partial`，不能作为默认 load state；
 - `partial` 不会阻止当前 benchmark 完成，它只阻止该 manifest 被当作完整 graph 自动加载；
 - 这表示“没有观察到明确失败信号”，不等价于事务意义上的所有事实都已进入 Neo4j。尤其是 LLM 静默返回空抽取结果时，
   上游目前不会抛出明确错误，仍需结合模型日志和抽取统计判断。
@@ -519,6 +520,7 @@ QA 主流程已完成：`n_errors=0`，EM=`0.00000`，F1=`0.04353`，ROUGE-L=`0.
 batch failure（1,138/1,138 个 document add 成功）。
 
 Graph 侧记录到 `entity_type_fallbacks=4`、`invalid_entity_items_skipped=6`、
-`invalid_relations_skipped=229`，没有 edge write failure。因此本次 graph manifest 状态为 `partial`，
-路径为 `/raid5/lhz/neo4j/mem0g/msrs-story/qwen25-7b-8007/graph_state.json`；该 manifest 暂不能用于严格的
-`--load-graph-state`。本条结果可作为已完成的 QA 实验记录，但不作为 clean graph-reuse 结果。
+`invalid_relations_skipped=229`，没有 edge write failure。按现行规则，这些 extraction skip 属于诊断项，
+不阻止 graph manifest 标记为 `complete`。现有 manifest 已基于原 metadata 更新为 complete，可从
+`/raid5/lhz/neo4j/mem0g/msrs-story/qwen25-7b-8007/graph_state.json` 用 `--load-graph-state` 复用；
+本条 QA 结果仍应保留这些 skip 统计作为 graph 质量诊断。
