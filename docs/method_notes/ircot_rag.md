@@ -37,7 +37,7 @@ main 的 prompt 包含 HotpotQA/2Wiki 的 Wikipedia few-shot 示例和 `Wikipedi
 - Wikipedia page title 指令；
 - 与 Wikipedia 页面检索绑定的额外指令。
 
-不使用 `Wikipedia Title:`；现有 memory evidence 的 `[i] Title: session_N` 格式可以继续保留。main 的 IRCoT prompt builder 本身也没有把 timestamp 加入 prompt，因此这里不存在需要迁移的 timestamp 逻辑。CoT 和最终回答均继续使用原来的 memory-domain prompt（包括原来的 conversation-history、Reasoning 和回答指令），只复用 main 的 completion transport；不迁移 Wikipedia few-shot。
+不使用 `Wikipedia Title:`；现有 memory evidence 的 `[i] Title: session_N` 格式可以继续保留。main 的 IRCoT prompt builder 本身也没有把 timestamp 加入 prompt，因此这里不存在需要迁移的 timestamp 逻辑。CoT 继续使用原来的 memory-domain prompt；最终回答也继续使用 memory-domain Chat prompt，但只向 reader 提供累计 evidence 和原问题，不提供中间 CoT。中间 CoT 仅用于下一轮检索 query 的构造；不迁移 Wikipedia few-shot，也不使用 continuation transport。
 
 ### 2026-09-09 IRCoT 控制流对齐（历史版本已实施）
 
@@ -66,11 +66,16 @@ main 的 prompt 包含 HotpotQA/2Wiki 的 Wikipedia few-shot 示例和 `Wikipedi
 2. **query/filter 控制流**：继续使用原问题（移除 WH 词）和最近一条有效 reasoning 句作为 query；使用 main 的纯推理句过滤、WH 词过滤、近重复段落判断和长段落过滤实现。
 3. **文档合并**：累计 evidence 上限改为 15；新段落超过 600 词时跳过；title 和正文均高度相似的段落不重复追加。
 4. **句子切分**：项目 `.venv` 安装 `spacy==3.8.14` 和 `en_core_web_sm==3.8.0`，使用 main 同款 parser-backed 英文句子切分；只有模型/ spaCy 不可用时才回退到 spaCy `blank("en") + sentencizer` 或正则首句。
-5. **停止与答案抽取**：保留最大步数、空生成和 answer marker 停止；同时采用 main 的 `answer is` 匹配和最终答案抽取逻辑，支持带/不带冒号的形式。
+5. **停止与答案抽取**：保留最大步数、空生成和 answer marker 停止；同时采用 main 的 `answer is` 匹配和最终答案抽取逻辑，支持带/不带冒号的形式；Chat 调用也使用 `stop=["\\n"]` 对齐单行输出边界。
 6. **LLM transport**：保持原 memory runner 的 Chat Completion（system + user prompt），因为原 prompt 在末尾包含生成说明/`Answer:`，不迁移 main 的 text-completion continuation 接口。
-7. **最终 reader**：保留原 memory-domain 最终回答 prompt，因此仍按原实现将累计 reasoning 放入 `Reasoning` 区域；不迁移 main 的 Wikipedia reader prompt。
+7. **最终 reader**：对齐 main 的信息流，只使用累计 evidence 和原问题，不把中间 reasoning 放入最终回答 prompt；同时保留 memory-domain 的 conversation-history 格式、回答指令和 Chat transport，不迁移 Wikipedia reader prompt 或 continuation transport。
 8. **参数**：`max_steps=10`、`max_context_docs=15`、`max_tokens_per_step=300`；`top_k=10` 和 `max_answer_tokens=128` 保持 memory bench 约定；`temperature=0.0` 保持不变。
-9. **ingest metadata**：继续保留现有 `prepare_with_metadata`、sample/corpus scope、prepare latency 和 token 字段。IRCoT prepare 不调用 LLM，因此 token 仍记录为 `not_applicable`/`null`。
+9. **上下文预算**：使用本地模型 tokenizer 对 system+user prompt 加生成预算进行检查，当前 Qwen2.5-7B 服务配置为 `model_context_tokens=32768`；如果某次发送前仍超预算，只截断发送给模型的 serialized context，并在 trace 中记录，不修改累计 `retrieved_docs` 或检索逻辑。无本地 tokenizer 的测试 client 会跳过该检查。
+10. **ingest metadata**：继续保留现有 `prepare_with_metadata`、sample/corpus scope、prepare latency 和 token 字段。IRCoT prepare 不调用 LLM，因此 token 仍记录为 `not_applicable`/`null`。
+
+helper 使用 main 同款 `rapidfuzz.fuzz.ratio`；项目 `.venv` 已安装 `rapidfuzz==3.14.6`。`para_to_text` 的 350 词截断仍不迁移。
+
+上下文 fitting 只发生在 LLM 请求发送前，目的是避免服务因 context overflow 报错；它不等同于检索阶段的 evidence 截断。`jinja2` 和 `tokenizers` 已作为直接项目依赖声明，用于本地 chat-template tokenizer 计数。
 
 ### Evidence 长度处理
 

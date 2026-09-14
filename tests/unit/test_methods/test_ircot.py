@@ -1,6 +1,9 @@
+import pytest
+
 from ragbench.core.types import Document, Query, Sample
 from ragbench.llm.base import LLMClient, LLMResponse
 from ragbench.methods.process.ircot import IRCoTConfig, IRCoTRAG
+from ragbench.retrievers.bm25 import BM25Retriever
 
 
 class _FakeRetriever:
@@ -43,6 +46,7 @@ class _FakeLLM(LLMClient):
                 "system": system,
                 "max_tokens": max_tokens,
                 "temperature": temperature,
+                "stop": stop,
             }
         )
         return LLMResponse(self.responses.pop(0), prompt_tokens=3, completion_tokens=2)
@@ -69,6 +73,7 @@ def test_answer_marker_stops_without_sufficiency_call() -> None:
     assert len(llm.calls) == 3
     assert trace.extra["stop_reason"] == "answer_marker"
     assert trace.token_usage == {"prompt_tokens": 9, "completion_tokens": 6}
+    assert all(call["stop"] == ["\n"] for call in llm.calls)
 
 
 def test_retrieval_uses_latest_valid_cot_sentence() -> None:
@@ -133,8 +138,19 @@ def test_source_alignment_defaults_and_memory_prompt_are_retained() -> None:
     method.answer(Query("q1", "What happened?"))
     assert "Conversation history context:" in llm.calls[0]["prompt"]
     assert "Generate exactly one next factual reasoning sentence" in llm.calls[0]["prompt"]
-    assert "Reasoning:" in llm.calls[-1]["prompt"]
+    assert "Reasoning:" not in llm.calls[-1]["prompt"]
     assert llm.calls[0]["system"] == method.config.cot_system_prompt
+
+
+def test_final_reader_receives_evidence_without_intermediate_reasoning() -> None:
+    llm = _FakeLLM(["The relevant fact is available.", "final answer"])
+    method, _ = _method(llm, max_steps=1)
+
+    method.answer(Query("q1", "What happened?"))
+
+    final_prompt = llm.calls[-1]["prompt"]
+    assert "Evidence retrieved for: happened?" in final_prompt
+    assert "The relevant fact is available." not in final_prompt
 
 
 def test_merge_docs_filters_long_and_near_duplicate_paragraphs() -> None:
@@ -150,3 +166,66 @@ def test_merge_docs_filters_long_and_near_duplicate_paragraphs() -> None:
     merged = method._merge_docs(current, new_docs)
 
     assert [doc.doc_id for doc in merged] == ["d1", "d3"]
+
+
+def test_bm25_is_query_sensitive_and_does_not_pad_zero_score_hits() -> None:
+    retriever = BM25Retriever()
+    retriever.index_documents(
+        [
+            Document("a", "alpha alpha", "first"),
+            Document("b", "omega omega", "second"),
+            Document("c", "unrelated", "third"),
+        ]
+    )
+
+    assert [doc.doc_id for doc in retriever.search("alpha", top_k=6)] == ["a"]
+    assert [doc.doc_id for doc in retriever.search("omega", top_k=6)] == ["b"]
+    assert retriever.search("absent", top_k=6) == []
+
+
+def test_bm25_cache_signature_includes_title() -> None:
+    retriever = BM25Retriever()
+    retriever.index_documents([Document("a", "body", "alpha")])
+    retriever.index_documents([Document("a", "body", "omega")])
+
+    assert retriever.search("alpha") == []
+    assert retriever.search("omega")[0].doc_id == "a"
+
+
+def test_context_budget_guard_rejects_over_budget_prompt() -> None:
+    method, _ = _method(_FakeLLM([]))
+    method._prompt_token_counter = lambda system, prompt: 9
+    method.config.model_context_tokens = 10
+
+    with pytest.raises(ValueError, match="prompt exceeds model_context_tokens"):
+        method._check_context_budget("system", "prompt", reserve=2, stage="CoT")
+
+
+def test_prompt_fit_clips_only_model_facing_context() -> None:
+    method, _ = _method(_FakeLLM([]))
+    method._prompt_token_counter = lambda system, prompt: len(prompt)
+    method.config.model_context_tokens = 120
+
+    full_context = "word " * 200
+    prompt, truncated = method._fit_prompt_to_context(
+        system="system",
+        template="Context:\n{context}\nQuestion: {question}\nReasoning: {reasoning}",
+        context=full_context,
+        question="question",
+        reasoning="(none)",
+        reserve=10,
+        stage="CoT",
+    )
+
+    assert truncated is True
+    assert "Evidence truncated to fit" in prompt
+    assert len(prompt) + 10 <= 120
+
+
+def test_answer_extraction_does_not_strip_quotes() -> None:
+    llm = _FakeLLM(["So the answer is: fact.", '"Paris"'])
+    method, _ = _method(llm, max_steps=1)
+
+    answer, _ = method.answer(Query("q1", "What happened?"))
+
+    assert answer.text == '"Paris"'

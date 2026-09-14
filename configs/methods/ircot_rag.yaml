@@ -10,3 +10,4 @@ config:
   max_tokens_per_step: 300
   max_answer_tokens: 128
   temperature: 0.0
+  model_context_tokens: 32768

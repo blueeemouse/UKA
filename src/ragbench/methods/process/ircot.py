@@ -4,8 +4,9 @@ This adapts the core control flow from Trivedi et al.'s IRCoT codebase to the
 local-evidence memory benchmark setting:
 
 retrieve -> generate one CoT sentence -> retrieve using the latest valid
-generated sentence -> ... then answer from accumulated evidence and generated
-reasoning.
+generated sentence -> ... then answer from accumulated evidence. The generated
+reasoning is used only to guide intermediate retrieval and is not exposed to
+the final reader.
 
 For memory benchmarks, ``chunk_mode='paragraph'`` means using
 ``sample.context_docs`` exactly as provided by the dataset loader.
@@ -16,6 +17,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
@@ -53,9 +55,6 @@ ANSWER_SYSTEM = (
 
 ANSWER_TEMPLATE = """Conversation history context:
 {context}
-
-Reasoning:
-{reasoning}
 
 Question: {question}
 Answer:"""
@@ -108,6 +107,45 @@ def _load_sentence_splitter(model_name: str):
     return lambda text: [sentence.text for sentence in nlp(text).sents]
 
 
+def _load_prompt_token_counter(model_name: str | None):
+    """Count chat-formatted prompt tokens without loading model weights."""
+    if not model_name:
+        return None
+    model_path = Path(model_name)
+    tokenizer_path = model_path / "tokenizer.json"
+    config_path = model_path / "tokenizer_config.json"
+    if not tokenizer_path.is_file() or not config_path.is_file():
+        return None
+    try:
+        import json
+
+        from jinja2.sandbox import ImmutableSandboxedEnvironment
+        from tokenizers import Tokenizer
+
+        tokenizer = Tokenizer.from_file(str(tokenizer_path))
+        config = json.loads(config_path.read_text())
+        template = ImmutableSandboxedEnvironment(
+            trim_blocks=True, lstrip_blocks=True
+        ).from_string(config["chat_template"])
+        special = {key: config.get(key, "") for key in ("bos_token", "eos_token")}
+    except (KeyError, OSError, ImportError, ValueError):
+        return None
+
+    def count(system: str, prompt: str) -> int:
+        text = template.render(
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            add_generation_prompt=True,
+            tools=None,
+            **special,
+        )
+        return len(tokenizer.encode(text, add_special_tokens=False).ids)
+
+    return count
+
+
 @dataclass
 class IRCoTConfig:
     method_name: str = "ircot"
@@ -118,6 +156,7 @@ class IRCoTConfig:
     max_tokens_per_step: int = 300
     max_answer_tokens: int = 128
     temperature: float = 0.0
+    model_context_tokens: int | None = 32768
     spacy_model: str = "en_core_web_sm"
     cot_system_prompt: str = COT_SYSTEM
     cot_prompt_template: str = COT_TEMPLATE
@@ -144,9 +183,12 @@ class IRCoTRAG(RAGMethod):
             raise ValueError("Memory IRCoT operates on paragraph/document chunks")
         if min(self.config.top_k, self.config.max_steps, self.config.max_context_docs) <= 0:
             raise ValueError("Retrieval and context budgets must be positive")
+        if self.config.model_context_tokens is not None and self.config.model_context_tokens <= 0:
+            raise ValueError("model_context_tokens must be positive when enabled")
         self.sentence_splitter = sentence_splitter or _load_sentence_splitter(
             self.config.spacy_model
         )
+        self._prompt_token_counter = _load_prompt_token_counter(getattr(llm, "model", None))
         self._last_prepare_stats: dict[str, object] = {}
 
     def _chunk(self, docs: list[Document]) -> list[Document]:
@@ -190,6 +232,82 @@ class IRCoTRAG(RAGMethod):
             paragraphs.append(doc.text)
         return merged
 
+    def _check_context_budget(self, system: str, prompt: str, reserve: int, stage: str) -> None:
+        if self.config.model_context_tokens is None or self._prompt_token_counter is None:
+            return
+        prompt_tokens = self._prompt_token_counter(system, prompt)
+        if prompt_tokens + reserve > self.config.model_context_tokens:
+            raise ValueError(
+                f"{stage} prompt exceeds model_context_tokens: "
+                f"{prompt_tokens} + {reserve} > {self.config.model_context_tokens}"
+            )
+
+    def _fit_prompt_to_context(
+        self,
+        *,
+        system: str,
+        template: str,
+        context: str,
+        question: str,
+        reasoning: str,
+        reserve: int,
+        stage: str,
+    ) -> tuple[str, bool]:
+        """Render a prompt, clipping only its model-facing context if needed.
+
+        Retrieval and trace evidence remain untouched. The clipping is a final
+        request-time safeguard for the model context window, analogous to the
+        upstream prompt fitting step but without changing the accumulated
+        evidence or its document-level trace.
+        """
+
+        def render(candidate_context: str) -> str:
+            return template.format(
+                context=candidate_context,
+                question=question,
+                reasoning=reasoning,
+            )
+
+        prompt = render(context)
+        try:
+            self._check_context_budget(system, prompt, reserve, stage)
+            return prompt, False
+        except ValueError:
+            if self.config.model_context_tokens is None or self._prompt_token_counter is None:
+                raise
+
+        marker = "\n[Evidence truncated to fit the model context window.]"
+        if not context.strip():
+            raise ValueError(f"{stage} prompt exceeds model_context_tokens and has no context to clip")
+
+        # Find the longest whitespace-boundary prefix that fits. This clips
+        # only the serialized context sent to the LLM; retrieved_docs stays
+        # complete in the trace.
+        low, high = 0, len(context)
+        best_prompt: str | None = None
+        while low <= high:
+            midpoint = (low + high) // 2
+            if midpoint == len(context):
+                clipped_context = context
+            else:
+                cut = context.rfind(" ", 0, midpoint)
+                cut = midpoint if cut <= 0 else cut
+                clipped_context = context[:cut].rstrip() + marker
+            candidate = render(clipped_context)
+            prompt_tokens = self._prompt_token_counter(system, candidate)
+            if prompt_tokens + reserve <= self.config.model_context_tokens:
+                best_prompt = candidate
+                low = midpoint + 1
+            else:
+                high = midpoint - 1
+
+        if best_prompt is None:
+            raise ValueError(
+                f"{stage} prompt exceeds model_context_tokens even after context clipping: "
+                f"{self.config.model_context_tokens}"
+            )
+        return best_prompt, True
+
     def answer(self, query: Query) -> tuple[Answer, Trace]:
         t0 = time.perf_counter()
         retrieved: list[Document] = []
@@ -220,16 +338,21 @@ class IRCoTRAG(RAGMethod):
 
             context = self._format_context(retrieved)
             reasoning = " ".join(reasoning_steps).strip()
-            cot_body = self.config.cot_prompt_template.format(
+            cot_body, cot_context_truncated = self._fit_prompt_to_context(
+                system=self.config.cot_system_prompt,
+                template=self.config.cot_prompt_template,
                 context=context,
                 question=query.question,
                 reasoning=reasoning or "(none)",
+                reserve=self.config.max_tokens_per_step,
+                stage="CoT",
             )
             resp = self.llm.complete(
                 cot_body,
                 system=self.config.cot_system_prompt,
                 max_tokens=self.config.max_tokens_per_step,
                 temperature=self.config.temperature,
+                stop=["\n"],
             )
             prompt_tokens += resp.prompt_tokens
             completion_tokens += resp.completion_tokens
@@ -250,17 +373,27 @@ class IRCoTRAG(RAGMethod):
                 retrieval_query = _retrieval_query(query.question, reasoning_steps)
 
         context = self._format_context(retrieved)
-        reasoning = " ".join(reasoning_steps).strip()
-        final_body = self.config.answer_prompt_template.format(
+        # The intermediate CoT is a retrieval aid only. Keep the final reader
+        # evidence-only, matching the upstream IRCoT reader behavior while
+        # retaining the memory-domain chat prompt and transport.
+        final_body, reader_context_truncated = self._fit_prompt_to_context(
+            system=self.config.answer_system_prompt,
+            template=self.config.answer_prompt_template,
             context=context,
             question=query.question,
-            reasoning=reasoning or "(none)",
+            # Preserve compatibility with custom templates that still contain
+            # {reasoning}, but never expose the generated reasoning to the
+            # final reader.
+            reasoning="",
+            reserve=self.config.max_answer_tokens,
+            stage="reader",
         )
         final_resp = self.llm.complete(
             final_body,
             system=self.config.answer_system_prompt,
             max_tokens=self.config.max_answer_tokens,
             temperature=self.config.temperature,
+            stop=["\n"],
         )
         prompt_tokens += final_resp.prompt_tokens
         completion_tokens += final_resp.completion_tokens
@@ -271,7 +404,6 @@ class IRCoTRAG(RAGMethod):
         final_answer = match.group(1) if match else raw_answer
         if final_answer.endswith("."):
             final_answer = final_answer[:-1]
-        final_answer = final_answer.strip(" .\"'")
 
         total_ms = (time.perf_counter() - t0) * 1000.0
         trace = Trace(
@@ -292,6 +424,10 @@ class IRCoTRAG(RAGMethod):
                 "retrieval_rounds": retrieval_rounds,
                 "stop_reason": stop_reason,
                 "cot_step_count": len(reasoning_steps),
+                "prompt_context_truncated": {
+                    "cot": cot_context_truncated,
+                    "reader": reader_context_truncated,
+                },
                 **self._last_prepare_stats,
             },
         )

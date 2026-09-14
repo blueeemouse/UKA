@@ -21,7 +21,10 @@ dependencies = [
     # retrieval
     "faiss-cpu>=1.8",
     "rank-bm25>=0.2.2",
+    "jinja2>=3.1",
+    "rapidfuzz>=3.0",
     "sentence-transformers>=3.0",
+    "tokenizers>=0.22",
     # llm clients
     "openai>=1.30",
     "anthropic>=0.30",
