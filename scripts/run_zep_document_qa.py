@@ -16,6 +16,7 @@ from ragbench.data.loaders.natural_questions import load_natural_questions, load
 from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.core.types import Sample
+from ragbench.methods.memory.document_qa import apply_dataset_answer_profile
 
 def load(path):
     with Path(path).open() as f: return yaml.safe_load(f)
@@ -87,6 +88,11 @@ def main():
     args=ap.parse_args()
     exp=load(args.config); method=ref(exp["method"]); dataset=ref(exp["dataset"]); llm=ref(exp["llm"])
     cfg=dict(method["config"]); dcfg=dict(dataset["config"])
+    apply_dataset_answer_profile(
+        cfg,
+        {"answer_max_tokens", "answer_prompt", "answer_system_prompt"},
+        dcfg,
+    )
     if args.n_samples is not None: dcfg["n_samples"]=args.n_samples
     if args.max_corpus_docs is not None and dcfg.get("loader") in {"nq_open", "nq_rear"}:
         dcfg["corpus_max_docs"] = args.max_corpus_docs

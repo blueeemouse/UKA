@@ -14,8 +14,7 @@ from typing import Any
 
 from ...core.types import Answer, Document, Sample, Trace
 from .document_qa import DOCUMENT_QA_SYSTEM_PROMPT, format_document_qa_context
-from .letta import MemGPTLettaConfig, MemGPTLettaMemoryMethod
-
+from .letta import MEMGPT_PAPER_MODES, MemGPTLettaConfig, MemGPTLettaMemoryMethod
 
 DOCUMENT_QA_ANSWER_PROMPT = """Context:
 {memories}
@@ -39,6 +38,10 @@ class LettaDocumentQAConfig(MemGPTLettaConfig):
     answer_mode: str = "workflow"
     answer_prompt: str = DOCUMENT_QA_ANSWER_PROMPT
     answer_system_prompt: str = DOCUMENT_QA_SYSTEM_PROMPT
+    # Conversation-oriented Letta preserves the historical first-sentence
+    # post-processing. Long-form document-QA profiles can explicitly disable
+    # it without changing existing benchmarks.
+    answer_postprocess: str = "first_sentence"
     workflow_recall_enabled: bool = False
     workflow_curator_enabled: bool = False
     max_archival_tokens: int = 8192
@@ -107,6 +110,14 @@ class LettaDocumentQAMethod(MemGPTLettaMemoryMethod):
             return "search_recall", tokens, latency
         return "direct", tokens, latency
 
+    @staticmethod
+    def _postprocess_answer(text: str, mode: str) -> str:
+        if mode == "full":
+            return str(text or "").strip()
+        if mode == "first_sentence":
+            return MemGPTLettaMemoryMethod._first_sentence(text)
+        raise ValueError(f"Unsupported Letta document-QA answer_postprocess: {mode!r}")
+
     def _result_to_doc(self, result: dict[str, Any]):
         document = super()._result_to_doc(result)
         tags = document.metadata.get("tags") or []
@@ -127,6 +138,8 @@ class LettaDocumentQAMethod(MemGPTLettaMemoryMethod):
         skipped_empty = 0
         truncation_warnings: list[dict[str, Any]] = []
         self._document_source_map = {}
+        # Document QA inserts document-level units, not conversation chunks.
+        self._chunk_source_map = {}
         insert_t0 = time.perf_counter()
         for source_rank, document in enumerate(sample.context_docs):
             content = str(document.text or "").strip()
@@ -159,6 +172,13 @@ class LettaDocumentQAMethod(MemGPTLettaMemoryMethod):
 
         if self.config.archival_insert_sleep_s > 0:
             time.sleep(self.config.archival_insert_sleep_s)
+
+        # This method owns its prepare_sample implementation, so it cannot
+        # inherit the parent's agent-loop QA isolation call automatically.
+        # Keep archival search attached, but remove conversation/history and
+        # memory-mutation tools before answering independent benchmark queries.
+        if self.config.answer_mode in MEMGPT_PAPER_MODES:
+            self._configure_isolated_qa(agent_id)
 
         self._current_sample_id = sample_id
         self._current_agent_id = agent_id
@@ -196,7 +216,7 @@ class LettaDocumentQAMethod(MemGPTLettaMemoryMethod):
         search_latency = 0.0
         if decision == "search_archival":
             results, search_latency = self._search_passages(query.question)
-            retrieved_docs = [self._result_to_doc(result) for result in results]
+            retrieved_docs = self._results_to_docs(results)
         elif decision == "search_recall" and self.config.workflow_recall_enabled:
             retrieved_docs, search_latency = self._workflow_search_recall(query.question)
         elif decision == "search_recall":
@@ -238,14 +258,14 @@ class LettaDocumentQAMethod(MemGPTLettaMemoryMethod):
         ):
             fallback_triggered = True
             results, fallback_search_ms = self._search_passages(query.question)
-            retrieved_docs = [self._result_to_doc(result) for result in results]
+            retrieved_docs = self._results_to_docs(results)
             search_latency += fallback_search_ms
             answer_text, fallback_tokens, fallback_answer_ms, answer_prompt, fallback_audit = answer_once(retrieved_docs)
             add_tokens(fallback_tokens)
             fallback_latency = fallback_search_ms + fallback_answer_ms
             answer_audit = {**fallback_audit, "initial_answer_context": answer_audit}
 
-        output_text = self._first_sentence(answer_text)
+        output_text = self._postprocess_answer(answer_text, self.config.answer_postprocess)
         total_latency = (time.perf_counter() - t_start) * 1000.0
         total_tokens = accumulated_tokens["prompt_tokens"] + accumulated_tokens["completion_tokens"]
         return Answer(text=output_text), Trace(
@@ -274,12 +294,15 @@ class LettaDocumentQAMethod(MemGPTLettaMemoryMethod):
                 "answer_llm_latency_ms": answer_latency,
                 "search_latency_ms": search_latency,
                 "fallback_latency_ms": fallback_latency,
+                "answer_postprocess": self.config.answer_postprocess,
                 "letta_base_url": self._base_url(self.config.letta_base_url),
                 "agent_id": self._current_agent_id,
                 "agent_name": self._current_agent_name,
                 "n_archival_memories": len(retrieved_docs),
+                "retrieval_score_mode": self.config.retrieval_score_mode,
                 "workflow_curator_enabled": False,
                 **self._last_prepare_stats,
                 **answer_audit,
+                **self._identity_trace_fields(),
             },
         )

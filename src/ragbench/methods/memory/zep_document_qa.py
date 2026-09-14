@@ -72,6 +72,8 @@ async def process_document_qa_sample(
     llm_model: str,
     answer_max_tokens: int,
     *,
+    answer_prompt_template: str = DOCUMENT_QA_ANSWER_PROMPT,
+    answer_system_prompt: str = DOCUMENT_QA_SYSTEM_PROMPT,
     ingest_tokenizer=None,
     ingest_document_token_budget: int | None = None,
     extraction_budgeter: _ExtractionPreviousContextBudget | None = None,
@@ -180,13 +182,13 @@ async def process_document_qa_sample(
         for name in [str(getattr(episode, "name", ""))]
         if name.startswith("Document ")
     ]
-    prompt = DOCUMENT_QA_ANSWER_PROMPT.format(context=context or "No retrieved documents.", question=sample.question)
+    prompt = answer_prompt_template.format(context=context or "No retrieved documents.", question=sample.question)
     pred, error, usage = "", None, {"prompt_tokens": 0, "completion_tokens": 0}
     llm_t0 = time.perf_counter()
     try:
         response = await answer_client.chat.completions.create(
             model=llm_model,
-            messages=[{"role": "system", "content": DOCUMENT_QA_SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
+            messages=[{"role": "system", "content": answer_system_prompt}, {"role": "user", "content": prompt}],
             max_tokens=answer_max_tokens,
             temperature=0.0,
         )
@@ -236,6 +238,8 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
     graphiti = create_graphiti(method_config)
     client = AsyncOpenAI(api_key="EMPTY", base_url=str(method_config["memory_llm_base_url"]).rstrip("/"))
     model = str(method_config["memory_llm_model"])
+    answer_prompt_template = str(method_config.get("answer_prompt", DOCUMENT_QA_ANSWER_PROMPT))
+    answer_system_prompt = str(method_config.get("answer_system_prompt", DOCUMENT_QA_SYSTEM_PROMPT))
     ingest_document_token_budget = method_config.get("ingest_document_token_budget")
     ingest_tokenizer = None
     if ingest_document_token_budget is not None:
@@ -281,6 +285,8 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
                     tf,
                     model,
                     int(method_config.get("answer_max_tokens", 128)),
+                    answer_prompt_template=answer_prompt_template,
+                    answer_system_prompt=answer_system_prompt,
                     ingest_tokenizer=ingest_tokenizer,
                     ingest_document_token_budget=(
                         int(ingest_document_token_budget)
@@ -344,6 +350,8 @@ async def async_run_document_qa_global(
         base_url=str(method_config["memory_llm_base_url"]).rstrip("/"),
     )
     model = str(method_config["memory_llm_model"])
+    answer_prompt_template = str(method_config.get("answer_prompt", DOCUMENT_QA_ANSWER_PROMPT))
+    answer_system_prompt = str(method_config.get("answer_system_prompt", DOCUMENT_QA_SYSTEM_PROMPT))
     ingest_document_token_budget = method_config.get("ingest_document_token_budget")
     ingest_tokenizer = None
     if ingest_document_token_budget is not None:
@@ -481,7 +489,7 @@ async def async_run_document_qa_global(
             search_ms = (time.perf_counter() - search_t0) * 1000.0
             context = search_ctx(results, **context_limits)
             docs = extract_docs(results)
-            prompt = DOCUMENT_QA_ANSWER_PROMPT.format(
+            prompt = answer_prompt_template.format(
                 context=context or "No retrieved documents.",
                 question=sample.question,
             )
@@ -492,7 +500,7 @@ async def async_run_document_qa_global(
                 response = await client.chat.completions.create(
                     model=model,
                     messages=[
-                        {"role": "system", "content": DOCUMENT_QA_SYSTEM_PROMPT},
+                        {"role": "system", "content": answer_system_prompt},
                         {"role": "user", "content": prompt},
                     ],
                     max_tokens=int(method_config.get("answer_max_tokens", 128)),
