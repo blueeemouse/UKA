@@ -508,3 +508,17 @@ bash scripts/eval_memory_predictions.sh \
     --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
     --simplify --simplify-base-url http://localhost:8008/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+
+## 2026-09-14：MSRS-Story DocQA（Qwen2.5-7B，8007）
+
+运行 ID：`mem0_g_docqa__msrs_story__savegraph__8007`。本次使用 Neo4j `bolt://localhost:7738`、
+GPU7 上的本地 `all-MiniLM-L6-v2`，`--scope shared`，对 1,138 个共享 documents 只执行一次 ingest，
+回答 260 个问题。
+
+QA 主流程已完成：`n_errors=0`，EM=`0.00000`，F1=`0.04353`，ROUGE-L=`0.02888`。向量 ingest 也没有
+batch failure（1,138/1,138 个 document add 成功）。
+
+Graph 侧记录到 `entity_type_fallbacks=4`、`invalid_entity_items_skipped=6`、
+`invalid_relations_skipped=229`，没有 edge write failure。因此本次 graph manifest 状态为 `partial`，
+路径为 `/raid5/lhz/neo4j/mem0g/msrs-story/qwen25-7b-8007/graph_state.json`；该 manifest 暂不能用于严格的
+`--load-graph-state`。本条结果可作为已完成的 QA 实验记录，但不作为 clean graph-reuse 结果。
