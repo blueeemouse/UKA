@@ -12,7 +12,12 @@ from typing import Any
 from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
-from ._run_zep_async import build_search_config
+from ._run_zep_async import (
+    build_search_config,
+    format_ingest_stats,
+    get_graphiti_llm_usage,
+    reset_graphiti_llm_usage,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +206,7 @@ class ZepMemoryMethod(RAGMethod):
         sample_id = sample.sample_id or sample.qid
         t0 = time.perf_counter()
         graphiti = self.graphiti
+        reset_graphiti_llm_usage(graphiti)
         add_call_count = 0
         sessions = self._session_batches(sample)
         from tqdm import tqdm
@@ -257,10 +263,9 @@ class ZepMemoryMethod(RAGMethod):
 
         self._current_sample_id = sample_id
         self._last_prepare_stats = {
-            "prepare_latency_ms": prepare_ms,
             "add_episode_call_count": add_call_count,
             "build_communities_latency_ms": community_ms,
-            "prepare_token_usage_available": False,
+            **format_ingest_stats(prepare_ms, get_graphiti_llm_usage(graphiti)),
         }
 
     def _extract_retrieved_facts(self, results: Any) -> dict[str, list[str]]:

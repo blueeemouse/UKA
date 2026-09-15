@@ -82,25 +82,26 @@ def get_graphiti_llm_usage(graphiti) -> dict[str, int | float]:
 
 
 def format_ingest_stats(latency_ms: float, llm_usage: dict[str, int | float]) -> dict[str, Any]:
-    """Use the shared prepare metadata names used by the IRCoT runners."""
+    """Return the canonical prepare-stage metadata fields.
+
+    The helper name is retained for import compatibility, but the metadata
+    schema deliberately uses only ``prepare_*`` fields.  Final benchmark
+    metrics are responsible for aggregating these per-sample records.
+    """
     prompt_tokens = int(llm_usage.get("prompt_tokens", 0) or 0)
     completion_tokens = int(llm_usage.get("completion_tokens", 0) or 0)
     call_count = int(llm_usage.get("call_count", 0) or 0)
     return {
         "prepare_latency_ms": float(latency_ms),
-        "ingest_latency_ms": float(latency_ms),
-        "ingest_llm_latency_ms": float(llm_usage.get("latency_ms", 0.0) or 0.0),
         "prepare_token_usage_available": bool(llm_usage.get("usage_call_count", 0)),
+        "prepare_token_usage_source": "graphiti_llm_client_usage",
         "prepare_llm_call_count": call_count,
+        "prepare_llm_latency_ms": float(llm_usage.get("latency_ms", 0.0) or 0.0),
         "prepare_llm_prompt_tokens": prompt_tokens,
         "prepare_llm_completion_tokens": completion_tokens,
         "prepare_llm_total_tokens": prompt_tokens + completion_tokens,
-        "ingest_llm_call_count": call_count,
-        "ingest_llm_prompt_tokens": prompt_tokens,
-        "ingest_llm_completion_tokens": completion_tokens,
-        "ingest_llm_total_tokens": prompt_tokens + completion_tokens,
-        "ingest_llm_successful_call_count": int(llm_usage.get("successful_call_count", 0) or 0),
-        "ingest_llm_failed_call_count": int(llm_usage.get("failed_call_count", 0) or 0),
+        "prepare_llm_successful_call_count": int(llm_usage.get("successful_call_count", 0) or 0),
+        "prepare_llm_failed_call_count": int(llm_usage.get("failed_call_count", 0) or 0),
     }
 
 
@@ -404,7 +405,6 @@ async def process_sample(
     sample_completion_tokens = 0
     sample_question_count = 0
     sample_answer_latencies: list[float] = []
-    sample_trace_latencies: list[float] = []
     qa_items = _select_qa_items(sample.qa_items, include_categories)
     search_config = build_search_config(retrieval_top_k)
     for qa in qa_items:
@@ -449,7 +449,6 @@ async def process_sample(
             "prepare_s": prep_s,
             "search_latency_ms": search_ms,
             "llm_latency_ms": llm_ms,
-            "answer_latency_ms": answer_ms,
             "add_episode_call_count": add_call_count,
             "build_communities_latency_ms": community_s if not skip_community else 0.0,
             **ingest_stats,
@@ -470,12 +469,11 @@ async def process_sample(
             gold_answers = [qa.get("answer", "")]
         pred_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "question": q, "gold_answers": gold_answers, "supporting_doc_ids": qa.get("supporting_doc_ids", []), "prediction": pred, "category": qa.get("category"), "error": err}, ensure_ascii=False) + "\n")
         pred_file.flush()
-        trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": tok, "latency_ms": lat, "answer_latency_ms": answer_ms, "extra": extra}, ensure_ascii=False) + "\n")
+        trace_file.write(json.dumps({"sample_id": sample_id, "qid": qa.get("qid", ""), "retrieved_docs": docs, "prompt": ANSWER_USER_PROMPT.format(context_str=ctx, question=q) if ctx.strip() else "", "raw_completion": pred, "token_usage": tok, "latency_ms": lat, "extra": extra}, ensure_ascii=False) + "\n")
         trace_file.flush()
         sample_prompt_tokens += tok.get("prompt_tokens", 0)
         sample_completion_tokens += tok.get("completion_tokens", 0)
         sample_answer_latencies.append(answer_ms)
-        sample_trace_latencies.append(lat)
 
     return (
         sample_prompt_tokens,
@@ -483,9 +481,6 @@ async def process_sample(
         sample_question_count,
         (sum(sample_answer_latencies) / len(sample_answer_latencies))
         if sample_answer_latencies
-        else None,
-        (sum(sample_trace_latencies) / len(sample_trace_latencies))
-        if sample_trace_latencies
         else None,
         ingest_record,
     )
@@ -583,13 +578,12 @@ async def async_run(
     prompt_tokens_total, completion_tokens_total = 0, 0
     ingest_records: list[dict[str, Any]] = []
     answer_latencies: list[float] = []
-    trace_latencies: list[float] = []
     with (output_dir / "predictions" / f"{run_id}.jsonl").open("w") as pf, (output_dir / "traces" / f"{run_id}.jsonl").open("w") as tf, (output_dir / "metadata" / f"{run_id}.jsonl").open("w") as mf:
         for i, s in enumerate(samples):
             sid = s.sample_id or s.qid
             print(f"[{i+1}/{len(samples)}] {sid}...", end=" ", flush=True)
             try:
-                pt, ct, sample_nq, sample_answer_ms, sample_trace_ms, ingest_record = await process_sample(
+                pt, ct, sample_nq, sample_answer_ms, ingest_record = await process_sample(
                     s,
                     g,
                     ac,
@@ -610,8 +604,6 @@ async def async_run(
                 nq += sample_nq
                 if sample_answer_ms is not None:
                     answer_latencies.append(sample_answer_ms)
-                if sample_trace_ms is not None:
-                    trace_latencies.append(sample_trace_ms)
                 print("done")
             except Exception as e:
                 errs += 1
@@ -620,25 +612,67 @@ async def async_run(
 
     wall = time.perf_counter() - t0
     await g.close()
+    prepare_latency_total_ms = sum(
+        float(record.get("prepare_latency_ms", 0.0) or 0.0)
+        for record in ingest_records
+    )
+    prepare_llm_call_count_total = sum(
+        int(record.get("prepare_llm_call_count", 0) or 0)
+        for record in ingest_records
+    )
+    prepare_llm_latency_total_ms = sum(
+        float(record.get("prepare_llm_latency_ms", 0.0) or 0.0)
+        for record in ingest_records
+    )
+    prepare_prompt_tokens_total = sum(
+        int(record.get("prepare_llm_prompt_tokens", 0) or 0)
+        for record in ingest_records
+    )
+    prepare_completion_tokens_total = sum(
+        int(record.get("prepare_llm_completion_tokens", 0) or 0)
+        for record in ingest_records
+    )
+    prepare_total_tokens = sum(
+        int(record.get("prepare_llm_total_tokens", 0) or 0)
+        for record in ingest_records
+    )
+    inference_latency_total_ms = sum(answer_latencies)
     metrics = {
         "run_id": run_id,
         "n_samples": len(samples),
         "n_questions": nq,
-        "errors": errs,
         "n_errors": errs,
         "wall_clock_s": wall,
-        "avg_latency_ms": (sum(answer_latencies) / len(answer_latencies)) if answer_latencies else None,
-        "avg_sample_latency_ms": (sum(trace_latencies) / len(trace_latencies)) if trace_latencies else None,
-        "prompt_tokens_total": prompt_tokens_total,
-        "completion_tokens_total": completion_tokens_total,
-        "ingest_records": len(ingest_records),
-        "ingest_errors": sum(int(record.get("ingest_llm_failed_call_count", 0) or 0) for record in ingest_records),
-        "ingest_latency_total_ms": sum(float(record.get("ingest_latency_ms", 0.0) or 0.0) for record in ingest_records),
-        "ingest_latency_avg_ms": (sum(float(record.get("ingest_latency_ms", 0.0) or 0.0) for record in ingest_records) / len(ingest_records)) if ingest_records else None,
-        "ingest_llm_call_count_total": sum(int(record.get("ingest_llm_call_count", 0) or 0) for record in ingest_records),
-        "ingest_llm_prompt_tokens_total": sum(int(record.get("ingest_llm_prompt_tokens", 0) or 0) for record in ingest_records),
-        "ingest_llm_completion_tokens_total": sum(int(record.get("ingest_llm_completion_tokens", 0) or 0) for record in ingest_records),
-        "ingest_llm_total_tokens": sum(int(record.get("ingest_llm_total_tokens", 0) or 0) for record in ingest_records),
+        "prepare_records": len(ingest_records),
+        "prepare_errors": sum(
+            int(record.get("prepare_llm_failed_call_count", 0) or 0)
+            for record in ingest_records
+        ),
+        "prepare_token_usage_available": bool(ingest_records)
+        and all(
+            bool(record.get("prepare_token_usage_available", False))
+            for record in ingest_records
+        ),
+        "prepare_latency_total_ms": prepare_latency_total_ms,
+        "prepare_latency_avg_ms": (
+            prepare_latency_total_ms / len(ingest_records)
+            if ingest_records
+            else None
+        ),
+        "prepare_llm_call_count_total": prepare_llm_call_count_total,
+        "prepare_llm_latency_total_ms": prepare_llm_latency_total_ms,
+        "prepare_prompt_tokens_total": prepare_prompt_tokens_total,
+        "prepare_completion_tokens_total": prepare_completion_tokens_total,
+        "prepare_total_tokens": prepare_total_tokens,
+        "inference_latency_total_ms": inference_latency_total_ms,
+        "inference_latency_avg_ms": (
+            inference_latency_total_ms / len(answer_latencies)
+            if answer_latencies
+            else None
+        ),
+        "inference_prompt_tokens_total": prompt_tokens_total,
+        "inference_completion_tokens_total": completion_tokens_total,
+        "inference_total_tokens": prompt_tokens_total + completion_tokens_total,
     }
     import json as _json
     with (output_dir / "metrics" / f"{run_id}.json").open("w") as mf:

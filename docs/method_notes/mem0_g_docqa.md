@@ -82,6 +82,65 @@ GraphRAG-Bench medical/novel 使用另一套独占实例 `neo4j-mem0g-graphrag-b
 时应同时显式传入 `--llm-base-url` 与 `--memory-llm-base-url` 指向同一个 tool-call vLLM 服务；experiment 引用的
 通用 answer-model YAML 默认端口为 `8000`，不能依赖它自动跟随 method YAML 的 memory LLM URL。
 
+## 2026-09-15：HotpotQA → 2Wiki graph build（Qwen2.5-7B，8012，隔离实例）
+
+旧的 `neo4j-mem0g-docqa`（7698）可能包含其它历史实验数据，因此本轮没有清空或复用它，而是新建了完全隔离的
+`neo4j-mem0g-docqa-hotpot-2wiki-8012`：
+
+```text
+Neo4j Bolt:  bolt://localhost:7711
+Neo4j HTTP:  http://localhost:7511
+Neo4j data:  /raid5/lhz/neo4j/mem0g-docqa-hotpot-2wiki-8012/data
+Neo4j logs:  /raid5/lhz/neo4j/mem0g-docqa-hotpot-2wiki-8012/logs
+LLM:         http://localhost:8012/v1
+```
+
+Neo4j `/data` 目录保存实际的 Mem0-G graph 节点、关系和索引；它不是 JSON graph dump。实验结果目录中的
+`graph_states/*.json` 是轻量级 manifest，只记录 Neo4j 位置、dataset、sample/user namespace、完成状态和构图统计，
+供后续 `--load-graph-state` 校验和复用。
+
+本轮构图命令的目的有两个：
+
+1. 在干净、独立的 Neo4j 实例中构建 HotpotQA 和 2WikiMultihopQA dev 的可复用 graph，供后续 load-graph 实验使用；
+2. 使用新的 prepare accounting 记录每个 prepare 的 wall-clock latency、LLM prompt/completion token，以及 Mem0-G
+   vector/graph LLM 的辅助拆分统计。
+
+两项任务严格串行，HotpotQA 完成后才启动 2Wiki：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+G=$R/graph_states
+mkdir -p "$G"
+set -o pipefail
+
+.venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/mem0_g_docqa_neo4j_hotpotqa_8012.yaml \
+  --n-samples 1000 \
+  --output-dir "$R" \
+  --run-id mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_build_20260915 \
+  --save-graph-state "$G/mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated.json" \
+  --llm-base-url http://localhost:8012/v1 \
+  --memory-llm-base-url http://localhost:8012/v1 && \
+.venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/mem0_g_docqa_neo4j_twowikimultihopqa_8012.yaml \
+  --n-samples 1000 \
+  --output-dir "$R" \
+  --run-id mem0_g_docqa_neo4j__2wikimultihopqa-dev__qwen25-7b__n1000__8012__isolated_build_20260915 \
+  --save-graph-state "$G/mem0_g_docqa_neo4j__2wikimultihopqa-dev__qwen25-7b__n1000__8012__isolated.json" \
+  --llm-base-url http://localhost:8012/v1 \
+  --memory-llm-base-url http://localhost:8012/v1
+```
+
+后续复用时使用相同的隔离 Neo4j 实例和对应 manifest，例如将 `--save-graph-state` 替换为：
+
+```bash
+--load-graph-state "$G/mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated.json"
+```
+
+这时 graph 加载耗时仍属于 prepare latency，但加载后 query 的 graph 检索和 graph 检索 LLM token 属于 inference。
+
 ## 7B 正式运行（n1000）
 
 HotpotQA 与 TriviaQA 均由共享 dataset YAML 固定为与 main RAG 相同的前 1,000 题。Neo4j 容器启动成功后，在同一
