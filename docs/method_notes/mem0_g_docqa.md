@@ -109,6 +109,7 @@ Neo4j `/data` 目录保存实际的 Mem0-G graph 节点、关系和索引；它�
 
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena
+export CUDA_VISIBLE_DEVICES=7
 export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 G=$R/graph_states
@@ -119,16 +120,16 @@ set -o pipefail
   --config configs/experiments/mem0_g_docqa_neo4j_hotpotqa_8012.yaml \
   --n-samples 1000 \
   --output-dir "$R" \
-  --run-id mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_build_20260915 \
-  --save-graph-state "$G/mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated.json" \
+  --run-id mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_gpu7_build_20260915 \
+  --save-graph-state "$G/mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_gpu7.json" \
   --llm-base-url http://localhost:8012/v1 \
   --memory-llm-base-url http://localhost:8012/v1 && \
 .venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py \
   --config configs/experiments/mem0_g_docqa_neo4j_twowikimultihopqa_8012.yaml \
   --n-samples 1000 \
   --output-dir "$R" \
-  --run-id mem0_g_docqa_neo4j__2wikimultihopqa-dev__qwen25-7b__n1000__8012__isolated_build_20260915 \
-  --save-graph-state "$G/mem0_g_docqa_neo4j__2wikimultihopqa-dev__qwen25-7b__n1000__8012__isolated.json" \
+  --run-id mem0_g_docqa_neo4j__2wikimultihopqa-dev__qwen25-7b__n1000__8012__isolated_gpu7_build_20260915 \
+  --save-graph-state "$G/mem0_g_docqa_neo4j__2wikimultihopqa-dev__qwen25-7b__n1000__8012__isolated_gpu7.json" \
   --llm-base-url http://localhost:8012/v1 \
   --memory-llm-base-url http://localhost:8012/v1
 ```
@@ -136,7 +137,7 @@ set -o pipefail
 后续复用时使用相同的隔离 Neo4j 实例和对应 manifest，例如将 `--save-graph-state` 替换为：
 
 ```bash
---load-graph-state "$G/mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated.json"
+  --load-graph-state "$G/mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_gpu7.json"
 ```
 
 这时 graph 加载耗时仍属于 prepare latency，但加载后 query 的 graph 检索和 graph 检索 LLM token 属于 inference。
