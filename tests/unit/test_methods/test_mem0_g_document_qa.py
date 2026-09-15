@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 from ragbench.core.types import Document, Query, Sample
 from ragbench.llm.base import LLMResponse
@@ -111,3 +112,82 @@ def test_load_mode_ingests_vectors_but_searches_loaded_graph(tmp_path):
     assert trace.extra["graph_ingest_skipped"] is True
     assert trace.extra["n_graph_relations"] == 1
     assert answer.text == "answer"
+
+
+def test_prepare_usage_metadata_separates_vector_and_graph_llms(tmp_path):
+    method = Mem0GDocumentQAMethod(_config(tmp_path, "build"), _AnswerLLM())
+    method._memory_llm_usage_tracker = SimpleNamespace(
+        snapshot=lambda: {
+            "call_count": 2,
+            "successful_call_count": 2,
+            "failed_call_count": 0,
+            "usage_call_count": 2,
+            "prompt_tokens": 100,
+            "completion_tokens": 20,
+            "latency_ms": 12.5,
+        }
+    )
+    method._graph_llm_usage_tracker = SimpleNamespace(
+        snapshot=lambda: {
+            "call_count": 3,
+            "successful_call_count": 2,
+            "failed_call_count": 1,
+            "usage_call_count": 2,
+            "prompt_tokens": 150,
+            "completion_tokens": 30,
+            "latency_ms": 25.0,
+        }
+    )
+
+    stats = method._prepare_usage_metadata()
+
+    assert stats["prepare_llm_call_count"] == 5
+    assert stats["prepare_llm_prompt_tokens"] == 250
+    assert stats["prepare_llm_completion_tokens"] == 50
+    assert stats["prepare_llm_total_tokens"] == 300
+    assert stats["prepare_llm_latency_ms"] == 37.5
+    assert stats["prepare_vector_llm_total_tokens"] == 120
+    assert stats["prepare_graph_llm_total_tokens"] == 180
+    assert stats["prepare_graph_llm_failed_call_count"] == 1
+
+
+def test_load_mode_excludes_graph_ingest_but_counts_graph_query_delta(tmp_path):
+    method = Mem0GDocumentQAMethod(_config(tmp_path, "load"), _AnswerLLM())
+    state = {
+        "call_count": 4,
+        "successful_call_count": 4,
+        "failed_call_count": 0,
+        "usage_call_count": 4,
+        "prompt_tokens": 400,
+        "completion_tokens": 40,
+        "latency_ms": 20.0,
+    }
+    method._memory_llm_usage_tracker = SimpleNamespace(snapshot=lambda: state.copy())
+    method._graph_llm_usage_tracker = SimpleNamespace(snapshot=lambda: state.copy())
+
+    prepare = method._prepare_usage_metadata()
+    assert prepare["prepare_llm_total_tokens"] == 440
+    assert prepare["prepare_graph_llm_total_tokens"] == 0
+
+    state.update(
+        call_count=5,
+        successful_call_count=5,
+        prompt_tokens=475,
+        completion_tokens=48,
+        latency_ms=24.0,
+    )
+    query = method._query_usage_metadata()
+    assert query["query_llm_prompt_tokens"] == 75
+    assert query["query_llm_completion_tokens"] == 8
+    assert query["graph_query_llm_total_tokens"] == 83
+
+
+def test_graph_search_timer_covers_embedded_memory_search(tmp_path):
+    method = Mem0GDocumentQAMethod(_config(tmp_path, "build"), _AnswerLLM())
+    runtime = _Runtime(with_graph=True)
+
+    method._install_graph_search_timer(runtime)
+    method._reset_graph_search_timer()
+    runtime.graph.search("where", {"user_id": "sample::documents"}, 5)
+
+    assert method._graph_search_latency_ms > 0.0

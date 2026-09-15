@@ -17,7 +17,7 @@ class _SampleMethod(RAGMethod):
         return Answer("answer"), Trace(token_usage={})
 
 
-def test_per_sample_runner_writes_one_ingest_record_per_sample(tmp_path: Path):
+def test_per_sample_runner_writes_one_prepare_record_per_sample(tmp_path: Path):
     samples = [
         Sample(
             qid="q1",
@@ -41,7 +41,10 @@ def test_per_sample_runner_writes_one_ingest_record_per_sample(tmp_path: Path):
         json.loads(line)
         for line in (tmp_path / "metadata" / "sample-smoke.jsonl").read_text().splitlines()
     ]
-    assert metrics["ingest_records"] == 2
+    assert metrics["prepare_records"] == 2
+    assert "avg_latency_ms" not in metrics
+    assert "prompt_tokens_total" not in metrics
+    assert "completion_tokens_total" not in metrics
     assert len(rows) == 2
     assert [row["scope"] for row in rows] == ["sample", "sample"]
     assert [row["sample_id"] for row in rows] == ["q1", "q2"]

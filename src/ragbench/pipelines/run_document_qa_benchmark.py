@@ -37,7 +37,7 @@ def _document_to_dict(document: Document) -> dict[str, Any]:
 
 
 def _trace_token_totals(trace: Trace | None) -> tuple[int, int]:
-    """Return answer-request token totals while tolerating missing usage."""
+    """Return the common per-query inference token totals."""
     if trace is None:
         return 0, 0
     usage = trace.token_usage or {}
@@ -90,13 +90,21 @@ def run_document_qa_benchmark(
     prompt_tokens_total = 0
     completion_tokens_total = 0
     errors = 0
-    ingest_records = 0
-    ingest_errors = 0
-    ingest_latencies: list[float] = []
-    ingest_llm_call_count_total = 0
-    ingest_llm_prompt_tokens_total = 0
-    ingest_llm_completion_tokens_total = 0
-    ingest_llm_total_tokens = 0
+    prepare_records = 0
+    prepare_errors = 0
+    prepare_token_usage_available = True
+    prepare_latencies: list[float] = []
+    prepare_llm_call_count_total = 0
+    prepare_llm_latency_total_ms = 0.0
+    prepare_llm_prompt_tokens_total = 0
+    prepare_llm_completion_tokens_total = 0
+    prepare_llm_total_tokens = 0
+    prepare_vector_llm_prompt_tokens_total = 0
+    prepare_vector_llm_completion_tokens_total = 0
+    prepare_vector_llm_total_tokens = 0
+    prepare_graph_llm_prompt_tokens_total = 0
+    prepare_graph_llm_completion_tokens_total = 0
+    prepare_graph_llm_total_tokens = 0
     t0 = time.perf_counter()
     sample_list = list(samples)
     _ensure_unique_sample_ids(sample_list)
@@ -118,14 +126,22 @@ def run_document_qa_benchmark(
                     scope="sample",
                 )
                 metadata_file.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
-                ingest_records += 1
-                ingest_latencies.append(float(ingest_record["prepare_latency_ms"]))
-                ingest_llm_call_count_total += int(ingest_record.get("prepare_llm_call_count", 0) or 0)
-                ingest_llm_prompt_tokens_total += int(ingest_record.get("prepare_llm_prompt_tokens", 0) or 0)
-                ingest_llm_completion_tokens_total += int(ingest_record.get("prepare_llm_completion_tokens", 0) or 0)
-                ingest_llm_total_tokens += int(ingest_record.get("prepare_llm_total_tokens", 0) or 0)
+                prepare_records += 1
+                prepare_latencies.append(float(ingest_record["prepare_latency_ms"]))
+                prepare_token_usage_available &= bool(ingest_record.get("prepare_token_usage_available", False))
+                prepare_llm_call_count_total += int(ingest_record.get("prepare_llm_call_count", 0) or 0)
+                prepare_llm_latency_total_ms += float(ingest_record.get("prepare_llm_latency_ms", 0.0) or 0.0)
+                prepare_llm_prompt_tokens_total += int(ingest_record.get("prepare_llm_prompt_tokens", 0) or 0)
+                prepare_llm_completion_tokens_total += int(ingest_record.get("prepare_llm_completion_tokens", 0) or 0)
+                prepare_llm_total_tokens += int(ingest_record.get("prepare_llm_total_tokens", 0) or 0)
+                prepare_vector_llm_prompt_tokens_total += int(ingest_record.get("prepare_vector_llm_prompt_tokens", 0) or 0)
+                prepare_vector_llm_completion_tokens_total += int(ingest_record.get("prepare_vector_llm_completion_tokens", 0) or 0)
+                prepare_vector_llm_total_tokens += int(ingest_record.get("prepare_vector_llm_total_tokens", 0) or 0)
+                prepare_graph_llm_prompt_tokens_total += int(ingest_record.get("prepare_graph_llm_prompt_tokens", 0) or 0)
+                prepare_graph_llm_completion_tokens_total += int(ingest_record.get("prepare_graph_llm_completion_tokens", 0) or 0)
+                prepare_graph_llm_total_tokens += int(ingest_record.get("prepare_graph_llm_total_tokens", 0) or 0)
                 if prepare_error is not None:
-                    ingest_errors += 1
+                    prepare_errors += 1
                     error = prepare_error
                     errors += 1
                 else:
@@ -195,18 +211,34 @@ def run_document_qa_benchmark(
         "n_samples": len(sample_list),
         "n_errors": errors,
         "wall_clock_s": time.perf_counter() - t0,
-        "avg_latency_ms": (sum(latencies) / len(latencies)) if latencies else None,
-        "prompt_tokens_total": prompt_tokens_total,
-        "completion_tokens_total": completion_tokens_total,
-        "ingest_records": ingest_records,
-        "ingest_errors": ingest_errors,
-        "ingest_latency_total_ms": sum(ingest_latencies),
-        "ingest_latency_avg_ms": (sum(ingest_latencies) / len(ingest_latencies)) if ingest_latencies else None,
-        "ingest_llm_call_count_total": ingest_llm_call_count_total,
-        "ingest_llm_prompt_tokens_total": ingest_llm_prompt_tokens_total,
-        "ingest_llm_completion_tokens_total": ingest_llm_completion_tokens_total,
-        "ingest_llm_total_tokens": ingest_llm_total_tokens,
+        "prepare_records": prepare_records,
+        "prepare_errors": prepare_errors,
+        "prepare_token_usage_available": prepare_token_usage_available and prepare_records > 0,
+        "prepare_llm_call_count_total": prepare_llm_call_count_total,
+        "prepare_llm_latency_total_ms": prepare_llm_latency_total_ms,
+        "prepare_vector_llm_prompt_tokens_total": prepare_vector_llm_prompt_tokens_total,
+        "prepare_vector_llm_completion_tokens_total": prepare_vector_llm_completion_tokens_total,
+        "prepare_vector_llm_total_tokens": prepare_vector_llm_total_tokens,
+        "prepare_graph_llm_prompt_tokens_total": prepare_graph_llm_prompt_tokens_total,
+        "prepare_graph_llm_completion_tokens_total": prepare_graph_llm_completion_tokens_total,
+        "prepare_graph_llm_total_tokens": prepare_graph_llm_total_tokens,
         "qa": aggregate(em_scores, f1_scores),
     }
+    prepare_latency_total_ms = sum(prepare_latencies)
+    inference_latency_total_ms = sum(latencies)
+    metrics.update(
+        {
+            "prepare_latency_total_ms": prepare_latency_total_ms,
+            "prepare_latency_avg_ms": (prepare_latency_total_ms / len(prepare_latencies)) if prepare_latencies else None,
+            "prepare_prompt_tokens_total": prepare_llm_prompt_tokens_total,
+            "prepare_completion_tokens_total": prepare_llm_completion_tokens_total,
+            "prepare_total_tokens": prepare_llm_total_tokens,
+            "inference_latency_total_ms": inference_latency_total_ms,
+            "inference_latency_avg_ms": (inference_latency_total_ms / len(latencies)) if latencies else None,
+            "inference_prompt_tokens_total": prompt_tokens_total,
+            "inference_completion_tokens_total": completion_tokens_total,
+            "inference_total_tokens": prompt_tokens_total + completion_tokens_total,
+        }
+    )
     metrics_path.write_text(json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8")
     return metrics

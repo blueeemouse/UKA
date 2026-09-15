@@ -39,5 +39,9 @@ def prepare_with_metadata(
         "error": error,
     }
     if error is None:
-        record.update(method.get_prepare_metadata())
+        # The runner owns the full prepare wall-clock measurement, including
+        # runtime creation/loading. Method-local metadata must not overwrite it.
+        method_metadata = method.get_prepare_metadata()
+        method_metadata.pop("prepare_latency_ms", None)
+        record.update(method_metadata)
     return record, error

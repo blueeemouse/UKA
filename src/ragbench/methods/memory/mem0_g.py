@@ -9,6 +9,12 @@ from typing import Any
 from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
+from ._mem0_usage import (
+    empty_mem0_usage,
+    format_mem0_ingest_stats,
+    install_mem0_usage_tracker,
+    subtract_mem0_usage,
+)
 from .mem0_g_state import safe_graph_state_id
 
 DEFAULT_ANSWER_PROMPT = """You are an intelligent memory assistant tasked with retrieving accurate information from conversation memories.
@@ -65,6 +71,8 @@ class Mem0GConfig:
     memory_llm_model: str = "Qwen/Qwen2.5-72B-Instruct-AWQ"
     memory_llm_api_key: str = "EMPTY"
     memory_llm_base_url: str = "http://localhost:8000/v1"
+    memory_llm_max_tokens: int = 2000
+    graph_llm_max_tokens: int = 2000
     memory_embedding_model: str = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
     memory_embedding_dim: int = 384
     answer_max_tokens: int = 128
@@ -90,6 +98,10 @@ class Mem0GMemoryMethod(RAGMethod):
         self._current_speaker_b: str | None = None
         self._last_prepare_stats: dict[str, Any] = {}
         self._source_map: dict[str, list[str]] = {}
+        self._memory_llm_usage_tracker = None
+        self._graph_llm_usage_tracker = None
+        self._prepare_usage_snapshot: dict[str, dict[str, int | float]] = {}
+        self._graph_search_latency_ms = 0.0
         if self.config.graph_state_mode not in {"legacy", "build", "load"}:
             raise ValueError(f"Unsupported Mem0-G graph_state_mode: {self.config.graph_state_mode!r}")
         if self.config.graph_state_mode in {"build", "load"} and not self.config.enable_graph:
@@ -133,6 +145,10 @@ class Mem0GMemoryMethod(RAGMethod):
                         "username": config.neo4j_user,
                         "password": config.neo4j_password,
                     },
+                    "llm": {
+                        "provider": config.memory_llm_provider,
+                        "config": self._graph_llm_config(config),
+                    },
                 }
                 if config.neo4j_database:
                     graph_store["config"]["database"] = config.neo4j_database
@@ -140,12 +156,136 @@ class Mem0GMemoryMethod(RAGMethod):
                 graph_store = {
                     "provider": "kuzu",
                     "config": {"db": config.graph_db_path},
+                    "llm": {
+                        "provider": config.memory_llm_provider,
+                        "config": self._graph_llm_config(config),
+                    },
                 }
             memory_config["graph_store"] = graph_store
         memory = Memory.from_config(memory_config)
         if config.reset_on_init and hasattr(memory, "reset"):
             memory.reset()
+        self._install_mem0_usage_trackers(memory)
+        self._install_graph_search_timer(memory)
         return memory
+
+    def _install_graph_search_timer(self, memory: Any) -> None:
+        """Measure graph search even when Mem0 calls it inside ``Memory.search``."""
+        graph = getattr(memory, "graph", None)
+        search = getattr(graph, "search", None)
+        if graph is None or not callable(search):
+            return
+        if getattr(graph, "_ragbench_graph_search_timer_installed", False):
+            return
+
+        def timed_search(*args: Any, **kwargs: Any) -> Any:
+            started = time.perf_counter()
+            try:
+                return search(*args, **kwargs)
+            finally:
+                self._graph_search_latency_ms += (time.perf_counter() - started) * 1000.0
+
+        try:
+            setattr(graph, "search", timed_search)
+            setattr(graph, "_ragbench_graph_search_timer_installed", True)
+        except Exception:
+            # Some third-party graph implementations may disallow instance
+            # attributes. Token tracking remains available in that case.
+            return
+
+    def _reset_graph_search_timer(self) -> None:
+        self._graph_search_latency_ms = 0.0
+
+    def _install_mem0_usage_trackers(self, memory: Any) -> None:
+        """Track the separate vector and graph LLM clients created by Mem0-G."""
+        memory_tracker = install_mem0_usage_tracker(
+            getattr(memory, "llm", None)
+        )
+        if memory_tracker is not None or getattr(memory, "llm", None) is not None:
+            self._memory_llm_usage_tracker = memory_tracker
+        graph = getattr(memory, "graph", None)
+        if graph is not None:
+            self._graph_llm_usage_tracker = install_mem0_usage_tracker(
+                getattr(graph, "llm", None)
+            )
+
+    def _prepare_usage_metadata(self) -> dict[str, Any]:
+        """Return aggregate and vector/graph-specific prepare LLM usage."""
+        vector = (
+            self._memory_llm_usage_tracker.snapshot()
+            if self._memory_llm_usage_tracker is not None
+            else empty_mem0_usage()
+        )
+        # In graph-state load mode, graph_memory is used only for answer-time
+        # retrieval. Its calls must not be attributed to this vector prepare.
+        graph_all = (
+            self._graph_llm_usage_tracker.snapshot()
+            if self._graph_llm_usage_tracker is not None
+            else empty_mem0_usage()
+        )
+        graph = graph_all if self.config.graph_state_mode != "load" else empty_mem0_usage()
+        aggregate = {
+            key: vector.get(key, 0) + graph.get(key, 0)
+            for key in (
+                "call_count",
+                "successful_call_count",
+                "failed_call_count",
+                "usage_call_count",
+                "prompt_tokens",
+                "completion_tokens",
+                "latency_ms",
+            )
+        }
+        metadata = format_mem0_ingest_stats(aggregate)
+        # Keep the real graph baseline even in load mode. It is excluded from
+        # prepare totals, but subsequent graph retrieval must be measured as a
+        # query delta rather than re-counting earlier answers.
+        self._prepare_usage_snapshot = {"vector": dict(vector), "graph": dict(graph_all)}
+        for label, usage in (("vector", vector), ("graph", graph)):
+            label_stats = format_mem0_ingest_stats(usage)
+            prefix = f"prepare_{label}_llm_"
+            metadata.update(
+                {
+                    f"{prefix}call_count": label_stats["prepare_llm_call_count"],
+                    f"{prefix}latency_ms": label_stats["prepare_llm_latency_ms"],
+                    f"{prefix}prompt_tokens": label_stats["prepare_llm_prompt_tokens"],
+                    f"{prefix}completion_tokens": label_stats["prepare_llm_completion_tokens"],
+                    f"{prefix}total_tokens": label_stats["prepare_llm_total_tokens"],
+                    f"{prefix}successful_call_count": label_stats["prepare_llm_successful_call_count"],
+                    f"{prefix}failed_call_count": label_stats["prepare_llm_failed_call_count"],
+                    f"prepare_{label}_token_usage_available": label_stats[
+                        "prepare_token_usage_available"
+                    ],
+                }
+            )
+        return metadata
+
+    def _query_usage_metadata(self) -> dict[str, Any]:
+        """Return graph-retrieval LLM usage since the previous answer."""
+        current = (
+            self._graph_llm_usage_tracker.snapshot()
+            if self._graph_llm_usage_tracker is not None
+            else empty_mem0_usage()
+        )
+        baseline = self._prepare_usage_snapshot.get("graph")
+        usage = subtract_mem0_usage(current, baseline)
+        self._prepare_usage_snapshot["graph"] = dict(current)
+        stats = format_mem0_ingest_stats(usage)
+        return {
+            "query_llm_call_count": stats["prepare_llm_call_count"],
+            "query_llm_latency_ms": stats["prepare_llm_latency_ms"],
+            "query_llm_prompt_tokens": stats["prepare_llm_prompt_tokens"],
+            "query_llm_completion_tokens": stats["prepare_llm_completion_tokens"],
+            "query_llm_total_tokens": stats["prepare_llm_total_tokens"],
+            "query_llm_successful_call_count": stats["prepare_llm_successful_call_count"],
+            "query_llm_failed_call_count": stats["prepare_llm_failed_call_count"],
+            "query_token_usage_available": stats["prepare_token_usage_available"],
+            "graph_query_llm_call_count": stats["prepare_llm_call_count"],
+            "graph_query_llm_latency_ms": stats["prepare_llm_latency_ms"],
+            "graph_query_llm_prompt_tokens": stats["prepare_llm_prompt_tokens"],
+            "graph_query_llm_completion_tokens": stats["prepare_llm_completion_tokens"],
+            "graph_query_llm_total_tokens": stats["prepare_llm_total_tokens"],
+        }
 
     def _sample_runtime_config(self, sample_id: str, *, reset_on_init: bool) -> Mem0GConfig:
         """Use sample-local vector storage for graph-cache modes."""
@@ -173,11 +313,17 @@ class Mem0GMemoryMethod(RAGMethod):
                 self.graph_memory.close()
             self.graph_memory = None
         self._source_map = {}
+        self._memory_llm_usage_tracker = None
+        self._prepare_usage_snapshot = {}
+        self._reset_graph_search_timer()
+        if self.config.graph_state_mode != "load":
+            self._graph_llm_usage_tracker = None
 
-    def _llm_config(self, config: Mem0GConfig) -> dict[str, Any]:
+    def _llm_config(self, config: Mem0GConfig, *, max_tokens: int | None = None) -> dict[str, Any]:
         llm_config: dict[str, Any] = {
             "api_key": config.memory_llm_api_key,
             "model": config.memory_llm_model,
+            "max_tokens": config.memory_llm_max_tokens if max_tokens is None else max_tokens,
             "temperature": config.temperature,
         }
         if config.memory_llm_provider == "vllm":
@@ -187,6 +333,10 @@ class Mem0GMemoryMethod(RAGMethod):
         else:
             llm_config["base_url"] = config.memory_llm_base_url.rstrip("/")
         return llm_config
+
+    def _graph_llm_config(self, config: Mem0GConfig) -> dict[str, Any]:
+        """Build the graph-only LLM config, separate from vector extraction."""
+        return self._llm_config(config, max_tokens=config.graph_llm_max_tokens)
 
     def _embedding_config(self, config: Mem0GConfig) -> dict[str, Any]:
         return {
@@ -370,13 +520,13 @@ class Mem0GMemoryMethod(RAGMethod):
             "prepare_latency_ms": (time.perf_counter() - t0) * 1000.0,
             "memory_add_call_count": add_call_count,
             "memory_add_batch_count": batch_count,
-            "prepare_token_usage_available": False,
             "graph_entities_added": total_graph_entities,
             "graph_reused": self.config.graph_state_mode == "load",
             "graph_ingest_skipped": self.config.graph_state_mode == "load",
             "vector_runtime_mode": "vector_only" if self.config.graph_state_mode == "load" else "full",
             "memory_add_failed_batches": failed_batch_count,
             "memory_add_failed_batch_error_types": sorted(failed_batch_error_types),
+            **self._prepare_usage_metadata(),
             **dict(graph_prepare_stats),
         }
 
@@ -467,6 +617,7 @@ class Mem0GMemoryMethod(RAGMethod):
 
     def answer(self, query: Query) -> tuple[Answer, Trace]:
         t0 = time.perf_counter()
+        self._reset_graph_search_timer()
         sample_id = str(query.metadata.get("sample_id") or self._current_sample_id or "sample")
         speaker_a = str(query.metadata.get("speaker_a") or self._current_speaker_a or "speaker_a")
         speaker_b = str(query.metadata.get("speaker_b") or self._current_speaker_b or "speaker_b")
@@ -484,15 +635,16 @@ class Mem0GMemoryMethod(RAGMethod):
         speaker_a_graph_ms = 0.0
         speaker_b_graph_ms = 0.0
         if self.config.graph_state_mode == "load":
-            graph_t0 = time.perf_counter()
+            graph_before = self._graph_search_latency_ms
             speaker_a_graph_search = self.graph_memory.graph.search(
                 query.question,
                 {"user_id": speaker_a_user_id},
                 self.config.top_k,
             )
-            speaker_a_graph_ms = (time.perf_counter() - graph_t0) * 1000.0
+            speaker_a_graph_ms = self._graph_search_latency_ms - graph_before
         else:
             speaker_a_graph_search = speaker_a_search
+            speaker_a_graph_ms = self._graph_search_latency_ms
 
         speaker_b_t0 = time.perf_counter()
         speaker_b_search = self.memory.search(
@@ -503,15 +655,16 @@ class Mem0GMemoryMethod(RAGMethod):
         speaker_b_search_ms = (time.perf_counter() - speaker_b_t0) * 1000.0
 
         if self.config.graph_state_mode == "load":
-            graph_t0 = time.perf_counter()
+            graph_before = self._graph_search_latency_ms
             speaker_b_graph_search = self.graph_memory.graph.search(
                 query.question,
                 {"user_id": speaker_b_user_id},
                 self.config.top_k,
             )
-            speaker_b_graph_ms = (time.perf_counter() - graph_t0) * 1000.0
+            speaker_b_graph_ms = self._graph_search_latency_ms - graph_before
         else:
             speaker_b_graph_search = speaker_b_search
+            speaker_b_graph_ms = self._graph_search_latency_ms - speaker_a_graph_ms
         search_ms = (time.perf_counter() - search_t0) * 1000.0
 
         speaker_a_results = self._extract_results(speaker_a_search)
@@ -545,19 +698,23 @@ class Mem0GMemoryMethod(RAGMethod):
         )
         llm_ms = (time.perf_counter() - llm_t0) * 1000.0
         total_ms = (time.perf_counter() - t0) * 1000.0
+        query_usage = self._query_usage_metadata()
+        query_prompt_tokens = int(query_usage["query_llm_prompt_tokens"] or 0)
+        query_completion_tokens = int(query_usage["query_llm_completion_tokens"] or 0)
 
         trace = Trace(
             retrieved_docs=retrieved_docs,
             prompt=prompt,
             raw_completion=response.text,
             token_usage={
-                "prompt_tokens": response.prompt_tokens,
-                "completion_tokens": response.completion_tokens,
+                "prompt_tokens": response.prompt_tokens + query_prompt_tokens,
+                "completion_tokens": response.completion_tokens + query_completion_tokens,
             },
             latency_ms=total_ms,
             extra={
                 "llm_latency_ms": llm_ms,
                 "memory_search_latency_ms": search_ms,
+                "graph_search_latency_ms": self._graph_search_latency_ms,
                 "speaker_a_search_latency_ms": speaker_a_search_ms,
                 "speaker_b_search_latency_ms": speaker_b_search_ms,
                 "speaker_a_graph_search_latency_ms": speaker_a_graph_ms,
@@ -571,6 +728,7 @@ class Mem0GMemoryMethod(RAGMethod):
                 "speaker_b_graph_relations": len(speaker_b_relations),
                 "speaker_a_user_id": speaker_a_user_id,
                 "speaker_b_user_id": speaker_b_user_id,
+                **query_usage,
                 **self._last_prepare_stats,
             },
         )

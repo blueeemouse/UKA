@@ -55,6 +55,8 @@ def graph_config_fingerprint(config: Any) -> str:
         "memory_llm_provider": config.memory_llm_provider,
         "memory_llm_model": config.memory_llm_model,
         "memory_llm_base_url": config.memory_llm_base_url,
+        "memory_llm_max_tokens": config.memory_llm_max_tokens,
+        "graph_llm_max_tokens": config.graph_llm_max_tokens,
         "memory_embedding_model": config.memory_embedding_model,
         "memory_embedding_dim": config.memory_embedding_dim,
         "batch_size": config.batch_size,

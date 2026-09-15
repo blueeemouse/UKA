@@ -119,17 +119,27 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
                     "provider": "neo4j",
                     "config": graph_config,
                     "custom_prompt": config.graph_custom_prompt,
+                    "llm": {
+                        "provider": config.memory_llm_provider,
+                        "config": self._graph_llm_config(config),
+                    },
                 }
             else:
                 graph_store = {
                     "provider": "kuzu",
                     "config": {"db": config.graph_db_path},
                     "custom_prompt": config.graph_custom_prompt,
+                    "llm": {
+                        "provider": config.memory_llm_provider,
+                        "config": self._graph_llm_config(config),
+                    },
                 }
             memory_config["graph_store"] = graph_store
         memory = Memory.from_config(memory_config)
         if config.reset_on_init and hasattr(memory, "reset"):
             memory.reset()
+        self._install_mem0_usage_trackers(memory)
+        self._install_graph_search_timer(memory)
         return memory
 
     def prepare_sample(self, sample: Sample) -> None:
@@ -216,10 +226,10 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
             "ingest_document_token_budget": self.config.ingest_document_token_budget,
             "ingest_truncated_document_count": len(truncations),
             "ingest_truncations": truncations,
-            "prepare_token_usage_available": False,
             "graph_reused": self.config.graph_state_mode == "load",
             "graph_ingest_skipped": self.config.graph_state_mode == "load",
             "vector_runtime_mode": "vector_only" if self.config.graph_state_mode == "load" else "full",
+            **self._prepare_usage_metadata(),
             **dict(graph_prepare_stats),
         }
 
@@ -239,6 +249,7 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
             raise RuntimeError("Mem0-G document-QA method is not prepared.")
 
         t0 = time.perf_counter()
+        self._reset_graph_search_timer()
         search_t0 = time.perf_counter()
         payload = self.memory.search(
             query=query.question,
@@ -247,15 +258,14 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
         )
         search_ms = (time.perf_counter() - search_t0) * 1000.0
         results = self._extract_results(payload)
-        graph_search_ms = 0.0
+        graph_search_ms = self._graph_search_latency_ms
         if self.config.graph_state_mode == "load":
-            graph_t0 = time.perf_counter()
             graph_payload = self.graph_memory.graph.search(
                 query.question,
                 {"user_id": self._document_user_id},
                 self.config.top_k,
             )
-            graph_search_ms = (time.perf_counter() - graph_t0) * 1000.0
+            graph_search_ms = self._graph_search_latency_ms
             relations = self._extract_graph_relations(graph_payload)
         else:
             relations = self._extract_graph_relations(payload)
@@ -275,11 +285,17 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
             temperature=self.config.temperature,
         )
         llm_ms = (time.perf_counter() - llm_t0) * 1000.0
+        query_usage = self._query_usage_metadata()
+        query_prompt_tokens = int(query_usage["query_llm_prompt_tokens"] or 0)
+        query_completion_tokens = int(query_usage["query_llm_completion_tokens"] or 0)
         return Answer(text=self._response_text(response.text)), Trace(
             retrieved_docs=docs,
             prompt=prompt,
             raw_completion=response.text,
-            token_usage={"prompt_tokens": response.prompt_tokens, "completion_tokens": response.completion_tokens},
+            token_usage={
+                "prompt_tokens": response.prompt_tokens + query_prompt_tokens,
+                "completion_tokens": response.completion_tokens + query_completion_tokens,
+            },
             latency_ms=(time.perf_counter() - t0) * 1000.0,
             extra={
                 "input_mode": "document_qa",
@@ -292,6 +308,7 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
                 "graph_reused": self.config.graph_state_mode == "load",
                 "graph_ingest_skipped": self.config.graph_state_mode == "load",
                 "graph_relations": relations,
+                **query_usage,
                 **self._last_prepare_stats,
             },
         )

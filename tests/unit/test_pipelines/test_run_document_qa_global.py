@@ -53,11 +53,14 @@ def test_global_runner_prepares_and_cleans_once(tmp_path: Path):
     assert method.cleanup_calls == 1
     assert metrics["n_samples"] == 2
     assert metrics["corpus_scope"] == "subset"
-    assert metrics["avg_latency_ms"] is None
-    assert metrics["prompt_tokens_total"] == 0
-    assert metrics["completion_tokens_total"] == 0
-    assert metrics["ingest_records"] == 1
-    assert metrics["ingest_errors"] == 0
+    assert metrics["inference_latency_avg_ms"] is None
+    assert metrics["inference_prompt_tokens_total"] == 0
+    assert metrics["inference_completion_tokens_total"] == 0
+    assert metrics["prepare_records"] == 1
+    assert metrics["prepare_errors"] == 0
+    assert "avg_latency_ms" not in metrics
+    assert "prompt_tokens_total" not in metrics
+    assert "completion_tokens_total" not in metrics
     metadata_rows = [
         json.loads(line)
         for line in (tmp_path / "metadata" / "global-smoke.jsonl").read_text().splitlines()

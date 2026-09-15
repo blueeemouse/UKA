@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 
@@ -32,9 +33,10 @@ class Mem0UsageTracker:
             "usage_call_count": 0,
             "prompt_tokens": 0,
             "completion_tokens": 0,
+            "latency_ms": 0.0,
         }
 
-    def record(self, response: Any, *, failed: bool = False) -> None:
+    def record(self, response: Any, *, failed: bool = False, latency_ms: float = 0.0) -> None:
         if isinstance(response, dict):
             usage = response.get("usage")
         else:
@@ -50,6 +52,7 @@ class Mem0UsageTracker:
             self._stats["usage_call_count"] += 1
         self._stats["prompt_tokens"] += prompt_tokens
         self._stats["completion_tokens"] += completion_tokens
+        self._stats["latency_ms"] += float(latency_ms)
 
     def snapshot(self) -> dict[str, int | float]:
         return dict(self._stats)
@@ -63,6 +66,27 @@ def empty_mem0_usage() -> dict[str, int | float]:
         "usage_call_count": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
+        "latency_ms": 0.0,
+    }
+
+
+def subtract_mem0_usage(
+    current: dict[str, int | float],
+    baseline: dict[str, int | float] | None,
+) -> dict[str, int | float]:
+    """Return the non-negative usage delta since a previous snapshot."""
+    baseline = baseline or empty_mem0_usage()
+    return {
+        key: max(0, current.get(key, 0) - baseline.get(key, 0))
+        for key in (
+            "call_count",
+            "successful_call_count",
+            "failed_call_count",
+            "usage_call_count",
+            "prompt_tokens",
+            "completion_tokens",
+            "latency_ms",
+        )
     }
 
 
@@ -74,12 +98,20 @@ class _TrackingCompletions:
         self._tracker = tracker
 
     def create(self, *args: Any, **kwargs: Any) -> Any:
+        started = time.perf_counter()
         try:
             response = self._completions.create(*args, **kwargs)
         except Exception:
-            self._tracker.record(None, failed=True)
+            self._tracker.record(
+                None,
+                failed=True,
+                latency_ms=(time.perf_counter() - started) * 1000.0,
+            )
             raise
-        self._tracker.record(response)
+        self._tracker.record(
+            response,
+            latency_ms=(time.perf_counter() - started) * 1000.0,
+        )
         return response
 
     def __getattr__(self, name: str) -> Any:
@@ -118,6 +150,7 @@ def format_mem0_ingest_stats(usage: dict[str, int | float]) -> dict[str, Any]:
         "prepare_token_usage_available": bool(usage.get("usage_call_count", 0)),
         "prepare_token_usage_source": "mem0_llm_client_usage",
         "prepare_llm_call_count": call_count,
+        "prepare_llm_latency_ms": float(usage.get("latency_ms", 0.0) or 0.0),
         "prepare_llm_prompt_tokens": prompt_tokens,
         "prepare_llm_completion_tokens": completion_tokens,
         "prepare_llm_total_tokens": prompt_tokens + completion_tokens,
