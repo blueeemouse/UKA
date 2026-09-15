@@ -103,8 +103,6 @@ prepare token。
 - `inference_*` 是所有成功生成的 query trace 的汇总。
 - `*_total_tokens` 等于 prompt 和 completion 两项之和。
 - `inference_latency_avg_ms` 是跨方法比较时使用的平均 query latency。
-- `avg_sample_latency_ms` 只作为某些自定义 runner 的辅助指标，不作为主比较
-  指标。
 
 其它推荐保留的 run-level 状态字段包括：
 

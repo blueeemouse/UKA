@@ -739,13 +739,14 @@ sample/corpus 生命周期记录到 `metadata/{run_id}.jsonl`，并在 metrics �
 `response.usage`，因此覆盖 entity/edge extraction、dedup、timestamp、repair/retry 等实际
 LLM 请求，而不是用 tokenizer 估算：
 
-- `prepare_latency_ms` / `ingest_latency_ms`：从开始 ingest 到全部 episode 写入完成的 wall-clock 时间，包含 Graphiti 的 embedding 和 Neo4j 写入；
-- `ingest_llm_latency_ms`：所有 Graphiti ingest LLM API 请求耗时之和；
-- `prepare_llm_prompt_tokens`、`prepare_llm_completion_tokens`、`prepare_llm_total_tokens`：ingest 阶段 LLM 输入/输出/合计 token；
-- `ingest_llm_call_count`、`ingest_llm_failed_call_count`：底层请求次数，repair 和 retry 作为实际额外请求计入。
+- `prepare_latency_ms`：从开始 prepare 到全部 episode 写入完成的 wall-clock 时间，包含 Graphiti 的 embedding 和 Neo4j 写入；
+- `prepare_llm_latency_ms`：所有 Graphiti prepare 阶段 LLM API 请求耗时之和；
+- `prepare_llm_prompt_tokens`、`prepare_llm_completion_tokens`、`prepare_llm_total_tokens`：prepare 阶段 LLM 输入/输出/合计 token；
+- `prepare_llm_call_count`、`prepare_llm_failed_call_count`：底层请求次数，repair 和 retry 作为实际额外请求计入。
 
-QA trace 的 `extra` 也复制同一组 ingest 字段，方便按问题查看；answer LLM 的 token 和 latency
-仍单独保留在 trace 的 `token_usage`、`answer_latency_ms` 中，不与 ingest 混加。
+QA trace 的 `extra` 也复制同一组 prepare 字段，方便按问题查看；answer 阶段的 token 和
+端到端 latency 保留在 trace 的 `token_usage`、`latency_ms` 中，并在 run-level metrics
+中汇总为 `inference_*` 字段。
 
 ### 实验启动固定检查项
 
