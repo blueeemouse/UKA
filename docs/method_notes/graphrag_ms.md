@@ -1,48 +1,162 @@
 # Microsoft GraphRAG
 
-## MAB LME（7B 正式运行）
-
-```bash
-PYTHONUNBUFFERED=1 .venv-graphrag/bin/python scripts/run_graphrag_ms_memory.py \
-  --config configs/experiments/graphrag_ms_mab_lme.yaml
-```
-
-端口：LLM `8004`，专用 embedding `7998`。每个 MAB conversation 建立一个 sample-local GraphRAG index，
-之后复用该 index 回答该 conversation 的全部 query。
-
-### MAB LME 评测
-
-```bash
-R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
-RID=graphrag_ms__mab_lme__qwen2.5-7b-instruct__seed42__20260729-0856
-export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1
-
-bash scripts/eval_memory_predictions.sh \
-  --benchmark mab_lme \
-  --predictions "$R/predictions/$RID.jsonl" \
-  --simplify \
-  --simplify-base-url http://localhost:8006/v1
-```
-
 ## 当前状态
 
 本文档记录将 main worktree 中的 Microsoft GraphRAG 实现迁移到当前 memory
 benchmark 框架的环境、运行口径和实施计划。
 
-当前已完成第一版 adapter、运行脚本、实验配置和单元级 smoke 测试；尚未连接实际
-LLM/embedding 服务跑完整 benchmark。
+当前已完成 adapter、运行脚本、实验配置和单元级 smoke 测试；最新 LOCOMO 和 MAB-LME
+结果已分别使用 8011/8012 上的 Qwen2.5-7B-Instruct 完成简化评估。
 
-main 的实际 GraphRAG 实验 profile 为：
+当前 LOCOMO 和 MAB-LME memory benchmark profile 为：
 
 ~~~
-index-method: fast
-skip-community-reports: true
-query-method: hybrid
+index-method: standard
+skip-community-reports: false
+query-method: local
+index completion max_tokens: 4096
+community report completion max_tokens: 4096
+answer max_tokens: 128
+temperature: 0.0
 sync_ms_input: false for the current migration
 ~~~
 
-main 代码仍然支持 local、global、basic 和 hybrid，但现有正式运行脚本和结果主要使用
-fast + skip-community-reports + hybrid。第一版迁移沿用该 profile。
+main 代码仍然支持 local、global、basic 和 hybrid；当前 memory benchmark 只运行
+Local。当前目标实验都引用 `configs/methods/graphrag_ms.yaml`。
+
+## 2026-09-14：最新 GraphRAG LOCOMO 简化评估（新代码，8011）
+
+这是当前分支新 GraphRAG 代码的最新 LOCOMO 结果，使用 `standard` index、启用
+community reports、官方 Local query、index/community completion 均为 4096，最终
+回答仍为 128 tokens、temperature 0.0。LOCOMO 评估明确只包含 C1--C4，1540/1540
+题；原始预测文件本身已经是去掉 C5 的 run。评估使用专用 `.venv-eval`，BERTScore
+使用 GPU7，答案简化由 8011 上的 Qwen2.5-7B-Instruct 完成。
+
+```bash
+set -euo pipefail
+export CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 \
+  PYTHONUNBUFFERED=1 PYTHON_BIN=/home/lhz/code/LLM-KnowledgeArena/.venv-eval/bin/python
+/home/lhz/code/LLM-KnowledgeArena/scripts/eval_memory_predictions.sh \
+  --benchmark locomo \
+  --categories 1,2,3,4 \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/graphrag_ms__locomo__qwen25-7b__llm8011__local_standard__4096__noc5__venvgraphrag__20260914.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --simplify \
+  --simplify-base-url http://127.0.0.1:8011/v1 \
+  --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+结果为 raw EM/F1 `0.1240/0.2801`，simplified EM/F1 `0.1260/0.2771`；simplified
+BERTScore F1 为 `0.3571`，semantic similarity 为 `0.6989`。对应文件：
+
+```text
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/graphrag_ms__locomo__qwen25-7b__llm8011__local_standard__4096__noc5__venvgraphrag__20260914.jsonl
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/metrics/graphrag_ms__locomo__qwen25-7b__llm8011__local_standard__4096__noc5__venvgraphrag__20260914.json
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/graphrag_ms__locomo__qwen25-7b__llm8011__local_standard__4096__noc5__venvgraphrag__20260914.jsonl
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/graphrag_ms__locomo__qwen25-7b__llm8011__local_standard__4096__noc5__venvgraphrag__20260914.memory_eval.json
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/graphrag_ms__locomo__qwen25-7b__llm8011__local_standard__4096__noc5__venvgraphrag__20260914.memory_eval.md
+```
+
+## 2026-09-14：最新 GraphRAG MAB-LME 简化评估（新代码，8012）
+
+这是当前分支新 GraphRAG 代码的最新 MAB-LME 结果，使用 5 个 context、300 个问题，
+配置为 `standard` index、启用 community reports、官方 Local query，index/community
+completion 均为 4096，最终回答为 128 tokens、temperature 0.0。评估使用专用
+`.venv-eval`，BERTScore 使用 GPU7，答案简化由 8012 上的 Qwen2.5-7B-Instruct 完成。
+
+raw EM/F1 为 `0.1733/0.2472`，simplified EM/F1 为 `0.1800/0.2501`；simplified
+BERTScore F1 为 `0.3723`，semantic similarity 为 `0.6635`。原始运行 300/300 条预测
+均有效，ingestion error 为 0。索引中有 64/2444 个 community report 因模型返回不完整
+JSON 而缺失，coverage 为 96.3%--98.2%；这属于中间 community summary 的局部失败，
+不影响整次 run 完成。
+
+```bash
+set -euo pipefail
+export CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 \
+  PYTHONUNBUFFERED=1 PYTHON_BIN=/home/lhz/code/LLM-KnowledgeArena/.venv-eval/bin/python
+/home/lhz/code/LLM-KnowledgeArena/scripts/eval_memory_predictions.sh \
+  --benchmark mab_lme \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/graphrag_ms__mab_lme__qwen25-7b__llm8012__local_standard__4096__venvgraphrag__20260914.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --simplify \
+  --simplify-base-url http://127.0.0.1:8012/v1 \
+  --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+对应文件：
+
+```text
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/graphrag_ms__mab_lme__qwen25-7b__llm8012__local_standard__4096__venvgraphrag__20260914.jsonl
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/metrics/graphrag_ms__mab_lme__qwen25-7b__llm8012__local_standard__4096__venvgraphrag__20260914.json
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/graphrag_ms__mab_lme__qwen25-7b__llm8012__local_standard__4096__venvgraphrag__20260914.jsonl
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/graphrag_ms__mab_lme__qwen25-7b__llm8012__local_standard__4096__venvgraphrag__20260914.memory_eval.json
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/graphrag_ms__mab_lme__qwen25-7b__llm8012__local_standard__4096__venvgraphrag__20260914.memory_eval.md
+```
+
+## 2026-09 main 行为对齐
+
+本次对齐 main GraphRAG 中影响 index 行为的两项修改：
+
+1. 增加 `community_report_max_tokens`，并将当前 memory benchmark 配置为 `4096`；
+2. 为 community reports 使用独立的 completion model，使其生成预算不再受普通
+   completion/query budget 限制。
+
+当前 adapter 将预算分成三层：`index_max_tokens` 用于普通 index 构造，
+`community_report_max_tokens` 只用于 community report completion model，
+Local 最终回答使用 `answer_max_tokens` 和 `temperature`。这里的
+`max_tokens` 是一次 LLM 请求允许生成的 completion token 上限，不是整个实验的
+token 总预算；达到上限时模型可能在 GraphRAG 要求的结构化 JSON 完成前停止。
+Hybrid 仍直接使用框架注入的 answer LLM，并沿用相同的最终回答限制。
+
+memory benchmark 的对齐 profile 为：
+
+```yaml
+index_method: standard
+skip_community_reports: false
+index_max_tokens: 4096
+community_report_max_tokens: 4096
+query_method: local
+answer_max_tokens: 128
+temperature: 0.0
+response_type: Single Short Answer
+```
+
+LOCOMO 和 MAB-LME 使用 sample-local index，当前只运行 Local。index 和
+community report 的中间参数沿用 main 最近 standard QA runner；最终回答保持当前
+memory benchmark 的 128 tokens、temperature 0。
+
+当前 4096 是已确定的 memory benchmark 配置；默认 Local query 仍是 128，community
+report 使用独立的 completion model。main 在 2026-09-10 的 standard
+official QA retest workspace 中曾使用 2048，作为此前适配时的参考。对应 workspace 位于
+`/raid5/zhiyangli/LLM-KnowledgeArena/workspaces/graphrag_local_retests_20260910/`。
+当前 memory profile 将普通 index 和 community report 都提升为 4096，以降低 Qwen
+在结构化中间输出阶段被截断的概率。
+
+同时，main 较早的 Qwen14B 历史 QA workspace 使用的是 `extract_graph_nlp`，并且
+采用 128/192 的普通 completion、跳过 community reports；那是另一套 fast/skip-report
+profile，不能拿来证明 standard LLM extraction 用 512 就一定足够。当前
+这套旧 profile 与当前 memory benchmark 的 standard 配置不同，因此不混用。
+
+当前项目沿用现有 memory benchmark runner，不复制 main 的 document-QA runner。
+`MicrosoftGraphRAG` 通过 main 的 `graphrag_local_query.py` 直接调用官方 Local
+engine；每个 sample 的多个 QA 复用同一份 index。最终查询 prompt 使用
+`prompts/graphrag_short_answer.txt`，并在 trace/manifest 中记录 prompt hash。
+
+memory runner 会把实际的 `dataset_name` 和 model 注入 `GraphRAGConfig`，因此 workspace
+不会落到配置类默认的 `memory` 目录。索引位于：
+
+```text
+{workspace_root}/{dataset_name}/{llm_model}/{run_id}/samples/{sample_id}/
+  input/
+  output/                 # entities/relationships/communities/*.parquet
+  output/lancedb/
+  cache/
+  manifest.json           # index_fingerprint 和 index_complete
+```
+
+manifest 的 fingerprint 与输入文档、index 参数、LLM/embedding 配置绑定；匹配时第二次
+运行直接加载已有 output，不重新执行 index。dataset 和 LLM model 共同决定 workspace
+目录，切换其中任一项都会进入独立的 graph 目录。
 
 ## Reference 来源
 
@@ -172,7 +286,8 @@ GraphRAG index 按 sample 隔离，不把不同 conversation 合并到一个 ind
 ~~~
 /raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces/
   {dataset}/
-    {run_id}/
+    {llm_model}/
+      {run_id}/
       run_manifest.json
       samples/
         {safe_sample_id}/
@@ -197,15 +312,14 @@ prepare_sample(sample)
 
 answer(query)
   -> 只使用当前 sample 的 workspace
-  -> 运行 main 的 hybrid query
+  -> 运行 GraphRAG official local query
 ~~~
 
-LOCOMO 一个 sample 下的多个 QA 复用同一个 index。LongMemEval 通常一个 sample
-只有一个 QA，因此多数情况下会是一问一 index，但仍然保留 index 以支持断点恢复和
-结果审计。
+LOCOMO 一个 sample 下的多个 QA 复用同一个 index。MAB-LME 按其 loader 提供的 sample
+生命周期复用 index，并保留 index 以支持断点恢复和结果审计。
 
 main worktree 当前已经存在 HotpotQA/TriviaQA 的历史 workspace，但它们不直接作为
-LOCOMO/LongMemEval 的 index 使用。当前分支默认使用
+LOCOMO/MAB-LME 的 index 使用。当前分支默认使用
 /raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces 根目录，并通过 dataset、
 run_id 和 sample_id 避免覆盖历史内容。
 
@@ -214,13 +328,16 @@ sync_ms_input 只会把 input 复制到外部 MS-GraphRAG/input，不是 GraphRA
 
 ## 参数口径
 
-GraphRAG 核心 settings 和 workflow 尽量沿用 main。只有最终回答的外层参数对齐当前
-框架：
+GraphRAG 核心 settings 和 workflow 尽量沿用 main。LOCOMO/MAB-LME profile 使用当前
+框架的最终回答参数：
 
 ~~~
 answer_max_tokens -> 当前框架配置，默认 128
 temperature       -> 当前框架配置，默认 0.0
 ~~~
+
+index/community 参数按 main 最近 standard runner 对齐；最终回答仍使用当前 memory
+benchmark 的 `answer_max_tokens=128` 和 `temperature=0.0`。
 
 其它 GraphRAG 内部参数继续参考 main，包括：
 
@@ -256,7 +373,7 @@ src/ragbench/methods/structure/graphrag_ms.py
 configs/methods/graphrag_ms.yaml
 scripts/run_graphrag_ms_memory.py
 scripts/run_graphrag_ms_locomo.py
-scripts/run_graphrag_ms_longmemeval.py
+scripts/run_graphrag_ms_longmemeval.py  # MAB-LME 入口，沿用历史文件名
 ~~~
 
 例如先用一个 sample、一个问题做服务连通性和索引 smoke：
@@ -268,25 +385,9 @@ scripts/run_graphrag_ms_longmemeval.py
 ~~~
 
 实际索引构建仍依赖 main 中相同的 LiteLLM/OpenAI chat endpoint 和 embedding
-endpoint。当前机器已有本地 all-MiniLM 服务在
-http://localhost:7999/v1；方法配置默认使用它，若切换到 main 的 8003 服务可通过
---embed-base-url 覆盖。上述命令会把索引写到配置指定的 workspace，不会调用 main 的
-sync_ms_input，也不会覆盖外部共享 MS-GraphRAG workspace。
-
-LongMemEval 全量运行命令：
-
-~~~
-cd /home/lhz/code/LLM-KnowledgeArena
-PYTHONUNBUFFERED=1 .venv-graphrag/bin/python \
-  scripts/run_graphrag_ms_memory.py \
-  --config configs/experiments/graphrag_ms_longmemeval.yaml \
-  --llm-base-url http://localhost:8005/v1 \
-  --embed-base-url http://localhost:7999/v1 \
-  --run-id graphrag_ms__longmemeval__qwen25-7b__llm8005__full \
-  --workspace-root /raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces \
-  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
-  --index-timeout 600
-~~~
+endpoint。上述命令会把索引写到配置指定的 workspace，不会调用 main 的
+sync_ms_input，也不会覆盖外部共享 MS-GraphRAG workspace。最新 LOCOMO 简化评估命令
+和对应结果文件见本文档的“最新 GraphRAG LOCOMO 简化评估”一节。
 
 计划在 Trace.extra 中记录：
 
@@ -332,7 +433,7 @@ workspace -> fast index
 
 这一步先不接完整 benchmark runner，先用一个 LOCOMO sample 验证 index 能生成。
 
-### 第二步：接入 hybrid query
+### 第二步：接入 official local query
 
 新增 MicrosoftGraphRAG RAGMethod，保留 main 的 hybrid context 选择和 prompt，
 只把最终回答接到当前框架的 answer_llm，使用 answer_max_tokens 和 temperature。
@@ -359,9 +460,9 @@ workspace manifest
 ~~~
 configs/methods/graphrag_ms.yaml
 configs/experiments/graphrag_ms_locomo.yaml
-configs/experiments/graphrag_ms_longmemeval.yaml
+configs/experiments/graphrag_ms_mab_lme.yaml
 scripts/run_graphrag_ms_locomo.py
-scripts/run_graphrag_ms_longmemeval.py
+scripts/run_graphrag_ms_longmemeval.py  # MAB-LME 入口
 ~~~
 
 运行入口使用 run_memory_benchmark，不复用 main 的普通 QA runner。
@@ -374,11 +475,12 @@ scripts/run_graphrag_ms_longmemeval.py
 1 sample：能建 index、能回答 1 个 QA
 5 samples：检查 sample 隔离和 workspace 复用
 完整 LOCOMO：检查多 QA 复用同一 index
-LongMemEval sample：检查一问一 index 的耗时和失败恢复
+MAB-LME sample：检查 sample 隔离和失败恢复
 ~~~
 
-native local/global/basic 查询先不作为第一版默认入口；等 hybrid adapter 稳定后，
-再评估是否需要补齐它们的原生 Trace 和 token usage 采集。
+当前 memory benchmark 使用 GraphRAG official local query；adapter 会记录查询上下文
+和延迟，但 GraphRAG 官方 query API 本身不返回当前框架格式的 token usage，因此这两项
+暂记为零。
 
 ## Llama 3 70B-Instruct LOCOMO（正式运行）
 

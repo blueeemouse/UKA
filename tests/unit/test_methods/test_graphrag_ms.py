@@ -56,6 +56,128 @@ def test_main_hybrid_tokenization_and_graph_settings_are_preserved(tmp_path: Pat
     ]
 
 
+def test_community_reports_use_independent_completion_budget(tmp_path: Path):
+    config = GraphRAGConfig(
+        workspace_root=str(tmp_path),
+        index_max_tokens=4096,
+        answer_max_tokens=128,
+        community_report_max_tokens=4096,
+    )
+    settings = MicrosoftGraphRAG(FakeLLM(), config)._settings()
+
+    assert settings["completion_models"]["default_completion_model"]["call_args"]["max_tokens"] == 128
+    assert settings["completion_models"]["index_completion_model"]["call_args"]["max_tokens"] == 4096
+    assert settings["completion_models"]["community_report_completion_model"]["call_args"]["max_tokens"] == 4096
+    assert settings["community_reports"]["completion_model_id"] == "community_report_completion_model"
+
+
+def test_index_and_query_models_are_explicitly_separate(tmp_path: Path):
+    config = GraphRAGConfig(
+        workspace_root=str(tmp_path),
+        index_max_tokens=4096,
+        answer_max_tokens=128,
+    )
+    settings = MicrosoftGraphRAG(FakeLLM(), config)._settings()
+
+    assert settings["completion_models"]["index_completion_model"]["call_args"]["max_tokens"] == 4096
+    assert settings["completion_models"]["query_completion_model"]["call_args"]["max_tokens"] == 128
+    assert settings["extract_graph"]["completion_model_id"] == "index_completion_model"
+    assert settings["summarize_descriptions"]["completion_model_id"] == "index_completion_model"
+
+
+def test_official_queries_use_answer_limits(tmp_path: Path):
+    config = GraphRAGConfig(
+        workspace_root=str(tmp_path),
+        answer_max_tokens=37,
+        temperature=0.25,
+    )
+    settings = MicrosoftGraphRAG(FakeLLM(), config)._settings()
+
+    query_model = settings["completion_models"]["query_completion_model"]
+    assert query_model["call_args"]["max_tokens"] == 37
+    assert query_model["call_args"]["temperature"] == 0.25
+    assert settings["local_search"]["completion_model_id"] == "query_completion_model"
+    assert settings["global_search"]["completion_model_id"] == "index_completion_model"
+
+
+def test_local_settings_follow_main_prompt_and_lcc_default(tmp_path: Path):
+    settings = MicrosoftGraphRAG(
+        FakeLLM(), GraphRAGConfig(workspace_root=str(tmp_path))
+    )._settings()
+
+    assert settings["local_search"]["prompt"] == "prompts/graphrag_short_answer.txt"
+    assert settings["cluster_graph"]["use_lcc"] is True
+
+
+def test_official_local_query_uses_main_query_adapter(tmp_path: Path, monkeypatch):
+    import scripts.graphrag_local_query as local_query
+
+    prompt = tmp_path / "prompts" / "graphrag_short_answer.txt"
+    prompt.parent.mkdir()
+    prompt.write_text("short prompt", encoding="utf-8")
+    calls = {}
+
+    def fake_query(workspace, args, question):
+        calls.update(workspace=workspace, args=args, question=question)
+        return "answer", {"entities": [{"id": "e1"}]}
+
+    monkeypatch.setattr(local_query, "query_local", fake_query)
+    method = MicrosoftGraphRAG(
+        FakeLLM(),
+        GraphRAGConfig(
+            workspace_root=str(tmp_path),
+            query_method="local",
+            local_search_prompt=str(prompt),
+            embedding_base_url="http://localhost:8017/v1",
+            community_level=2,
+        ),
+    )
+    method._workspace = tmp_path
+
+    prediction, context, _ = method._official_query(Query(qid="q1", question="Who?"))
+
+    assert prediction == "answer"
+    assert context == {"entities": [{"id": "e1"}]}
+    assert calls["question"] == "Who?"
+    assert calls["args"].llm_base_url == "http://localhost:8000/v1"
+    assert calls["args"].embed_base_url == "http://localhost:8017/v1"
+    assert calls["args"].local_search_prompt == str(prompt)
+
+
+def test_corpus_workspace_is_shared_across_query_run_ids(tmp_path: Path):
+    local = MicrosoftGraphRAG(
+        FakeLLM(),
+        GraphRAGConfig(workspace_root=str(tmp_path), dataset_name="medical", run_id="local"),
+    )
+    global_method = MicrosoftGraphRAG(
+        FakeLLM(),
+        GraphRAGConfig(workspace_root=str(tmp_path), dataset_name="medical", run_id="global"),
+    )
+
+    assert local._workspace_for_corpus() == global_method._workspace_for_corpus()
+
+
+def test_corpus_workspace_isolated_across_models(tmp_path: Path):
+    qwen = MicrosoftGraphRAG(
+        FakeLLM(),
+        GraphRAGConfig(
+            workspace_root=str(tmp_path),
+            dataset_name="medical",
+            graphrag_llm_model="qwen2.5-7b-instruct",
+        ),
+    )
+    llama = MicrosoftGraphRAG(
+        FakeLLM(),
+        GraphRAGConfig(
+            workspace_root=str(tmp_path),
+            dataset_name="medical",
+            graphrag_llm_model="llama-3.1-8b-instruct",
+        ),
+    )
+
+    assert qwen._workspace_for_corpus() != llama._workspace_for_corpus()
+
+
 def test_answer_uses_framework_answer_limits_and_trace(tmp_path: Path):
     llm = FakeLLM()
     config = GraphRAGConfig(

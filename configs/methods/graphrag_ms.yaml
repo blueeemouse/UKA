@@ -1,25 +1,29 @@
 name: graphrag_ms
-description: Microsoft GraphRAG migrated from main with one sample-local index and hybrid query.
+description: Microsoft GraphRAG migrated from main with one sample-local standard index and local query.
 class: ragbench.methods.structure.graphrag_ms:MicrosoftGraphRAG
 config:
   method_name: graphrag_ms
   workspace_root: /raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces
   prompt_dir: /raid5/zhiyangli/CompareMethod/MS-GraphRAG/prompts
-  index_method: fast
-  skip_community_reports: true
-  query_method: hybrid
+  index_method: standard
+  skip_community_reports: false
+  query_method: local
   sync_ms_input: false
   chunk_size: 600
   chunk_overlap: 80
   graphrag_llm_api_key: EMPTY
-  graphrag_llm_max_tokens: 512
+  index_max_tokens: 4096
   graphrag_llm_timeout: 120
-  embedding_base_url: http://localhost:7999/v1
+  community_report_max_tokens: 4096
+  embedding_base_url: http://localhost:8017/v1
   embedding_api_key: EMPTY
   answer_max_tokens: 128
   temperature: 0.0
   community_level: 2
   response_type: Single Short Answer
+  local_search_prompt: prompts/graphrag_short_answer.txt
+  include_unclustered_entities: false
+  cluster_use_lcc: true
   hybrid_max_docs: 12
   hybrid_max_entities: 40
   hybrid_max_relationships: 20
