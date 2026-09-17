@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import importlib.metadata as importlib_metadata
+import json
+import logging
 import os
 import sys
+import threading
 import time
 import types
+import tempfile
 from dataclasses import dataclass, field
 from importlib.machinery import ModuleSpec
 from pathlib import Path
@@ -18,9 +24,13 @@ from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
 
 
-DEFAULT_RAPTOR_SOURCE = str(Path(__file__).resolve().parents[4] / "third_party" / "raptor")
-DEFAULT_NUMBA_CACHE = "/raid5/lhz/numba-cache"
-DEFAULT_TIKTOKEN_CACHE = "/raid5/lhz/tiktoken-cache"
+DEFAULT_RAPTOR_SOURCE = str(Path(__file__).resolve().parents[4] / "vendor" / "raptor")
+DEFAULT_RAPTOR_CACHE_ROOT = "/raid5/zhiyangli/LLM-KnowledgeArena-Results/raptor_cache"
+DEFAULT_NUMBA_CACHE = f"{DEFAULT_RAPTOR_CACHE_ROOT}/numba"
+FALLBACK_NUMBA_CACHE = "/tmp/raptor_numba_cache"
+DEFAULT_TIKTOKEN_CACHE = f"{DEFAULT_RAPTOR_CACHE_ROOT}/tiktoken"
+DEFAULT_TREE_CACHE = f"{DEFAULT_RAPTOR_CACHE_ROOT}/trees"
+LOGGER = logging.getLogger(__name__)
 
 SUMMARY_SYSTEM = "You summarize evidence for question answering."
 SUMMARY_TEMPLATE = (
@@ -37,12 +47,20 @@ class RAPTORConfig:
     source_path: str = DEFAULT_RAPTOR_SOURCE
     numba_cache_dir: str | None = DEFAULT_NUMBA_CACHE
     tiktoken_cache_dir: str | None = DEFAULT_TIKTOKEN_CACHE
+    tree_cache_dir: str | None = DEFAULT_TREE_CACHE
+    cache_namespace: str | None = None
+    rebuild_trees: bool = False
+    embedding_model_id: str | None = None
     hf_home: str | None = "/raid5/zhiyangli/model/huggingface-cache"
-    top_k: int = 10
-    retrieval_max_tokens: int = 3500
+    # Query top_k=0 is the main runner's convention: the adapter expands it to
+    # all tree nodes before calling the upstream retriever.
+    top_k: int = 0
+    # This budget is only for RAPTOR retrieval context construction.
+    retrieval_max_tokens: int = 2000
+    tree_top_k: int = 5
     answer_max_tokens: int = 128
     summary_max_tokens: int = 100
-    tree_max_tokens: int = 150
+    tree_max_tokens: int = 100
     tree_num_layers: int = 5
     tree_threshold: float = 0.5
     collapse_tree: bool = True
@@ -80,6 +98,54 @@ def _resolve_path(value: str | None, default: str) -> Path:
     return path.resolve()
 
 
+def _source_fingerprint(source_root: Path) -> str:
+    """Hash Python sources so a serialized tree cannot outlive its builder code."""
+    digest = hashlib.sha256()
+    for source_file in sorted(source_root.rglob("*.py")):
+        digest.update(str(source_file.relative_to(source_root)).encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(source_file.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def _validate_vendored_source(source_root: Path) -> None:
+    manifest_path = source_root / "UPSTREAM.json"
+    if not manifest_path.exists():
+        raise RuntimeError(f"RAPTOR source is missing provenance manifest: {manifest_path}")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        expected_hashes = manifest["sha256"]
+    except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise RuntimeError(f"Invalid RAPTOR provenance manifest: {manifest_path}") from exc
+    if not isinstance(expected_hashes, dict):
+        raise RuntimeError(f"Invalid RAPTOR hash map in {manifest_path}")
+    for relative_path, expected in expected_hashes.items():
+        source_file = source_root / str(relative_path)
+        if not source_file.is_file():
+            raise RuntimeError(f"RAPTOR vendored file is missing: {source_file}")
+        actual = hashlib.sha256(source_file.read_bytes()).hexdigest()
+        if actual != expected:
+            raise RuntimeError(
+                f"RAPTOR vendored file hash mismatch: {source_file} "
+                f"(expected {expected}, got {actual})"
+            )
+
+
+def _dependency_versions() -> dict[str, str | None]:
+    versions: dict[str, str | None] = {}
+    for package in ("numpy", "numba", "umap-learn", "scikit-learn", "tiktoken"):
+        try:
+            versions[package] = importlib_metadata.version(package)
+        except importlib_metadata.PackageNotFoundError:
+            versions[package] = None
+    return versions
+
+
+def _safe_cache_component(value: str) -> str:
+    return "".join(char if char.isalnum() or char in "-_" else "-" for char in value)[:100]
+
+
 def _install_faiss_stub() -> None:
     try:
         __import__("faiss")
@@ -105,14 +171,35 @@ def _load_raptor_api(
 ) -> dict[str, Any]:
     if numba_cache_dir:
         cache_path = _resolve_path(numba_cache_dir, DEFAULT_NUMBA_CACHE)
-        cache_path.mkdir(parents=True, exist_ok=True)
-        os.environ["NUMBA_CACHE_DIR"] = str(cache_path)
+        selected_cache_path = None
+        for candidate in (cache_path, Path(FALLBACK_NUMBA_CACHE)):
+            try:
+                candidate.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(dir=candidate, prefix=".write-test-", delete=True):
+                    pass
+            except OSError:
+                continue
+            selected_cache_path = candidate
+            break
+        if selected_cache_path is None:
+            raise RuntimeError(
+                f"No writable Numba cache directory: requested={cache_path}, "
+                f"fallback={FALLBACK_NUMBA_CACHE}"
+            )
+        if selected_cache_path != cache_path:
+            LOGGER.warning(
+                "Requested Numba cache %s is not writable; using fallback %s",
+                cache_path,
+                selected_cache_path,
+            )
+        os.environ["NUMBA_CACHE_DIR"] = str(selected_cache_path)
     if tiktoken_cache_dir:
         tiktoken_path = _resolve_path(tiktoken_cache_dir, DEFAULT_TIKTOKEN_CACHE)
         tiktoken_path.mkdir(parents=True, exist_ok=True)
         os.environ["TIKTOKEN_CACHE_DIR"] = str(tiktoken_path)
 
     source_root = _resolve_path(source_path, DEFAULT_RAPTOR_SOURCE)
+    _validate_vendored_source(source_root)
     if str(source_root) not in sys.path:
         sys.path.insert(0, str(source_root))
 
@@ -139,16 +226,23 @@ def _encode_one(embedding_model: Any, text: str) -> np.ndarray:
     encoded = embedding_model.encode([text])
     array = np.asarray(encoded, dtype=np.float32)
     if array.ndim == 1:
-        return array
-    if array.ndim != 2 or array.shape[0] != 1:
+        vector = array
+    elif array.ndim == 2 and array.shape[0] == 1:
+        vector = array[0]
+    else:
         raise ValueError("RAPTOR embedding model must return one embedding for one text")
-    return array[0]
+    if not np.isfinite(vector).all():
+        raise ValueError("RAPTOR embedding model returned non-finite values")
+    if float(np.linalg.norm(vector)) == 0.0:
+        raise ValueError("RAPTOR embedding model returned a zero vector")
+    return vector
 
 
 def _selected_docs(
     sample: Sample,
     embedding_model: Any,
     top_n: int | None,
+    embedding_lock: threading.Lock | None = None,
 ) -> tuple[list[Document], dict[str, Any]]:
     docs = list(sample.context_docs)
     if top_n is None or top_n <= 0:
@@ -168,9 +262,15 @@ def _selected_docs(
             "selected_doc_ids": [d.doc_id for d in docs],
         }
 
-    query_embedding = _encode_one(embedding_model, sample.question)
+    def encode(text: str) -> np.ndarray:
+        if embedding_lock is None:
+            return _encode_one(embedding_model, text)
+        with embedding_lock:
+            return _encode_one(embedding_model, text)
+
+    query_embedding = encode(sample.question)
     doc_embeddings = np.asarray(
-        [_encode_one(embedding_model, f"{doc.title}: {doc.text}" if doc.title else doc.text) for doc in docs],
+        [encode(f"{doc.title}: {doc.text}" if doc.title else doc.text) for doc in docs],
         dtype=np.float32,
     )
     query_norm = np.linalg.norm(query_embedding) + 1e-12
@@ -205,9 +305,16 @@ class RAPTOR(RAGMethod):
     name = "raptor"
     requires_corpus_index = False
 
-    def __init__(self, embedding_model: Any, answer_llm: LLMClient, config: RAPTORConfig | None = None):
+    def __init__(
+        self,
+        embedding_model: Any,
+        answer_llm: LLMClient,
+        config: RAPTORConfig | None = None,
+        summary_llm: LLMClient | None = None,
+    ):
         self.embedding_model = embedding_model
         self.answer_llm = answer_llm
+        self.summary_llm = summary_llm or answer_llm
         self.config = config or RAPTORConfig()
         self._ra: Any = None
         self._sample: Sample | None = None
@@ -216,17 +323,20 @@ class RAPTOR(RAGMethod):
         self._tree_usage = (0, 0)
         self._prepare_meta: dict[str, Any] = {}
         self._qa_model: Any = None
+        self._embedding_lock = threading.Lock()
 
     def _build_wrappers(self, api: dict[str, Any]) -> tuple[Any, Any]:
         usage = self._usage
-        llm = self.answer_llm
+        answer_llm = self.answer_llm
+        summary_llm = self.summary_llm
         BaseQAModel = api["BaseQAModel"]
         BaseSummarizationModel = api["BaseSummarizationModel"]
         BaseEmbeddingModel = api["BaseEmbeddingModel"]
 
         class FrameworkEmbeddingModel(BaseEmbeddingModel):
             def create_embedding(self, text: str) -> list[float]:
-                return _encode_one(self_embedding_model, str(text)).tolist()
+                with self_embedding_lock:
+                    return _encode_one(self_embedding_model, str(text)).tolist()
 
         class FrameworkSummarizationModel(BaseSummarizationModel):
             def __init__(self) -> None:
@@ -235,7 +345,7 @@ class RAPTOR(RAGMethod):
             def summarize(self, context: str, max_tokens: int = 150) -> str:
                 prompt = SUMMARY_TEMPLATE.format(context=context)
                 self.last_prompt = prompt
-                response = llm.complete(
+                response = summary_llm.complete(
                     prompt,
                     system=SUMMARY_SYSTEM,
                     max_tokens=max_tokens,
@@ -258,7 +368,7 @@ class RAPTOR(RAGMethod):
             ) -> str:
                 prompt = QA_TEMPLATE.format(context=context, question=question)
                 self.last_prompt = prompt
-                response = llm.complete(
+                response = answer_llm.complete(
                     prompt,
                     system=QA_SYSTEM,
                     max_tokens=self_config.answer_max_tokens,
@@ -270,6 +380,7 @@ class RAPTOR(RAGMethod):
                 return self.last_response
 
         self_embedding_model = self.embedding_model
+        self_embedding_lock = self._embedding_lock
         self_config = self.config
         embedding = FrameworkEmbeddingModel()
         summarizer = FrameworkSummarizationModel()
@@ -285,15 +396,107 @@ class RAPTOR(RAGMethod):
             qa_model=qa_model,
             summarization_model=summarizer,
             embedding_model=embedding,
-            tr_top_k=self.config.top_k,
+            tr_top_k=self.config.top_k or self.config.tree_top_k,
             tr_num_layers=1 if leaf_only else None,
             tr_start_layer=0 if leaf_only else None,
-            tb_top_k=self.config.top_k,
+            tb_top_k=self.config.tree_top_k,
             tb_max_tokens=max(self.config.tree_max_tokens, 4096) if leaf_only else self.config.tree_max_tokens,
             tb_num_layers=1 if leaf_only else self.config.tree_num_layers,
             tb_threshold=self.config.tree_threshold,
             tb_summarization_length=self.config.summary_max_tokens,
         )
+
+    def _tree_cache_identity(self, api: dict[str, Any]) -> dict[str, Any]:
+        source_root = Path(api["source_root"])
+        return {
+            "format_version": 4,
+            "implementation": "raptor-author-7da1d48-memory-adapter",
+            "source_path": str(source_root),
+            "source_fingerprint": _source_fingerprint(source_root),
+            "embedding_model": self.config.embedding_model_id
+            or f"{type(self.embedding_model).__module__}.{type(self.embedding_model).__qualname__}",
+            "summary_llm_model": getattr(self.summary_llm, "model", None),
+            "reduction_dimension": 10,
+            "clustering_threshold": 0.1,
+            "dependency_versions": _dependency_versions(),
+            "tree_max_tokens": (
+                max(self.config.tree_max_tokens, 4096)
+                if self.config.leaf_only
+                else self.config.tree_max_tokens
+            ),
+            "tree_num_layers": 1 if self.config.leaf_only else self.config.tree_num_layers,
+            "tree_threshold": self.config.tree_threshold,
+            "tree_top_k": self.config.tree_top_k,
+            "random_seed": 42,
+            "summary_max_tokens": self.config.summary_max_tokens,
+            "leaf_only": self.config.leaf_only,
+        }
+
+    def _tree_cache_paths(
+        self, sample: Sample, context_text: str, identity: dict[str, Any]
+    ) -> tuple[Path, Path, str] | None:
+        if not self.config.tree_cache_dir:
+            return None
+        payload = {"tree_config": identity, "context": context_text}
+        digest = hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        cache_dir = _resolve_path(self.config.tree_cache_dir, ".raptor_tree_cache")
+        if self.config.cache_namespace:
+            cache_dir = cache_dir / _safe_cache_component(self.config.cache_namespace)
+        stem = f"{_safe_cache_component(sample.sample_id or sample.qid)}__{digest[:16]}"
+        return cache_dir / f"{stem}.pkl", cache_dir / f"{stem}.json", digest
+
+    @staticmethod
+    def _read_cache_metadata(metadata_path: Path) -> dict[str, Any]:
+        payload = json.loads(metadata_path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise RuntimeError(f"RAPTOR cache metadata must be an object: {metadata_path}")
+        return payload
+
+    def _prepare_metadata(
+        self,
+        *,
+        sample: Sample,
+        docs: list[Document],
+        preselect_meta: dict[str, Any],
+        api: dict[str, Any],
+        started: float,
+        tree_cache_hit: bool,
+        tree_cache_path: Path | None,
+        tree_cache_digest: str | None,
+        tree_load_latency_ms: float,
+        tree_original_build: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        tree = getattr(self._ra, "tree", None)
+        return {
+            "sample_id": sample.sample_id or sample.qid,
+            "context_doc_count": len(sample.context_docs),
+            "tree_doc_count": len(docs),
+            "tree_node_count": len(getattr(tree, "all_nodes", {}) or {}),
+            "tree_num_layers": getattr(tree, "num_layers", None),
+            "tree_build_latency_ms": round(
+                0.0 if tree_cache_hit else (time.perf_counter() - started) * 1000, 3
+            ),
+            "tree_load_latency_ms": round(tree_load_latency_ms, 3),
+            "tree_cache_hit": tree_cache_hit,
+            "tree_cache_path": str(tree_cache_path) if tree_cache_path else None,
+            "tree_cache_digest": tree_cache_digest,
+            "cache_namespace": self.config.cache_namespace,
+            "tree_original_build": tree_original_build,
+            "preselect_top_docs": self.config.preselect_top_docs,
+            "preselection": preselect_meta,
+            "source_path": api["source_root"],
+            "collapse_tree": self.config.collapse_tree if not self.config.leaf_only else False,
+            "leaf_only": self.config.leaf_only,
+            "top_k": self.config.top_k,
+            "retrieval_max_tokens": self.config.retrieval_max_tokens,
+            "answer_max_tokens": self.config.answer_max_tokens,
+            "summary_max_tokens": self.config.summary_max_tokens,
+            "tree_max_tokens": self.config.tree_max_tokens,
+            "tree_top_k": self.config.tree_top_k,
+            "temperature": self.config.temperature,
+        }
 
     def prepare_sample(self, sample: Sample) -> None:
         if not sample.context_docs:
@@ -303,7 +506,10 @@ class RAPTOR(RAGMethod):
         self._sample = sample
         self._usage = _Usage()
         docs, preselect_meta = _selected_docs(
-            sample, self.embedding_model, self.config.preselect_top_docs
+            sample,
+            self.embedding_model,
+            self.config.preselect_top_docs,
+            self._embedding_lock,
         )
         context_text = _sample_text(docs)
         if not context_text:
@@ -316,31 +522,93 @@ class RAPTOR(RAGMethod):
         )
         embedding, summarizer, qa_model = self._build_wrappers(api)
         ra_config = self._make_config(api, embedding, summarizer, qa_model)
-        retrieval_augmentation = api["RetrievalAugmentation"](config=ra_config)
-        retrieval_augmentation.add_documents(context_text)
+        cache_paths = self._tree_cache_paths(
+            sample, context_text, self._tree_cache_identity(api)
+        )
+        tree_cache_hit = False
+        tree_cache_path: Path | None = None
+        tree_cache_digest: str | None = None
+        tree_load_latency_ms = 0.0
+        tree_original_build: dict[str, Any] | None = None
+        retrieval_augmentation: Any = None
+
+        if cache_paths is not None:
+            tree_cache_path, metadata_path, tree_cache_digest = cache_paths
+            tree_cache_path.parent.mkdir(parents=True, exist_ok=True)
+            if tree_cache_path.exists() and not self.config.rebuild_trees:
+                load_started = time.perf_counter()
+                metadata = self._read_cache_metadata(metadata_path)
+                expected_identity = self._tree_cache_identity(api)
+                if metadata.get("tree_digest") != tree_cache_digest:
+                    raise RuntimeError(f"RAPTOR cache digest mismatch: {tree_cache_path}")
+                if metadata.get("tree_config") != expected_identity:
+                    raise RuntimeError(f"RAPTOR cache config mismatch: {tree_cache_path}")
+                actual_tree_sha256 = hashlib.sha256(tree_cache_path.read_bytes()).hexdigest()
+                if metadata.get("tree_sha256") != actual_tree_sha256:
+                    raise RuntimeError(f"RAPTOR cache file hash mismatch: {tree_cache_path}")
+                retrieval_augmentation = api["RetrievalAugmentation"](
+                    config=ra_config, tree=str(tree_cache_path)
+                )
+                tree_cache_hit = True
+                tree_load_latency_ms = (time.perf_counter() - load_started) * 1000
+                tree_original_build = metadata.get("build_cost")
+
+        if retrieval_augmentation is None:
+            build_started = time.perf_counter()
+            before_tree = self._usage.snapshot()
+            retrieval_augmentation = api["RetrievalAugmentation"](config=ra_config)
+            retrieval_augmentation.add_documents(context_text)
+            tree_build_time_s = time.perf_counter() - build_started
+            tree_usage = self._usage.delta(before_tree)
+            self._tree_usage = self._usage.snapshot()
+            tree_original_build = {
+                "time_s": tree_build_time_s,
+                "prompt_tokens": tree_usage["prompt_tokens"],
+                "completion_tokens": tree_usage["completion_tokens"],
+                "total_tokens": tree_usage["prompt_tokens"] + tree_usage["completion_tokens"],
+            }
+            if cache_paths is not None:
+                tree_cache_path, metadata_path, tree_cache_digest = cache_paths
+                temporary_tree = tree_cache_path.with_suffix(
+                    f".tmp-{os.getpid()}-{threading.get_ident()}.pkl"
+                )
+                temporary_metadata = metadata_path.with_suffix(
+                    f".tmp-{os.getpid()}-{threading.get_ident()}.json"
+                )
+                retrieval_augmentation.save(str(temporary_tree))
+                os.replace(temporary_tree, tree_cache_path)
+                tree_sha256 = hashlib.sha256(tree_cache_path.read_bytes()).hexdigest()
+                metadata = {
+                    "format_version": 4,
+                    "sample_id": sample.sample_id or sample.qid,
+                    "cache_namespace": self.config.cache_namespace,
+                    "tree_digest": tree_cache_digest,
+                    "tree_config": self._tree_cache_identity(api),
+                    "tree_sha256": tree_sha256,
+                    "build_cost": tree_original_build,
+                }
+                temporary_metadata.write_text(
+                    json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8"
+                )
+                os.replace(temporary_metadata, metadata_path)
+        else:
+            self._tree_usage = (0, 0)
 
         self._ra = retrieval_augmentation
         self._docs = docs
         self._qa_model = qa_model
-        self._tree_usage = self._usage.snapshot()
-        self._prepare_meta = {
-            "sample_id": sample.sample_id or sample.qid,
-            "context_doc_count": len(sample.context_docs),
-            "tree_doc_count": len(docs),
-            "tree_node_count": len(getattr(getattr(self._ra, "tree", None), "all_nodes", {}) or {}),
-            "tree_num_layers": getattr(getattr(self._ra, "tree", None), "num_layers", None),
-            "tree_build_latency_ms": round((time.perf_counter() - started) * 1000, 3),
-            "preselect_top_docs": self.config.preselect_top_docs,
-            "preselection": preselect_meta,
-            "source_path": api["source_root"],
-            "collapse_tree": self.config.collapse_tree if not self.config.leaf_only else False,
-            "leaf_only": self.config.leaf_only,
-            "top_k": self.config.top_k,
-            "retrieval_max_tokens": self.config.retrieval_max_tokens,
-            "answer_max_tokens": self.config.answer_max_tokens,
-            "summary_max_tokens": self.config.summary_max_tokens,
-            "tree_max_tokens": self.config.tree_max_tokens,
-        }
+        self._prepare_meta = self._prepare_metadata(
+            sample=sample,
+            docs=docs,
+            preselect_meta=preselect_meta,
+            api=api,
+            started=started,
+            tree_cache_hit=tree_cache_hit,
+            tree_cache_path=tree_cache_path,
+            tree_cache_digest=tree_cache_digest,
+            tree_load_latency_ms=tree_load_latency_ms,
+            tree_original_build=tree_original_build,
+        )
 
     def _node_source_ids(self, node: Any, memo: dict[int, list[str]]) -> list[str]:
         node_index = int(node.index)
@@ -401,9 +669,14 @@ class RAPTOR(RAGMethod):
             raise RuntimeError("RAPTOR prepare_sample must be called before answer")
         started = time.perf_counter()
         before_answer = self._usage.snapshot()
+        tree = getattr(self._ra, "tree", None)
+        all_nodes = getattr(tree, "all_nodes", {}) if tree is not None else {}
+        query_top_k = self.config.top_k or len(all_nodes)
+        if query_top_k < 1:
+            raise RuntimeError("RAPTOR tree has no nodes available for retrieval")
         prediction, layer_information = self._ra.answer_question(
             question=query.question,
-            top_k=self.config.top_k,
+            top_k=query_top_k,
             max_tokens=self.config.retrieval_max_tokens,
             collapse_tree=self.config.collapse_tree if not self.config.leaf_only else False,
             return_layer_information=True,
@@ -432,6 +705,7 @@ class RAPTOR(RAGMethod):
                 "cumulative_usage": total_usage,
                 "layer_information": layer_information,
                 "retrieved_node_count": len(retrieved_docs),
+                "effective_query_top_k": query_top_k,
                 "query_qid": query.qid,
             },
         )

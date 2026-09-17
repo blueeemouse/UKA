@@ -26,6 +26,7 @@ from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.methods.structure.raptor import RAPTOR, RAPTORConfig
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
 from ragbench.retrievers.dense import DenseRetriever
+from ragbench.retrievers.openai_embeddings import OpenAIEmbeddingClient
 
 
 def _load_yaml(path: str | Path) -> dict[str, Any]:
@@ -121,6 +122,7 @@ def _write_resolved_config(
     method_config: dict[str, Any],
     dataset_config: dict[str, Any],
     llm_config: dict[str, Any],
+    summary_llm_config: dict[str, Any],
     embedder_config: dict[str, Any],
 ) -> None:
     logs_dir = output_dir / "logs"
@@ -128,12 +130,13 @@ def _write_resolved_config(
     resolved = {
         "run_id": run_id,
         "experiment": experiment,
-        "git": {"root": _git_info(ROOT), "raptor": _git_info(ROOT / "third_party" / "raptor")},
+        "git": {"root": _git_info(ROOT), "raptor": _git_info(ROOT / "vendor" / "raptor")},
         "resolved": {
             "run_config": run_config,
             "method_config": method_config,
             "dataset_config": dataset_config,
             "llm_config": llm_config,
+            "summary_llm_config": summary_llm_config,
             "embedder_config": embedder_config,
         },
     }
@@ -153,10 +156,16 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--llm-model", default=None)
     parser.add_argument("--llm-base-url", default=None)
     parser.add_argument("--llm-api-key", default=None)
+    parser.add_argument("--summary-model", default=None)
+    parser.add_argument("--summary-base-url", default=None)
     parser.add_argument("--embed-model", default=None)
+    parser.add_argument("--embed-base-url", default=None)
+    parser.add_argument("--embed-api-key", default=None)
     parser.add_argument("--device", default=None)
     parser.add_argument("--top-k", type=int, default=None)
     parser.add_argument("--preselect-top-docs", type=int, default=None)
+    parser.add_argument("--tree-cache-dir", default=None)
+    parser.add_argument("--rebuild-trees", action="store_true")
     parser.add_argument("--include-category", action="append", dest="include_categories")
     return parser.parse_args()
 
@@ -188,14 +197,41 @@ def main() -> int:
         llm_config["base_url"] = args.llm_base_url
     if args.llm_api_key:
         llm_config["api_key"] = args.llm_api_key
+    summary_llm_config = dict(llm_config)
+    if args.summary_model:
+        summary_llm_config["model"] = args.summary_model
+    if args.summary_base_url:
+        summary_llm_config["base_url"] = args.summary_base_url
     if args.embed_model:
         embedder_config["model_name_or_path"] = args.embed_model
+    if args.embed_base_url:
+        embedder_config["base_url"] = args.embed_base_url
+    if args.embed_api_key:
+        embedder_config["api_key"] = args.embed_api_key
     if args.device:
         embedder_config["device"] = args.device
     if args.top_k is not None:
         method_config["top_k"] = args.top_k
     if args.preselect_top_docs is not None:
         method_config["preselect_top_docs"] = args.preselect_top_docs
+    if args.tree_cache_dir is not None:
+        method_config["tree_cache_dir"] = args.tree_cache_dir
+    if args.rebuild_trees:
+        method_config["rebuild_trees"] = True
+
+    # Tree artifacts are reusable for repeated runs of one actual bench/model
+    # pair, but must not be shared across different pairs. Build this after CLI
+    # overrides so --llm-model cannot accidentally reuse another model's tree.
+    cache_namespace = "__".join(
+        (
+            "raptor",
+            str(experiment.get("dataset_name") or "memory"),
+            _short_model_name(llm_config.get("model")),
+            _short_model_name(summary_llm_config.get("model")),
+        )
+    )
+    if not method_config.get("cache_namespace"):
+        method_config["cache_namespace"] = cache_namespace
 
     seed = int(experiment.get("seed", 42) or 42)
     random.seed(seed)
@@ -212,14 +248,34 @@ def main() -> int:
     print(f"Loaded {len(samples)} {experiment.get('dataset_name', 'memory')} samples")
     if method_config.get("hf_home"):
         os.environ.setdefault("HF_HOME", str(method_config["hf_home"]))
-    print(f"Loading embedding model: {embedder_config.get('model_name_or_path')}")
-    embedding_model = DenseRetriever(**embedder_config)
+    if embedder_config.get("base_url"):
+        print(
+            f"Connecting embedding API at {embedder_config['base_url']} "
+            f"(model={embedder_config.get('model_name_or_path')})"
+        )
+        embedding_model = OpenAIEmbeddingClient(
+            model=str(embedder_config.get("model_name_or_path")),
+            base_url=str(embedder_config["base_url"]),
+            api_key=embedder_config.get("api_key"),
+        )
+    else:
+        print(f"Loading embedding model: {embedder_config.get('model_name_or_path')}")
+        embedding_model = DenseRetriever(**embedder_config)
+    method_config.setdefault("embedding_model_id", str(embedder_config.get("model_name_or_path")))
     print(f"Connecting answer LLM at {llm_config.get('base_url')} (model={llm_config.get('model')})")
     answer_llm = LocalVLLMClient(**llm_config)
+    summary_llm = None
+    if summary_llm_config != llm_config:
+        print(
+            f"Connecting summary LLM at {summary_llm_config.get('base_url')} "
+            f"(model={summary_llm_config.get('model')})"
+        )
+        summary_llm = LocalVLLMClient(**summary_llm_config)
     method = RAPTOR(
         embedding_model=embedding_model,
         answer_llm=answer_llm,
         config=RAPTORConfig(**method_config),
+        summary_llm=summary_llm,
     )
 
     run_id = args.run_id or experiment.get("run_id")
@@ -263,6 +319,7 @@ def main() -> int:
         method_config=method_config,
         dataset_config=dataset_config,
         llm_config=llm_config,
+        summary_llm_config=summary_llm_config,
         embedder_config=embedder_config,
     )
     print(metrics)

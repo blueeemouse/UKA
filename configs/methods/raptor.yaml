@@ -3,15 +3,19 @@ description: RAPTOR sample-local recursive tree retrieval using the official thi
 class: ragbench.methods.structure.raptor:RAPTOR
 config:
   method_name: raptor
-  source_path: third_party/raptor
-  numba_cache_dir: /raid5/lhz/numba-cache
-  tiktoken_cache_dir: /raid5/lhz/tiktoken-cache
+  source_path: vendor/raptor
+  numba_cache_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/raptor_cache/numba
+  tiktoken_cache_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/raptor_cache/tiktoken
+  tree_cache_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/raptor_cache/trees
+  cache_namespace: null
+  rebuild_trees: false
   hf_home: /raid5/zhiyangli/model/huggingface-cache
-  top_k: 10
-  retrieval_max_tokens: 3500
+  top_k: 0
+  retrieval_max_tokens: 2000
+  tree_top_k: 5
   answer_max_tokens: 128
   summary_max_tokens: 100
-  tree_max_tokens: 150
+  tree_max_tokens: 100
   tree_num_layers: 5
   tree_threshold: 0.5
   collapse_tree: true

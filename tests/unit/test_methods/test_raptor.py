@@ -55,9 +55,10 @@ def test_raptor_builds_once_and_answers_multiple_queries(tmp_path: Path) -> None
         embedding_model=FakeEmbedding(),
         answer_llm=llm,
         config=RAPTORConfig(
-            source_path=str(ROOT / "third_party" / "raptor"),
+            source_path=str(ROOT / "vendor" / "raptor"),
             numba_cache_dir=str(tmp_path / "numba-cache"),
-            top_k=2,
+            tree_cache_dir=str(tmp_path / "tree-cache"),
+            top_k=0,
             tree_max_tokens=150,
             tree_num_layers=1,
         ),
@@ -71,6 +72,7 @@ def test_raptor_builds_once_and_answers_multiple_queries(tmp_path: Path) -> None
     assert second_answer.text == "fake answer"
     assert len(llm.calls) == 2
     assert first_trace.extra["tree_node_count"] == 1
+    assert first_trace.extra["effective_query_top_k"] == first_trace.extra["tree_node_count"]
     assert first_trace.extra["context_doc_count"] == 3
     assert first_trace.extra["tree_build_latency_ms"] >= 0
     assert first_trace.token_usage == {"prompt_tokens": 7, "completion_tokens": 2}
@@ -82,8 +84,9 @@ def test_raptor_preselection_is_sample_level_and_skips_empty_locomo_question(tmp
         embedding_model=FakeEmbedding(),
         answer_llm=FakeLLM(),
         config=RAPTORConfig(
-            source_path=str(ROOT / "third_party" / "raptor"),
+            source_path=str(ROOT / "vendor" / "raptor"),
             numba_cache_dir=str(tmp_path / "numba-cache"),
+            tree_cache_dir=str(tmp_path / "tree-cache"),
             preselect_top_docs=1,
         ),
     )
@@ -99,15 +102,16 @@ def test_raptor_builds_summary_layer_with_mock_models(tmp_path: Path) -> None:
     sample = _sample()
     sample.context_docs = [
         Document(f"turn-{index}", f"Person {index} visited location {index} and saved fact {index}.", title="session_1")
-        for index in range(6)
+        for index in range(12)
     ]
     method = RAPTOR(
         embedding_model=FakeEmbedding(),
         answer_llm=llm,
         config=RAPTORConfig(
-            source_path=str(ROOT / "third_party" / "raptor"),
+            source_path=str(ROOT / "vendor" / "raptor"),
             numba_cache_dir=str(tmp_path / "numba-cache"),
-            tiktoken_cache_dir="/raid5/lhz/tiktoken-cache",
+            tiktoken_cache_dir=str(tmp_path / "tiktoken-cache"),
+            tree_cache_dir=str(tmp_path / "tree-cache"),
             top_k=2,
             tree_max_tokens=12,
             tree_num_layers=2,
@@ -121,3 +125,49 @@ def test_raptor_builds_summary_layer_with_mock_models(tmp_path: Path) -> None:
     assert trace.extra["tree_node_count"] > len(sample.context_docs)
     assert trace.extra["tree_build_usage"]["prompt_tokens"] > 0
     assert len(llm.calls) > 1
+
+
+def test_raptor_reuses_serialized_tree_cache(tmp_path: Path) -> None:
+    config = RAPTORConfig(
+        source_path=str(ROOT / "vendor" / "raptor"),
+        numba_cache_dir=str(tmp_path / "numba-cache"),
+        tree_cache_dir=str(tmp_path / "tree-cache"),
+        tree_num_layers=1,
+    )
+    first_llm = FakeLLM()
+    first = RAPTOR(FakeEmbedding(), first_llm, config=config)
+    first.prepare_sample(_sample())
+    first.answer(Query("q1", "Who bought the notebook?"))
+
+    second_llm = FakeLLM()
+    second = RAPTOR(FakeEmbedding(), second_llm, config=config)
+    second.prepare_sample(_sample())
+    second.answer(Query("q2", "Where did they meet?"))
+
+    assert second._prepare_meta["tree_cache_hit"] is True
+    assert second._prepare_meta["tree_original_build"]["time_s"] >= 0
+    assert second._tree_usage == (0, 0)
+    assert len(first_llm.calls) == 1
+    assert len(second_llm.calls) == 1
+
+
+def test_raptor_tree_cache_isolated_by_experiment_namespace(tmp_path: Path) -> None:
+    common = {
+        "source_path": str(ROOT / "vendor" / "raptor"),
+        "numba_cache_dir": str(tmp_path / "numba-cache"),
+        "tree_cache_dir": str(tmp_path / "tree-cache"),
+    }
+    local = RAPTOR(
+        FakeEmbedding(), FakeLLM(),
+        config=RAPTORConfig(**common, cache_namespace="locomo__qwen25-7b-instruct"),
+    )
+    bench = RAPTOR(
+        FakeEmbedding(), FakeLLM(),
+        config=RAPTORConfig(**common, cache_namespace="graphrag-bench__qwen25-7b-instruct"),
+    )
+
+    local_path = local._tree_cache_paths(_sample(), "same context", {"tree": 1})
+    bench_path = bench._tree_cache_paths(_sample(), "same context", {"tree": 1})
+
+    assert local_path is not None and bench_path is not None
+    assert local_path[0].parent != bench_path[0].parent
