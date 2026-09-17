@@ -2,6 +2,10 @@ name: letta_docqa__hotpotqa__qwen25-7b-instruct
 description: Letta workflow Document-QA variant on HotpotQA's per-question corpus.
 method:
   ref: configs/methods/letta_docqa.yaml
+  overrides:
+    letta_base_url: http://127.0.0.1:8284
+    memory_llm_base_url: http://localhost:8010/v1
+    memory_embedding_base_url: http://localhost:7999/v1
 dataset:
   ref: configs/datasets/hotpotqa.yaml
 llm:

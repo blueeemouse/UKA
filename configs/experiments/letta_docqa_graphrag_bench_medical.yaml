@@ -3,8 +3,9 @@ description: Letta workflow document-QA adapter on the GraphRAG-Bench medical su
 method:
   ref: configs/methods/letta_docqa.yaml
   overrides:
+    letta_base_url: http://127.0.0.1:8289
     memory_llm_base_url: http://localhost:8006/v1
-    memory_embedding_base_url: http://localhost:7992/v1
+    memory_embedding_base_url: http://localhost:8025/v1
 dataset: {ref: configs/datasets/graphrag_bench_medical.yaml}
 llm:
   ref: configs/models/qwen25-7b-instruct-vllm.yaml

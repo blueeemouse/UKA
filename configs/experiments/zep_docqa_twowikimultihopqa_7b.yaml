@@ -4,17 +4,17 @@ method:
   ref: configs/methods/zep_docqa.yaml
   overrides:
     memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-    memory_llm_base_url: http://localhost:8007/v1
-    memory_embedding_base_url: http://localhost:8012/v1
+    memory_llm_base_url: http://localhost:8009/v1
+    memory_embedding_base_url: http://127.0.0.1:8015/v1
     ingest_tokenizer_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-    neo4j_uri: bolt://localhost:7716
+    neo4j_uri: bolt://127.0.0.1:7727
 dataset:
   ref: configs/datasets/twowikimultihopqa.yaml
 llm:
   ref: configs/models/qwen25-14b-instruct-vllm.yaml
   overrides:
     model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-    base_url: http://localhost:8007/v1
+    base_url: http://localhost:8009/v1
 embedder:
   ref: configs/models/all-minilm-l6-v2.yaml
 seed: 42

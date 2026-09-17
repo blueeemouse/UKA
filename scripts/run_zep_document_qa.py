@@ -167,7 +167,7 @@ def main():
         "shared" if dcfg["loader"] in {"nq_open", "nq_rear"} else "sample"
     )
     if scope in {"subset", "shared"} and dcfg["loader"] not in {
-        "graphrag_bench", "multihoprag", "msrs_story", "nq_open", "nq_rear", "frames_mlperf"
+        "graphrag_bench", "multihoprag", "msrs_story", "nq_open", "nq_rear"
     }:
         raise ValueError("--scope subset/shared is supported only with shared-corpus document-QA loaders")
     if args.max_corpus_docs is not None:
