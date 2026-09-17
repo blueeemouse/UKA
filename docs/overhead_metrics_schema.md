@@ -121,6 +121,23 @@ qa
 统计保留。它们不能替代 `prepare_latency_total_ms`，尤其是在 vector/graph
 调用并行时。
 
+如果某个方法的 prepare 阶段确定不调用 LLM（例如只做 chunking、embedding、
+BM25/dense index 或 cross-encoder index），方法应显式写入：
+
+```text
+prepare_token_usage_available: true
+prepare_token_usage_source: not_applicable
+prepare_llm_call_count: 0
+prepare_llm_latency_ms: 0.0
+prepare_llm_prompt_tokens: 0
+prepare_llm_completion_tokens: 0
+prepare_llm_total_tokens: 0
+```
+
+这表示“prepare 阶段没有 LLM，因此 token 确定为零”。它与
+`prepare_token_usage_available: false` 不同；后者表示方法本应可能有 LLM
+调用，但当前没有可用的 token accounting。
+
 ## 5. 方法扩展字段
 
 方法可以在 `Trace.extra`、prepare metadata 或 metrics 中保存额外信息，但应

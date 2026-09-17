@@ -18,6 +18,7 @@ from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
 from ...retrievers.dense import DenseRetriever
+from ..prepare_metadata import no_llm_prepare_metadata
 
 
 DECOMPOSE_SYSTEM = (
@@ -115,6 +116,10 @@ class SubQueryRAG(RAGMethod):
     def prepare_sample(self, sample: Sample) -> None:
         chunks = self._chunk(sample.context_docs)
         self.retriever.index_documents(chunks)
+        self._last_prepare_stats = no_llm_prepare_metadata(
+            prepare_document_count=len(sample.context_docs),
+            prepare_chunk_count=len(chunks),
+        )
 
     def _decompose(self, question: str) -> tuple[list[str], str]:
         prompt = DECOMPOSE_TEMPLATE.format(question=question)

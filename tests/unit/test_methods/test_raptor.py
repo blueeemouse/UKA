@@ -65,6 +65,7 @@ def test_raptor_builds_once_and_answers_multiple_queries(tmp_path: Path) -> None
     )
 
     method.prepare_sample(_sample())
+    prepare = method.get_prepare_metadata()
     first_answer, first_trace = method.answer(Query("q1", "Who bought the notebook?"))
     second_answer, second_trace = method.answer(Query("q2", "Where did they plan to meet?"))
 
@@ -77,6 +78,11 @@ def test_raptor_builds_once_and_answers_multiple_queries(tmp_path: Path) -> None
     assert first_trace.extra["tree_build_latency_ms"] >= 0
     assert first_trace.token_usage == {"prompt_tokens": 7, "completion_tokens": 2}
     assert second_trace.extra["query_qid"] == "q2"
+    assert prepare["prepare_token_usage_available"] is True
+    assert prepare["prepare_token_usage_source"] == "raptor_llm_response_usage"
+    assert prepare["prepare_llm_prompt_tokens"] == method._tree_usage[0]
+    assert prepare["prepare_llm_completion_tokens"] == method._tree_usage[1]
+    assert prepare["prepare_llm_total_tokens"] == sum(method._tree_usage)
 
 
 def test_raptor_preselection_is_sample_level_and_skips_empty_locomo_question(tmp_path: Path) -> None:
@@ -147,6 +153,8 @@ def test_raptor_reuses_serialized_tree_cache(tmp_path: Path) -> None:
     assert second._prepare_meta["tree_cache_hit"] is True
     assert second._prepare_meta["tree_original_build"]["time_s"] >= 0
     assert second._tree_usage == (0, 0)
+    assert second.get_prepare_metadata()["prepare_llm_call_count"] == 0
+    assert second.get_prepare_metadata()["prepare_llm_total_tokens"] == 0
     assert len(first_llm.calls) == 1
     assert len(second_llm.calls) == 1
 

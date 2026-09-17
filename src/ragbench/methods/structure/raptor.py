@@ -75,10 +75,14 @@ class RAPTORConfig:
 class _Usage:
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    llm_call_count: int = 0
+    llm_latency_ms: float = 0.0
 
-    def add(self, response: Any) -> None:
+    def add(self, response: Any, *, latency_ms: float = 0.0) -> None:
         self.prompt_tokens += int(getattr(response, "prompt_tokens", 0) or 0)
         self.completion_tokens += int(getattr(response, "completion_tokens", 0) or 0)
+        self.llm_call_count += 1
+        self.llm_latency_ms += latency_ms
 
     def snapshot(self) -> tuple[int, int]:
         return self.prompt_tokens, self.completion_tokens
@@ -321,6 +325,8 @@ class RAPTOR(RAGMethod):
         self._docs: list[Document] = []
         self._usage = _Usage()
         self._tree_usage = (0, 0)
+        self._tree_llm_call_count = 0
+        self._tree_llm_latency_ms = 0.0
         self._prepare_meta: dict[str, Any] = {}
         self._qa_model: Any = None
         self._embedding_lock = threading.Lock()
@@ -345,13 +351,14 @@ class RAPTOR(RAGMethod):
             def summarize(self, context: str, max_tokens: int = 150) -> str:
                 prompt = SUMMARY_TEMPLATE.format(context=context)
                 self.last_prompt = prompt
+                started = time.perf_counter()
                 response = summary_llm.complete(
                     prompt,
                     system=SUMMARY_SYSTEM,
                     max_tokens=max_tokens,
                     temperature=self_config.temperature,
                 )
-                usage.add(response)
+                usage.add(response, latency_ms=(time.perf_counter() - started) * 1000.0)
                 return response.text.strip()
 
         class FrameworkQAModel(BaseQAModel):
@@ -368,6 +375,7 @@ class RAPTOR(RAGMethod):
             ) -> str:
                 prompt = QA_TEMPLATE.format(context=context, question=question)
                 self.last_prompt = prompt
+                started = time.perf_counter()
                 response = answer_llm.complete(
                     prompt,
                     system=QA_SYSTEM,
@@ -375,7 +383,7 @@ class RAPTOR(RAGMethod):
                     temperature=self_config.temperature,
                     stop=[stop_sequence] if stop_sequence else None,
                 )
-                usage.add(response)
+                usage.add(response, latency_ms=(time.perf_counter() - started) * 1000.0)
                 self.last_response = response.text.strip()
                 return self.last_response
 
@@ -479,6 +487,13 @@ class RAPTOR(RAGMethod):
                 0.0 if tree_cache_hit else (time.perf_counter() - started) * 1000, 3
             ),
             "tree_load_latency_ms": round(tree_load_latency_ms, 3),
+            "prepare_token_usage_available": True,
+            "prepare_token_usage_source": "raptor_llm_response_usage",
+            "prepare_llm_call_count": self._tree_llm_call_count,
+            "prepare_llm_latency_ms": round(self._tree_llm_latency_ms, 3),
+            "prepare_llm_prompt_tokens": self._tree_usage[0],
+            "prepare_llm_completion_tokens": self._tree_usage[1],
+            "prepare_llm_total_tokens": self._tree_usage[0] + self._tree_usage[1],
             "tree_cache_hit": tree_cache_hit,
             "tree_cache_path": str(tree_cache_path) if tree_cache_path else None,
             "tree_cache_digest": tree_cache_digest,
@@ -567,6 +582,8 @@ class RAPTOR(RAGMethod):
                 "completion_tokens": tree_usage["completion_tokens"],
                 "total_tokens": tree_usage["prompt_tokens"] + tree_usage["completion_tokens"],
             }
+            self._tree_llm_call_count = self._usage.llm_call_count
+            self._tree_llm_latency_ms = self._usage.llm_latency_ms
             if cache_paths is not None:
                 tree_cache_path, metadata_path, tree_cache_digest = cache_paths
                 temporary_tree = tree_cache_path.with_suffix(
@@ -593,6 +610,8 @@ class RAPTOR(RAGMethod):
                 os.replace(temporary_metadata, metadata_path)
         else:
             self._tree_usage = (0, 0)
+            self._tree_llm_call_count = 0
+            self._tree_llm_latency_ms = 0.0
 
         self._ra = retrieval_augmentation
         self._docs = docs
@@ -609,6 +628,7 @@ class RAPTOR(RAGMethod):
             tree_load_latency_ms=tree_load_latency_ms,
             tree_original_build=tree_original_build,
         )
+        self._last_prepare_stats = dict(self._prepare_meta)
 
     def _node_source_ids(self, node: Any, memo: dict[int, list[str]]) -> list[str]:
         node_index = int(node.index)

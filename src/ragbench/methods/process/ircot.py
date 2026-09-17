@@ -23,6 +23,7 @@ from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
 from ...retrievers.bm25 import BM25Retriever
+from ..prepare_metadata import no_llm_prepare_metadata
 from .ircot_source_helpers import (
     is_para_closely_matching,
     remove_reasoning_sentences,
@@ -197,16 +198,10 @@ class IRCoTRAG(RAGMethod):
     def prepare_sample(self, sample: Sample) -> None:
         chunks = self._chunk(sample.context_docs)
         self.retriever.index_documents(chunks)
-        self._last_prepare_stats = {
-            "prepare_document_count": len(sample.context_docs),
-            "prepare_chunk_count": len(chunks),
-            "prepare_token_usage_available": False,
-            "prepare_token_usage_source": "not_applicable",
-            "prepare_llm_call_count": 0,
-            "prepare_llm_prompt_tokens": None,
-            "prepare_llm_completion_tokens": None,
-            "prepare_llm_total_tokens": None,
-        }
+        self._last_prepare_stats = no_llm_prepare_metadata(
+            prepare_document_count=len(sample.context_docs),
+            prepare_chunk_count=len(chunks),
+        )
 
     def _format_context(self, docs: list[Document]) -> str:
         parts: list[str] = []

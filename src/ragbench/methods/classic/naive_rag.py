@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
+from ..prepare_metadata import no_llm_prepare_metadata
 from ...retrievers.dense import DenseRetriever
 
 
@@ -82,6 +83,10 @@ class NaiveRAG(RAGMethod):
     def prepare_sample(self, sample: Sample) -> None:
         chunks = self._chunk(sample.context_docs)
         self.retriever.index_documents(chunks)
+        self._last_prepare_stats = no_llm_prepare_metadata(
+            prepare_document_count=len(sample.context_docs),
+            prepare_chunk_count=len(chunks),
+        )
 
     def _format_context(self, docs: list[Document]) -> str:
         parts: list[str] = []

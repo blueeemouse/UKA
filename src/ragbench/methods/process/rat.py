@@ -11,6 +11,7 @@ from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
 from ...retrievers.dense import DenseRetriever
+from ..prepare_metadata import no_llm_prepare_metadata
 
 
 DRAFT_SYSTEM = (
@@ -131,7 +132,12 @@ class RAT(RAGMethod):
         raise ValueError(f"Unknown chunk_mode: {self.config.chunk_mode}")
 
     def prepare_sample(self, sample: Sample) -> None:
-        self.retriever.index_documents(self._chunk(sample.context_docs))
+        chunks = self._chunk(sample.context_docs)
+        self.retriever.index_documents(chunks)
+        self._last_prepare_stats = no_llm_prepare_metadata(
+            prepare_document_count=len(sample.context_docs),
+            prepare_chunk_count=len(chunks),
+        )
 
     @staticmethod
     def _format_context(docs: list[Document]) -> str:

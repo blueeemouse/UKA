@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
+from ..prepare_metadata import no_llm_prepare_metadata
 
 
 REACT_EXAMPLES = """Question: Guitars for Wounded Warriors is an album that was recorded in the village in which New York county?
@@ -201,6 +202,9 @@ class ReActRAG(RAGMethod):
 
     def prepare_sample(self, sample: Sample) -> None:
         self.env.reset(sample.context_docs)
+        self._last_prepare_stats = no_llm_prepare_metadata(
+            prepare_document_count=len(sample.context_docs),
+        )
 
     def _base_prompt(self, question: str) -> str:
         return PROMPT_PREFIX.format(examples=self.config.examples) + f"Question: {question}\n"

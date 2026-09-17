@@ -121,9 +121,12 @@ def test_prepare_records_bm25_indexing_metadata_without_llm_tokens() -> None:
     assert len(retriever.docs) == 1
     assert metadata["prepare_document_count"] == 1
     assert metadata["prepare_chunk_count"] == 1
-    assert metadata["prepare_token_usage_available"] is False
+    assert metadata["prepare_token_usage_available"] is True
     assert metadata["prepare_token_usage_source"] == "not_applicable"
-    assert metadata["prepare_llm_prompt_tokens"] is None
+    assert metadata["prepare_llm_call_count"] == 0
+    assert metadata["prepare_llm_prompt_tokens"] == 0
+    assert metadata["prepare_llm_completion_tokens"] == 0
+    assert metadata["prepare_llm_total_tokens"] == 0
 
 
 def test_source_alignment_defaults_and_memory_prompt_are_retained() -> None:
