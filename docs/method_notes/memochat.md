@@ -446,3 +446,22 @@ MAB-LME 使用 Qwen2.5-7B-Instruct @ `8006`，LoCoMo 使用 `8007` 做 simplifie
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; M=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/memochat__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260814-2122.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model "$M"
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; M=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/memochat__locomo__qwen2.5-14b-instruct__seed42__top10__20260814-2253.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8007/v1 --simplify-model "$M"
 ```
+
+## 2026-09-14：MSRS-Story 长答案重跑（Qwen2.5-7B，8006）
+
+MSRS-Story 使用数据集级 `msrs_story_long_form` profile：最终回答不再要求
+短实体/短语，`answer_max_tokens=1024`。MemoChat 的 memory LLM 与 answer LLM
+复用同一个 `8006` endpoint。使用 260 个 test samples、共享 1,138 篇文档，
+单独运行于 tmux session `memochat-msrs-story-8006`：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && \
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && \
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && \
+.venv-amem/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memochat_docqa_msrs_story.yaml \
+  --n-samples 260 --scope shared --output-dir "$R" \
+  --run-id memochat_docqa__msrs_story__qwen25-7b__longform__8006__20260914 \
+  --llm-base-url http://localhost:8006/v1 2>&1 | \
+  tee /tmp/memochat-msrs-story-8006.log
+```

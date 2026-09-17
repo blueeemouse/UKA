@@ -526,3 +526,24 @@ CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/memorybank__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260814-1026.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/memorybank__locomo__qwen2.5-14b-instruct__seed42__top10__20260814-1149.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+
+## 2026-09-14：MSRS-Story 长答案重跑（Qwen2.5-7B，8009）
+
+MSRS-Story 使用数据集级 `msrs_story_long_form` profile：最终回答不再要求
+1--5 个词，`answer_max_tokens=1024`。MemoryBank 的 answer LLM 和内部文档
+summary LLM 都显式覆盖到 `8009`，避免落回方法默认的 `8000`。使用 260 个
+test samples、共享 1,138 篇文档，单独运行于 tmux session
+`memorybank-msrs-story-8009`：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena && \
+export CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && \
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && \
+.venv-mem0/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memorybank_docqa_msrs_story.yaml \
+  --n-samples 260 --scope shared --output-dir "$R" \
+  --run-id memorybank_docqa__msrs_story__qwen25-7b__longform__8009__20260914 \
+  --llm-base-url http://localhost:8009/v1 \
+  --memory-llm-base-url http://localhost:8009/v1 2>&1 | \
+  tee /tmp/memorybank-msrs-story-8009.log
+```
