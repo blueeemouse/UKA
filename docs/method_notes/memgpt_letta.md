@@ -1,27 +1,28 @@
 # MemGPT / Letta 方法复现笔记
 
-## Letta 服务启动 / 重启（PostgreSQL 5433）
+## Letta 服务启动 / 重启（PostgreSQL 5437）
 
 Letta runner 只连接 REST API；每次机器重启或 Letta 服务退出后，需要先恢复 PostgreSQL/pgvector
 容器和 Letta REST server。当前隔离实例使用容器 `letta-pgvector-70b`（本机 `5433`）与 REST
-端口 `8284`。仅重启 REST 不会删除 PostgreSQL 数据、Docker 镜像或 `/raid5` bind mount。
+端口 `8283`。仅重启 REST 不会删除 PostgreSQL 数据、Docker 镜像或 `/raid5` bind mount。
 
 ```bash
-# 若容器已经创建但未运行
-docker start letta-pgvector-70b
+# 当前 smoke 使用的容器；若容器已经创建但未运行
+docker start letta-paper-smoke-pg-5437
 
 # 在独立 tmux window 中启动 Letta REST。
-# 必须显式给出 5433；裸运行 `letta server` 会默认尝试 5432。
+# 必须显式给出 5437；裸运行 `letta server` 会默认尝试 5432。
 cd /home/lhz/code/LLM-KnowledgeArena
+LETTA_PG_URI=postgresql://letta:letta@127.0.0.1:5437/letta \
 LETTA_PG_DB=letta \
 LETTA_PG_USER=letta \
 LETTA_PG_PASSWORD=letta \
 LETTA_PG_HOST=127.0.0.1 \
-LETTA_PG_PORT=5433 \
-.venv-letta/bin/letta server --host 127.0.0.1 --port 8284
+LETTA_PG_PORT=5437 \
+.venv-letta/bin/letta server --host 127.0.0.1 --port 8283
 ```
 
-正常启动的标志为 `Uvicorn running on http://127.0.0.1:8284`。实验配置的
+正常启动的标志为 `Uvicorn running on http://127.0.0.1:8283`。实验配置的
 `delete_agent_on_finish=true` 会清理正常完成的 sample agent；排障时优先重启 REST，不要直接删除
 PostgreSQL 数据目录。
 
@@ -84,6 +85,456 @@ bash scripts/eval_memory_predictions.sh \
 
 本文记录 `memgpt_letta` 在本框架中的接入方案、实现边界、运行依赖和 trace 口径。通用方法接入规范见 `docs/method_notes/method_integration_guide.md`。
 
+## 方法身份（2026-09-12 Tier 0 拆分）
+
+`memgpt_letta` 适配器里其实有两种身份，之前都用同一个 method name 汇报，导致结果口径混淆。
+现已拆分，并在每条 trace 的 `extra` 中显式标注：
+
+| 身份 | method_name + answer_mode | 是否 MemGPT | trace 标记 |
+|------|---------------------------|-------------|-----------|
+| MemGPT 论文对齐（agent loop） | `memgpt_letta` + `agent_loop` | 是 | `method_family=memgpt_paper_agentloop`，`paper_aligned=true` |
+| Letta 仅作记忆后端（Memory-in 风格） | `letta_retrieval` + `retrieval_prompt` | 否 | `method_family=letta_memory_backend`，`paper_aligned=false` |
+| Memory-in workflow 变体 | `memgpt_letta_wf` + `workflow` | 否 | 同上 |
+
+- 只有 `agent_loop` 真正调用 `/v1/agents/{id}/messages`，让 Letta agent 自主选择工具；
+  `retrieval_prompt`/`workflow` **不调用 agent loop**，等价于"把 Letta 当 archival 向量库 +
+  外部 RAG/workflow"。
+- 因此 7B/14B 的历史 `memgpt_letta` 结果（retrieval/workflow）**不应称为 MemGPT 复现**；
+  它们现在是 `letta_retrieval` / `memgpt_letta_wf` 身份。历史 run id（`memgpt_letta__...`）
+  仍指向拆分前的同一行为，`MEMORY_SUMMARY.md` 中的历史 RID 不受影响。
+- `Trace.extra["paper_components"]` 逐项记录论文组件是否生效；其中
+  `queue_manager_memory_pressure`（论文 C5）在本 benchmark 恒为 `false`，原因见下节。
+- submodule 固定在 `third_party/letta` tag `0.16.8`（commit `113153571`）；版本与论文的差异、
+  以及"是否需要换 submodule 版本"的结论见 `docs/method_notes/letta_source_analysis.md`。
+- 完整差距分析与修改优先级见 `docs/method_notes/memgpt_letta_alignment_review.md`。
+
+### C5（memory pressure / queue eviction）评测边界
+
+本项目的 conversation-memory benchmark（LoCoMo / LongMemEval / MAB-LME）每题独立、
+单次交互很短，**不会触发**论文的 queue manager（0.75 预警 / token 截断 / recursive summary）。
+且 Letta 0.16.8 的 `/messages` agent loop 也不再实现该机制（见 `letta_source_analysis.md`）。
+因此 C5 明确声明为**不在本 benchmark 评测范围**；若要评测它，需要另设 MSC 式多轮 session 任务。
+
+## 当前 benchmark 运行策略：archival prefill + agentic answer（2026-09-13）
+
+我们暂时放弃把论文式的 agent loop 用在**每个输入 chunk 的摄入阶段**。原因不是语义方向错误，
+而是每个 chunk 都调用一次 `/messages`，并允许 agent 多步决定写入哪一层，成本会随 corpus 规模快速放大。
+在 8007 的 tool-call smoke 中：
+
+- GraphRAG-bench novel：10 个 chunk 的摄入耗时 141.2 秒，产生 10 次 LLM call、28 个 agent step、
+  18 次工具调用；该 corpus 约 3264 个 chunk，线性外推已约 12.8 小时，且未计入上下文增长带来的额外开销。
+- MAB-LME 首个 context：前 10 个 turn 打包为 2 个 chunk，摄入耗时 34.8 秒；该 context 当前约
+  258 个 chunk，粗略外推约 75 分钟。这个数字只是规模预警，不代表完整数据集的精确耗时。
+
+随后使用 8012 的 Qwen2.5-7B tool-call 服务、Letta 8283 和 embedding 7999 做了端到端验证：
+
+- LOCOMO 1 个 sample、2 个问题：19 个 chunk 的 archival prefill 耗时 5.76 秒，摄入阶段
+  `prepare_llm_call_count=0`；第一个问题成功调用 `archival_memory_search` 并返回非空答案。
+  第二个问题因复用同一 agent 的 message buffer，请求达到 36,131 input tokens，超过 32k 上限并
+  返回 500。这说明同一 context 的多 QA 在当前实现下不能直接全量运行，需先处理 buffer 清理或
+  QA 上下文预算。
+- LongMemEval 1 个 context、1 个问题：8 个 chunk 的 archival prefill 耗时 2.76 秒，摄入阶段
+  仍为 0 次 LLM；回答阶段连续调用 3 次 `archival_memory_search`，但最终答案答偏，累计 prompt
+  token 为 69,792。即 7B 已能触发检索工具，但长 context 下的检索-回答质量尚不稳定。
+
+因此下一步不是立即全量运行，而是先确定 QA message buffer 策略，再用少量多 QA 样本检查答案
+质量；`archival_prefill` 本身的端到端链路已经通过 smoke。
+
+### Recall Memory 的语料边界与当前取舍（2026-09-14）
+
+`conversation_search` 是 Letta/MemGPT 的 Recall Memory 检索工具。它搜索的是 agent 已经处理过的
+message history，而不是一个天然独立于对话的“输入文档库”：其中可以包括 user message、assistant
+message、inner thought、tool call 和 tool return。因此论文中的 Recall 语料**不等于前面 QA 的答案**；
+前序 QA 只是连续对话场景下可能进入 message history 的一种内容。
+
+论文的 DMR（Deep Memory Retrieval，深层记忆检索）设定把历史对话作为连续消息流，消息进入 FIFO 后持久化到 recall storage，回答时可以用
+`conversation_search` 找回历史；这是 Recall 的主要使用场景。论文的 document-QA/KV 设定则把预先给定的
+文档集合放入 archival storage，再由 agent 使用 `archival_memory_search` 检索。两种设定不能混为一谈。
+
+本项目当前采用的是后者的工程口径：`archival_prefill` 直接把预先给定的 context chunks 写入 archival
+memory，不通过 `/messages`，所以这些 context 不进入 FIFO，也不进入 Letta 的 Recall Memory。QA 阶段
+保留 agentic loop，但正式工具面只开放 `archival_memory_search` 和 `send_message`，并隔离前题的 message
+buffer；因此当前 benchmark 的 context 检索实际上是 archival-only，而不是 recall + archival。
+
+这与 MemoryData 的 `letta_mode='insert'` 一致：输入阶段直接插入 archival，查询阶段再调用 Letta
+`send_message`。它不是对论文 DMR/连续对话 Recall 路径的完整复现，而是为了适配预先给定 context、独立
+QA 和可接受的运行成本所做的明确取舍。若未来研究 Recall 对历史消息的能力，需要另设 `chat`/agentic
+ingestion 路径，让每条输入经过 `/messages`，并单独评估 FIFO、消息检索、成本及上下文管理；不把当前
+archival-only 结果解释为 Recall 评测。
+
+对当前 benchmark 而言，Recall 语料的边际价值也有限：评测 context 已经是预先给定的文档，直接写入
+archival 更符合其数据形态；若再让每个输入经过 `/messages` 以构建 Recall，还会为每个 chunk 增加
+agent/LLM 处理成本，并把输入阶段的 FIFO 管理问题引入评测。因此“放弃 Recall 输入路径”是有意的
+效率与任务语义取舍，不是遗漏了 `conversation_search` 的实现。
+
+### QA 之间的 message buffer 语义与评测决策（2026-09-14）
+
+这里的 **message buffer** 不是 adapter 自己维护的一个 Python 列表，而是 Letta agent 的
+in-context message 状态：`agent_state.message_ids` 指向当前 FIFO 中的 system message、用户消息、
+agent 的 inner-monologue、tool call、tool return 和最终 `send_message`。这些事件同时会写入
+Letta 的 message/recall storage；仍在 `message_ids` 中的部分会在下一次 `/messages` 请求中重新
+装入 prompt。
+
+在隔离改动之前，同一 context 的前一个 QA 会进入后一个 QA：runner 为一个 sample 创建一个
+agent，随后循环调用 `method.answer()`；`_answer_with_agent_loop()` 每次只新增当前问题，但
+Letta 0.16.8 的默认 `message_buffer_autoclear=false` 会让新请求加载既有 message buffer。
+前一题的答案、搜索结果和工具调用可能因此成为后一题的上下文；这不是 archival memory 的
+再次检索，而是 FIFO/in-context history 的直接携带。当前实现已显式设置
+`message_buffer_autoclear=true`，并在每题前调用 `reset-messages`，所以正式 QA 不再采用该语义。
+
+#### 论文语义
+
+MemGPT 论文把 FIFO queue 设计成连续对话的滚动历史：每个新消息到来时，queue manager 将输入
+和 agent 输出追加到 FIFO，并把它们写入 recall storage；接近上下文上限时才通过 memory-pressure
+warning、eviction 和 recursive summary 管理队列。换句话说，如果多个问题确实是同一段连续对话，
+前序 QA 进入后续 prompt 是论文方法的一部分；但论文的 document-QA 实验只要求把整个文档集合
+放入 archival storage，再让 agent 为每个问题进行自主检索，没有规定评测中的多个独立问题必须
+共享彼此的问答历史。论文强调的是单个问题内部可以多次检索/翻页，而不是让前一个 benchmark 答案
+成为后一个问题的证据。
+
+#### Letta 源码语义
+
+Letta 0.16.8 的 `_prepare_in_context_messages_no_persist_async()` 在
+`third_party/letta/letta/agents/helpers.py` 中按 `message_buffer_autoclear` 选择：
+
+- `false`：读取完整的 `agent_state.message_ids`，所以前序 QA 的消息进入本次 LLM prompt；
+- `true`：通常只读取第一个 system message，再加上当前请求消息。消息仍可保留在
+  message/recall storage，若仍开放 `conversation_search`，agent 理论上仍可能主动搜到历史 QA。
+
+`LettaAgentV2.step()` 在每次 `/messages` 后会更新 message ids；其 v2 summarizer 只有在达到/超过
+上下文限制时才尝试压缩，且源码明确标记为 deprecated。当前 smoke 中第二个 LOCOMO QA 请求
+达到 36,131 input tokens 后由 8012 的 32k 模型拒绝，正是该共享 buffer 语义的直接证据。
+
+#### Token 截断/压缩并不能替代 QA 隔离
+
+Letta/adapter 确实有几类 token 控制，但作用范围不同：
+
+- `max_archival_tokens` 只限制单条 archival passage 的写入大小（当前 adapter 默认 8192），不限制
+  agent QA 时 system prompt、tool schema、tool return 和当前问题的总长度；
+- `answer_request_input_budget_tokens` 只用于 `retrieval_prompt` 的 adapter-side 外部 answer LLM，
+  不会截断 Letta `/v1/agents/{id}/messages` 的 agent-loop 请求；
+- Letta v2 的 `summarize_conversation_history()` 会在非 autoclear 模式下尝试压缩历史，但它是
+  post-loop 的 deprecated summarizer，不是每次请求前的硬预算。Letta 的普通 tool executor 默认有
+  `return_char_limit=50000` 字符的返回上限，但 V2 对 `conversation_search` /
+  `archival_memory_search` 显式使用 `truncate=False`，所以该通用上限对当前搜索工具实际不生效。
+  即使生效，它也只是单个 tool return 的字符上限，不是整个 agent request 的 token budget；多次检索
+  仍可能累积到 context window。
+
+另外，adapter 的 `tool_return_max_chars=2000` 只截断 trace 中保存的 tool-call/tool-return 展示，
+不会截断实际发给 Letta 模型的内容。我们没有额外加入“每次检索结果”或“单次
+`/messages` 内所有检索结果累计 token”截断：这不是 Letta 源码或 MemoryData 的既有机制，
+而且后者会让后续检索按剩余预算被截断，改变方法的检索语义。当前没有对搜索 tool return 设置
+有效的 Letta 原生截断；已有的上下文管理逻辑也不是
+整个 agent request 的严格 token budget。因此，如果未来确实发生 context overflow，应先记录
+单次请求的实际上下文组成，再单独设计并报告一种显式的预算/截断变体。
+
+所以 token 压缩只能降低部分 overflow 风险，不能替代 QA 隔离。当前实现
+固定启用 autoclear + reset，并移除跨题检索/写入工具；单题内部的多步 tool return 仍由 Letta 自己
+管理，这也是保留 agentic answer loop 所必需的最小 message buffer。
+
+#### MemoryData 的实际规避方式
+
+MemoryData 并没有对每次 `archival_memory_search` 的中间返回做 token-aware 截断。它主要通过几层
+工程约束降低风险：`letta_mode='insert'` 使输入构建阶段不调用 agent loop；配置使用
+`agent_chunk_size=2048` 和 `letta_retrieval_page_size=3`，让单次搜索只返回较少的 passage；其
+vendored Letta 0.7.0 对 `archival_memory_search` 同样设置 `truncate=False`，依赖分页而不是字符截断。
+如果整个 message context 仍然溢出，旧版 Letta 的 V1 agent 会执行 summarizer/eviction 后重试。
+
+本项目当前也将 Letta 0.16.8 的 `RETRIEVAL_QUERY_DEFAULT_PAGE_SIZE` 从默认 5 调为 3，作为与
+MemoryData 对齐的粗粒度保护；它位于 `third_party/letta/letta/constants.py`，修改后必须重启 REST
+server 才会生效。虽然名字保留了 `PAGE_SIZE`，在当前 0.16.8 中它实际是
+`archival_memory_search(top_k=None)` 的单次默认返回上限，不是总 context 的 token budget。
+当前 0.16.8 的工具签名没有 MemoryData 旧版所带的 `page/start` 分页参数，因此一次工具调用不会
+自动分页；agent 只能在后续 step 中再次调用搜索（可换 query，或由模型显式传更大的 `top_k`）。
+这里不要把它与 adapter 配置中的 `top_k=10` 混淆：在当前 `agent_loop` 路径中，agent 实际调用的
+`archival_memory_search` 在未显式传 `top_k` 时每次默认返回 3 条；`top_k=10` 主要用于 agent loop 结束后通过
+`/v1/passages/search` 重建 trace 的 `retrieved_docs`，不进入 agent 的 reasoning prompt。一个 QA
+仍可能跨多个 agent step 多次调用搜索（甚至重复同一 query），所以一次 QA 的累计 tool-return 数量
+仍可能大于 3。
+
+这与当前 Letta 0.16.8 V2 不同：V2 对搜索结果也跳过通用 `return_char_limit`，而本项目创建 agent
+时启用 `message_buffer_autoclear=true`，因此正常循环结束后的 summarization 不执行。V2 只有在
+provider 错误被识别为 `ContextWindowExceededError` 时，才会尝试 deprecated summarizer 并重试；
+本次 8010 的 500/422 错误没有进入这条 fallback，最终直接失败。因此 MemoryData 的 page size=3
+可以作为基线，但不能解决我们当前的根本问题。当前已在 vendored Letta V2 的每次 provider 请求前
+加入 token-aware 的 hard eviction（见下文），作为不依赖 provider 错误分类的上下文保护。
+
+#### Memory-in-the-LLM-Era 的区别
+
+`Memory-in-the-LLM-Era` 没有真正面对 Letta agent loop 中“上一轮 tool return 被带入下一轮 reasoning”
+的问题，因为它不调用 Letta `/messages`。它的 QA 流程是独立的
+`decision LLM → HTTP archival search → fresh answer LLM`；必要时再执行一次独立的 fallback answer。
+每次 LLM 调用都重新组装 prompt，不会自动携带前一轮的 tool call/tool return。它通过
+`retrieve_k` 限制 HTTP 搜索返回条数，但 `answer_question()` 本身没有严格的 tokenizer-based 总预算，
+所以它只是避免了 agent-loop 累积，不代表实现了通用的 context budget 管理。
+
+因此我们保留 agentic answer loop 时，正确的保护位于 Letta 每次下一轮 LLM 请求之前：根据完整的
+system prompt、tool schema、当前 message、已有 tool returns 和输出预留，使用实际 tokenizer 计算
+剩余预算；当前实现优先按完整的 assistant/tool 交互组从前往后驱逐较早的 response messages，
+不截断单次搜索结果，也不删除 system prompt/当前问题。单独限制 `top_k/page_size` 只能作为粗粒度的
+辅助措施，不能保证多轮检索不超出 context window。
+
+#### 两个参考仓库
+
+- `Memory-in-the-LLM-Era/code/Method/memgpt/letta_workflow.py` 不调用 Letta `/messages`，每题
+  是独立的 decision → archival/recall search → answer 流程；它虽然在每题答案后用 curator
+  抽取一条事实写入本地 JSON “recall”文件，后题最多通过显式 keyword search 读到这条派生事实，
+  并不是 Letta FIFO message buffer。
+- `all_mem/MemoryData/utils/agent.py` 在 `letta_mode='insert'` 下直接插入 archival；回答仍可
+  调用 Letta `send_message`，但 `_reload_letta_query_runtime()` 会在每道 query 前恢复
+  memorization-only baseline。因此前一题的 message/core/query-time 状态不会带入后一题，
+  而共享的 archival corpus 保留。
+
+#### 当前评测取舍与实现
+
+我们的 QA 数据虽然按 context 分组，但问题本身是独立评测项，不应把前一个答案当作后一个问题
+的证据。因此正式评测暂定采用：
+
+```text
+同一 context：共享 archival corpus
+不同 query：从干净的 post-ingestion query state 开始
+             不携带前一题的 FIFO、recall、core 修改或 query-time archival 写入
+```
+
+这会放弃连续对话场景中的“前序 QA 可影响后续 QA”，但保留每一道题内部的 agentic loop、工具自主
+选择和多步 archival 检索。切换前的同 context 多 QA 结果只能视为共享状态 smoke，不能作为正式
+结果。若未来要评测论文式持续对话，再单独开启共享
+message buffer 的模式，并配套真正的 FIFO 水位线/summary/eviction。
+
+该策略现已固定为 benchmark 的唯一运行口径，不再提供 `shared` 配置分支。实现包含三层保护：
+
+1. 创建 agent 时设置 `message_buffer_autoclear=true`，并在每道题前调用 Letta 的
+   `PATCH /v1/agents/{id}/reset-messages`；
+2. ingestion 完成后卸载 `conversation_search`，避免从持久化 recall storage 搜到前题；
+3. 卸载 core-memory/archival-insert 等会跨题修改状态的工具，只保留
+   `archival_memory_search` 和用于结束 agent loop 的 `send_message`。
+
+因此这里的“隔离”不是删除 Letta 数据库中的历史消息，而是保证历史消息既不进入下一题 prompt，
+也没有可用工具路径成为下一题的证据；同一 context 的 archival corpus 仍然共享。agentic
+ingestion 若作为实验路径运行，会在隔离配置下完成 ingestion 后再切换为上述只读 QA 工具面。
+
+实现后的最小 live smoke（8012 Qwen2.5-7B、8283 Letta、1 个 LOCOMO context、连续 2 道题）中，
+两道题均成功完成，均只产生 `archival_memory_search` 工具调用；两道 trace 都记录
+`qa_message_buffer_isolated=true`，且每道 agent loop 都只有自己的 8 条响应消息。此前 shared
+buffer smoke 的第二题会因 36,131 input tokens 被 32k 模型拒绝；隔离版本未再出现该错误。
+该 smoke 只证明状态隔离和请求可完成，不代表当前 7B agent 的答案质量已经足够稳定。
+
+随后用 8010 的 Qwen2.5-7B-Instruct 对最终的 `archival_prefill + agent_loop` 路径做了更新 smoke
+（Letta 8283、embedding 7999）：
+
+- LOCOMO `conv-26`：19 个 chunk 直接插入耗时 7.25 秒，输入阶段 0 次 LLM；2 道 QA 均成功，
+  分别执行 1 次和 3 次 `archival_memory_search`，没有 context overflow。两条原始答案都没有
+  与 gold string 精确匹配，说明当前主要风险已经从链路故障转为 7B 的检索后答案抽取/日期推理质量。
+- MAB-LME `memoryagentbench_longmemeval_s_17`：258 个 chunk 直接插入耗时 71.8 秒，输入阶段
+  0 次 LLM；1 道 QA 执行 2 次 archival search、3 个 agent step，正确回答 `50`，没有 overflow。
+
+随后在 Letta 重启并加载 page size=3 后重跑同一 MAB-LME sample 的 1 道题：258 个 chunk 插入耗时
+72.7 秒，总耗时 81.8 秒；QA 执行 3 次 archival search、4 个 agent step，成功回答且没有出现
+32768 上下文错误。这个 smoke 只说明 page size=3 在该样例上可运行，不能抵消 direct insert 本身
+随 chunk 数增长的耗时，也不能保证更长 context 或更多问题不溢出。
+
+这两个 smoke 支持正式采用 direct archival construction：插入成本近似随 chunk 数线性增长，而不
+会产生逐 chunk 的 agentic LLM 成本；QA 侧仍保留 Letta 的多步 agent loop。它们只验证链路、隔离、
+检索调用和规模趋势，不代表完整 benchmark 的最终准确率。
+
+因此正式 benchmark 的组合固定为：
+
+```text
+prepare_sample / prepare_corpus
+  → 按 2048-token 左右切分
+  → 直接调用 Letta archival-memory insert（无摄入阶段 LLM loop）
+  → 保留 chunk/session tags 和 source_ids provenance
+
+answer(query)
+  → 调用 Letta /v1/agents/{agent_id}/messages
+  → 由 AgentLoop 自主选择 archival_memory_search 和 send_message
+```
+
+也就是说，当前实现保留了 MemGPT/Letta 的**agentic answer**核心，但不再声称摄入阶段完整复现
+“逐条输入、agent 自主判断是否写入 core/archival memory”的论文流程。`agentic_ingest` 仍保留为
+研究和小规模 smoke 的实验路径；正式方法配置 `memgpt_letta.yaml` 与
+`memgpt_letta_14b.yaml` 均使用 `ingestion_mode: archival_prefill`，并保持
+`answer_mode: agent_loop`。
+
+这里的 chunking 仍然存在，但只是 adapter 侧的 archival passage 切分和 provenance 控制，
+不是“每个 chunk 触发一次 agent”。同一个 context 的 query 共享 archival namespace；正式评测
+让每个 query 从干净的 post-ingestion query state 开始。不同 context 仍通过不同 agent 隔离。
+
+## 正式串行运行命令（8010，2026-09-14）
+
+正式运行前保持以下服务在线：Letta REST `8283`（其 PostgreSQL/pgvector 后端为 `5437`）、Qwen2.5-7B
+tool-call LLM `8010`，以及本地 `all-MiniLM-L6-v2` embedding API `7999`。embedding 是通过
+OpenAI-compatible HTTP API 由 Letta 服务端调用，不是 runner 内部加载模型。
+
+MAB-LME 和 LOCOMO 使用同一套方法配置，串行执行以避免两个任务同时争用 Letta/LLM/embedding 服务。
+命令中显式覆盖 `8000` 默认值到 8010；MAB-LME 的输入路径使用 MemoryAgentBench 的 JSONL：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+PYTHONUNBUFFERED=1 .venv-letta/bin/python -u scripts/run_memgpt_letta_longmemeval.py \
+  --config configs/experiments/memgpt_letta_longmemeval.yaml \
+  --data-path /raid5/zhiyangli/benchmark/MemoryAgentBench/data/longmemeval_s.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memgpt_letta__mab-lme__qwen25-7b__llm8010__archival-agentic-qa__20260914 \
+  --letta-base-url http://127.0.0.1:8283 \
+  --memory-llm-base-url http://127.0.0.1:8010/v1 \
+  --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --llm-base-url http://127.0.0.1:8010/v1 \
+  --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+PYTHONUNBUFFERED=1 .venv-letta/bin/python -u scripts/run_memgpt_letta_locomo.py \
+  --config configs/experiments/memgpt_letta_locomo.yaml \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memgpt_letta__locomo__qwen25-7b__llm8010__archival-agentic-qa__20260914 \
+  --letta-base-url http://127.0.0.1:8283 \
+  --memory-llm-base-url http://127.0.0.1:8010/v1 \
+  --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --llm-base-url http://127.0.0.1:8010/v1 \
+  --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+以上两条命令在同一个 tmux session 中依次执行；第一条完成后才启动第二条。正式配置会处理完整
+的 MAB-LME/LOCOMO 数据，不加 smoke 用的 `--n-samples` 或 `--max-questions` 限制。
+
+## 本次实际运行（8011 + GPU7 embedding，2026-09-14）
+
+本轮将 7999 上的 MiniLM embedding 服务绑定到物理 GPU7，并使用 8011 的 Qwen2.5-7B tool-call
+服务。embedding 服务在独立 tmux session `letta-paper-embedding-7999` 中启动：
+
+```bash
+CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 \
+.venv-zep/bin/python -u scripts/serve_openai_embeddings.py \
+  --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 \
+  --host 127.0.0.1 --port 7999 --device cuda:0
+```
+
+MAB-LME 当前在独立 tmux session `memgpt-letta-serial-8011` 中运行，run ID 为
+`memgpt_letta__mab-lme__qwen25-7b__llm8011__archival-agentic-qa__20260914`；完成后再启动对应的
+LOCOMO run，两个任务不并发占用 8011/7999。
+
+首次串行启动后发现，MAB-LME 的长 context 会系统性触发 8010 的 32k 上下文上限，任务已在
+MAB-LME 完成部分后中止，LOCOMO 尚未启动。停止前已有 33 条 trace，其中 23 条的 agent-loop
+累计 prompt token 超过 32768，最高约 133k；8010 服务端实际报错示例为单次请求 `42286 > 32768`。
+这些结果不作为正式 benchmark 结果，只作为 context-budget 失败诊断。
+
+源码层面的原因是错误分类没有覆盖本次 vLLM 返回路径。Letta 的
+`is_context_window_overflow_message()` 能匹配 vLLM 的
+`This model's maximum context length is ...` 文本，但 `OpenAIClient.handle_llm_error()` 在
+`UnprocessableEntityError (422)` 分支直接返回 `LLMUnprocessableEntityError`，在 `500` 分支直接
+返回 `LLMServerError`，没有再次检查该文本。V2 agent loop 只对 `ContextWindowExceededError` 进入
+summarizer/retry，因此本次 8010 的 500/422 被直接当作普通 LLM 错误处理。
+
+### 2026-09-14：V2 单个 QA 的 hard eviction 修复
+
+为降低 agentic QA 的失败率，在 `third_party/letta/letta/agents/letta_agent_v2.py` 的每次
+`_step()` provider 请求前加入了实际模型 tokenizer 的 preflight 计数。预算按
+`context_window - output_reserve - 512` 计算（未配置输出上限时预留 1024 tokens，最多预留 4096），
+并对完整 request 的 system prompt、tool schema、当前问题和已有 response messages 一起计数。
+
+如果超预算，按时间从前往后删除最早的完整 assistant/tool 交互组，并将删后的
+`self.response_messages` 写回 agent loop，确保下一轮不会重新带回已驱逐的 tool return。system prompt
+和当前 QA 输入不删除；单次 `archival_memory_search` 的返回也不做额外 token 截断。若 provider 仍返回
+vLLM 的 `maximum context length` 400/422/500 文本，则将其识别为 context overflow，执行同一套驱逐后
+重试，而不是等待原有 deprecated summarizer。
+
+这和 Letta 原有 summarizer 的方向一致，都是保留较新的尾部、处理较早的前缀；区别是原有 summarizer
+会调用 summary LLM 把旧前缀压缩成摘要，而本修复在请求前直接丢弃旧交互，避免再次调用 LLM，代价是
+被驱逐的中间 reasoning/tool return 不再作为当前 QA 的证据。该保护只针对**单个 `/messages` QA 内部**
+的多步循环；QA 之间仍由 `reset-messages` 隔离。
+
+已完成源码 lint、编译检查，以及使用 Qwen2.5-7B tokenizer 的最小 eviction 测试。对应的可重复 patch
+保存在 `patches/third_party/letta-hard-eviction.patch`；在 Letta submodule 根目录可用
+`git apply ../../patches/third_party/letta-hard-eviction.patch` 应用，回滚前先确认没有覆盖其他改动。
+
+之前的 8011 长跑已停止，旧 partial artifacts 不作为正式结果。重启 Letta server 后完成了一个短 smoke：
+MAB-LME 的 `memoryagentbench_longmemeval_s_17`、1 个 QA，使用 8011 Qwen2.5-7B 和 8283 Letta；
+摄入 69.7 秒、QA 成功，答案为 `50`，prompt tokens 为 16,215，prediction error 为 `null`，Letta 日志中
+未出现新的 `maximum context length`/422/500。该样例没有强制触发 eviction，但证明新服务路径可正常完成；
+后续仍应保留更长多步 QA 的 overflow 监控。
+
+### 2026-09-14：8011 LOCOMO/MAB-LME pilot
+
+在重启后的 Letta `8283`、Qwen2.5-7B tool-call LLM `8011` 和 GPU7 embedding `7999` 上，两个
+benchmark 串行执行小规模 pilot：每个命令配置 `n_samples=3`、`max_questions=5`，但
+`max_questions` 是全局问题上限，因此实际上每个 pilot 都处理了第一个 context/sample 的 5 道 QA。
+
+| benchmark | QA | ingestion | QA errors | hard eviction | 备注 |
+|---|---:|---:|---:|---|---|
+| LOCOMO (`conv-26`) | 5 | 19 chunks，6.6 s | 0/5 | 已触发 | 累计 prompt tokens 约 498k；单题最高约 444k |
+| MAB-LME (`memoryagentbench_longmemeval_s_17`) | 5 | 258 chunks，69.2 s | 0/5 | 已触发 | 累计 prompt tokens 约 321k；单题最高约 123k |
+
+这里的 prompt token 是一个 QA 内所有 agent steps 的累计 usage，不是某一次请求的最大 context；
+Letta 日志同时显示 hard eviction 将单次请求从约 33--34k tokens 驱逐到约 23--29k，低于当前
+`31232` 的安全预算。因此本次 pilot 证明：此前的 400/422 context overflow 已能在 agent loop
+内部被主动处理，QA 不再直接失败；但模型仍可能连续执行很多次重复搜索，造成较高 latency/token
+成本，不能据此直接批准全量 MAB-LME。
+
+### 2026-09-14：8011 全量串行运行
+
+pilot 后启动完整运行，使用独立 tmux session `memgpt-letta-full-8011`。不设置
+`--n-samples` 或 `--max-questions`；LOCOMO 完成后再启动 MAB-LME，避免同时占用 8011、7999
+和 Letta 8283：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+PYTHONUNBUFFERED=1 .venv-letta/bin/python -u scripts/run_memgpt_letta_locomo.py \
+  --config configs/experiments/memgpt_letta_locomo.yaml \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memgpt_letta__locomo__qwen25-7b__llm8011__archival-agentic-qa-full__20260914 \
+  --letta-base-url http://127.0.0.1:8283 \
+  --memory-llm-base-url http://127.0.0.1:8011/v1 \
+  --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --llm-base-url http://127.0.0.1:8011/v1 \
+  --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+PYTHONUNBUFFERED=1 .venv-letta/bin/python -u scripts/run_memgpt_letta_longmemeval.py \
+  --config configs/experiments/memgpt_letta_longmemeval.yaml \
+  --data-path /raid5/zhiyangli/benchmark/MemoryAgentBench/data/longmemeval_s.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memgpt_letta__mab-lme__qwen25-7b__llm8011__archival-agentic-qa-full__20260914 \
+  --letta-base-url http://127.0.0.1:8283 \
+  --memory-llm-base-url http://127.0.0.1:8011/v1 \
+  --memory-llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
+  --llm-base-url http://127.0.0.1:8011/v1 \
+  --llm-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
+## Tier 1 论文对齐 agent loop（2026-09-12 实施）
+
+以下开关仍保留代码级默认值以兼容旧调用；paper 身份的两个正式方法配置
+（`configs/methods/memgpt_letta.yaml`、`memgpt_letta_14b.yaml`）显式开启论文式 answer loop，
+并使用下文记录的 `archival_prefill` 摄入策略。
+
+| 配置 | 默认 | 说明 |
+|------|------|------|
+| `system_prompt_mode` | `letta_default` | `memgpt_paper` 时用论文式 system prompt 整体替换 Letta 的 `memgpt_v2_chat`（后者已删掉 archival memory 段、加入 files/directories）。只在 agent_loop 生效；backend 模式不会重写 prompt（agent 反正不被 message）。 |
+| `paper_system_prompt` | `null` | 覆盖内置的论文提示词。 |
+| `core_memory_blocks` | `false` | 显式创建 persona/human core memory 块。历史实现通过裸 HTTP 创建 agent 且不传 `memory_blocks`，而 Letta 在缺省时**不创建任何 block**，所以 core memory 实际为空；开启后论文的 working context 才真正存在。 |
+| `agent_loop_user_prefix` | `""` | 追加在问题前的指令，把论文 DOC-QA 的"答案永远在 archival memory，找不到就继续搜"注入。弱工具模型下明显提高 `archival_memory_search` 触发率。 |
+| `agent_loop_reconstruct_retrieval` | `false` | agent loop 响应不含 passage id，`retrieved_docs` 原本恒为空、recall 不可算。开启后用 `archival_memory_search` 的 query 重放 `/v1/passages/search`，重建 `retrieved_docs` 与 turn 级 `source_ids`。属近似（真实 tool call 可能带 tag/时间过滤），trace 以 `agent_loop_retrieval_*` 字段标注。 |
+| `max_steps` | `10` | paper 配置提到 30，给多跳检索留步数（Letta 默认 50，论文靠 yield 终止）。 |
+
+## Tier 2 摄入与检索保真（2026-09-12 实施）
+
+| 配置 | 默认 | 说明 |
+|------|------|------|
+| `ingestion_granularity` | `session` | `chunk` 按近似 token 切分（turn 边界 + 超长 turn 内句子边界），避免整段 session 被 8192 静默截断；每个 chunk 带 `chunk:{session}:{i}` tag，`source_ids` 细化到 turn 级。 |
+| `ingestion_chunk_tokens` | `2048` | chunk 上限（近似 token，沿用 Letta `ceil(bytes/4)` 口径）。**出处**：MemGPT 0.2.1 的 `ArchivalMemory.insert` 就用 LlamaIndex `SimpleNodeParser(chunk_size=embedding_chunk_size)` 切分（`memgpt/memory.py:682-700`，默认 300，`memgpt/config.py:74`），Letta 一直保留到 commit `fd7c8193f` "remove chunking for archival memory [LET-6080] (#5997)"（0.14.0 起才移除，0.16.8 的 `passage_manager.py` 是 `text_chunks=[text]`）。所以 **adapter 侧重新切分是在复刻被移除的 Letta 行为**，不是新发明；2048 取自 MemoryData 的 `agent_chunk_size`（`config/hybrid_letta.yaml`），那是它的有效 passage 粒度。 |
+| `retrieval_score_mode` | `letta` | `rank` 时用名次分（top=n … 末位=1）替换 Letta SQL/pgvector 恒为 0.0 的 score，trace 才可分析。 |
+
+**注意**：`ingestion_granularity` / `ingestion_chunk_tokens` 这两个**参数名**是本项目自定的，源码/论文/参考仓库里没有同名配置；有出处的只是"要 chunk"这个行为和历史默认值 300、以及 MemoryData 的 2048。
+
+
+**对历史结果的影响**：以上改动只影响新 run。`memgpt_letta.yaml` / `memgpt_letta_14b.yaml` /
+`letta_retrieval.yaml` 已开启 archival prefill、chunk + rank（paper 配置另开启 Tier 1 全部开关），因此这些方法配置的
+**未来重跑与历史 `memgpt_letta__...` run 不再逐字等价**：passage 粒度、`source_ids` 粒度、
+`retrieved_docs.score` 都会变化。历史 RID 与已归档结果不受影响。
+
+**仍无法对齐的部分**：论文 C5（0.75 预警 / token 截断 / recursive summary）在 Letta 0.16.8 的
+`/messages` 路径不可达（见上节）；`llm_config`/`embedding_config` 在 0.16.8 已标记 deprecated
+（应迁移到 `model`/`embedding` handle），迁移需要连上 Letta server 验证，暂未做。因此只能做到
+"论文语义尽量恢复 + 明确声明边界"，而非逐位复现。
+
 ## 接入边界
 
 Letta formerly MemGPT 以 git submodule 形式放在：
@@ -116,7 +567,9 @@ memgpt_letta
 
 MemGPT / Letta 的 memory 体系中，`archival memory` 是 agent 绑定的长期外部记忆层，可通过工具或 API 显式 insert/search。它适合保存大量对话历史，不直接塞进当前 prompt。
 
-**插入粒度**为 session batch：每个 session 的所有 turn 拼成一条文本，一次 `POST` 写入一条 archival memory entry。Memory-in 的 `load_conversation_into_archival_memory`（`letta_workflow.py:419`）采用同样粒度，MemoryData 的 `insert` 模式为逐条 turn 插入。
+**插入粒度**由 adapter 配置控制。当前正式配置为 `chunk`：每个 session 按约 2048 token
+切成多个 passage，通过一次 `POST /v1/agents/{agent_id}/archival-memory` 写入一个 passage；
+`archival_prefill` 不触发输入阶段的 LLM。`session` 模式才是整段 session 一次写入。
 
 > **注意（2026-08-02 修正）**：Letta **不会自动 chunking**。`passage_manager.insert_passage()`（`letta/services/passage_manager.py:567`）中 `text_chunks = [text]`，一条文本就是一个 passage；`server.insert_archival_memory_async()`（`server.py:856-877`）只做上限检查，超过 `archival_memory_token_limit`（默认 8192）直接 400 拒绝、不切分。因此本 adapter 在写入前按 8192 预截断是必要的，passage 粒度 = 写入时的拼接 + 截断结果。
 
@@ -133,9 +586,14 @@ POST /v1/passages/search
 ### `answer_mode=agent_loop`（Letta/MemGPT 原生范式）
 
 ```text
-prepare_sample(sample): 把 conversation sessions 写入当前 sample agent 的 archival memory
+prepare_sample(sample): 按 chunk 将 conversation sessions 直接写入当前 sample agent 的 archival memory
 answer(query): 通过 /v1/agents/{agent_id}/messages 触发 Letta AgentLoop 的 message API
 ```
+
+在当前正式配置中，第一行是 `archival_prefill`，不会为每个 chunk 调用 AgentLoop；只有第二行
+是 agentic 的。正式 QA 工具面只保留 archival search 和 `send_message`，不会在回答过程中修改
+memory。若显式选择 `ingestion_mode=agentic_ingest` 并额外挂上 `archival_memory_insert`，第一行
+才会逐 chunk 调用 `/messages`，让 agent 自己决定是否写入 memory。
 
 该模式下 LLM 每步被强制选择工具（`tool_choice="required"`），但具体用什么工具由 LLM 自行决定，包括：
 
@@ -173,7 +631,9 @@ answer(query): 框架显式调用 POST /v1/passages/search 检索 archival passa
 | 对 LLM 工具能力要求 | 高（需自主调用正确工具） | 低（只需理解检索结果） |
 | 最贴近 | MemGPT 完整复现 | Memory-in-the-LLM-Era 复现 |
 
-当前使用 7B 本地模型时默认推荐 `retrieval_prompt`，因为工具自主调用质量不足。后续使用 GPT-3.5-turbo+ 或 70B+ 模型时，可切回 `agent_loop`。
+当前正式 benchmark 仍采用 `agent_loop` 作为回答口径；7B/14B 的工具选择质量（尤其是否正确调用
+`archival_memory_search`）是已知风险，应通过 smoke 和 trace 检查。若某个模型无法稳定选择检索工具，
+`retrieval_prompt` / `workflow` 仍可作为可控的对照或降级路径。
 
 两种模式通过 YAML 中 `answer_mode` 字段或 CLI `--answer-mode` 参数快速切换，无需改代码。
 
@@ -511,33 +971,43 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/eval_memory_predictions.sh \
 
 ### 问题
 
-Letta adapter 在 ingest 时将每个 session 的全部 turn 拼成一个文本块插入 archival memory。Letta 内部会自动 chunking 成 passage，passage 的 `doc_id` 是 Letta 内部 uuid（`passage-{uuid}`），与原始 turn 级 `dia_id`（LoCoMo）或 session 级 `answer_session_ids`（LongMemEval）失去关联。
+Letta adapter 在 ingest 时按 session/turn 边界和近似 token 上限切成多个 chunk，再逐个直接插入 archival memory。
+Letta **不会**在服务端自动 chunking（`passage_manager.py:567` 的 `text_chunks = [text]`），因此每次
+adapter 写入对应一个 passage；passage 的 `doc_id` 是 Letta 内部 uuid（`passage-{uuid}`），而
+`chunk:{session}:{i}` tag 和 turn 级映射负责恢复原始 provenance。这样也避免超过
+`archival_memory_token_limit`（8192）时整段 session 被截断。
 
 ### 方案
 
-利用 Letta archival insert 已有的 **tags 机制**：`prepare_sample` 在插入每个 session 时，已将 `session_id` 作为 tag 写入 archival passage。因此只需在 `prepare_sample` 阶段额外构建 `session_id → [turn_id, ...]` 映射（`_session_turn_ids_map`），检索时从 passage 的 tags 中提取 `session_id`，反查映射得到该 session 的全部 turn_id 列表。
+利用 Letta archival insert 已有的 **tags 机制**：`prepare_sample` 在插入 chunk 时同时写入
+`session_id` 和 `chunk:{session}:{i}`，并维护 chunk → turn_id、session → turn_id 映射。检索时从
+passage tags 反查对应映射，恢复原始 provenance。
 
 ### 粒度
 
-source_ids 粒度是 **session 级**——一个 passage 对应一个 session 的全部 turn_id，无论 Letta 把该 session 文本 chunking 成几个 passage、无论该 passage 实际包含哪几个 turn 的内容。这是 letta 的 insert 粒度决定的（per-session insert），无法更细。
+在当前 `ingestion_granularity=chunk` 配置下，source_ids 通常细化到**chunk 包含的 turn 级**；
+一个超长 turn 被拆成多个 chunk 时，这些 chunk 共享同一个 turn_id。若使用历史
+`ingestion_granularity=session`，则退化为 session 级映射。
 
 ```
 Session 1, turns = [D1:0, D1:1, D1:2, D1:3]
-  → insert "Session 1 text..." with tags=[..., "session_1"]
-  → Letta chunks into passage-aaa, passage-bbb
-  → _session_turn_ids_map["session_1"] = ["D1:0", "D1:1", "D1:2", "D1:3"]
+  → insert chunk-1 with tags=[..., "session_1", "chunk:session_1:0"]
+  → insert chunk-2 with tags=[..., "session_1", "chunk:session_1:1"]
+  → _chunk_source_map["chunk:session_1:0"] = ["D1:0", "D1:1"]
 
-search → passage-aaa (tags includes "session_1")
-  → _result_to_doc: lookup _session_turn_ids_map["session_1"]
-  → Document.metadata["source_ids"] = ["D1:0", "D1:1", "D1:2", "D1:3"]
+search → passage-aaa (tags includes "chunk:session_1:0")
+  → _result_to_doc: lookup _chunk_source_map["chunk:session_1:0"]
+  → Document.metadata["source_ids"] = ["D1:0", "D1:1"]
 ```
 
-### 改动点（4 处，均在 `letta.py`）
+### 改动点（均在 `letta.py`）
 
-1. **`__init__`**：新增 `self._session_turn_ids_map: dict[str, list[str]] = {}`。
-2. **`prepare_sample`**：遍历 `sample.conversation_turns`，按 `session_id` 分组收集 `turn_id`，构建 `_session_turn_ids_map`。
-3. **`_result_to_doc`**：遍历 passage 的 `tags`，找到在 `_session_turn_ids_map` 中的 tag（即 session_id），取出对应的 turn_id 列表写入 `metadata["source_ids"]`。
-4. **`cleanup_sample`**：清空 `_session_turn_ids_map`。
+1. **`__init__`**：新增 `_session_turn_ids_map` 与 `_chunk_source_map`。
+2. **`prepare_sample`**：遍历 `sample.conversation_turns`，构建 session/turn 映射，并为每个 chunk
+   写入 chunk tag 和对应的 turn ids。
+3. **`_result_to_doc`**：优先按 chunk tag、再按 session tag 反查 source ids，写入
+   `Document.metadata["source_ids"]`。
+4. **`cleanup_sample`**：清空两个映射。
 
 ### answer_mode 影响
 
@@ -548,11 +1018,11 @@ search → passage-aaa (tags includes "session_1")
 
 | 方面 | mem0 | memorybank | letta |
 |------|------|------------|-------|
-| 映射存储 | `_source_map: dict[memory_id, list]` | `_memory_doc_source_ids: list[list]` | `_session_turn_ids_map: dict[session_id, list]` |
+| 映射存储 | `_source_map: dict[memory_id, list]` | `_memory_doc_source_ids: list[list]` | `_chunk_source_map` + `_session_turn_ids_map` |
 | 映射建立 | `memory.add()` 返回后 | 构建 memory_docs 时 | `prepare_sample` 开始时 |
-| 反查方式 | memory_id → source_map | doc index → source_ids list | tags 中的 session_id → map |
-| 粒度 | batch 级 | QA pair（turn 级）/ summary（session 级） | session 级 |
-| 失真程度 | 高（LLM extraction） | QA pair 低 / summary 高 | 高（session 级 + Letta chunking） |
+| 反查方式 | memory_id → source_map | doc index → source_ids list | tags 中的 chunk/session_id → map |
+| 粒度 | batch 级 | QA pair（turn 级）/ summary（session 级） | chunk 级（超长 turn 可多个 chunk） |
+| 失真程度 | 高（LLM extraction） | QA pair 低 / summary 高 | 中（chunk 级，超长 turn 仍共享 turn_id） |
 
 ### 不需要改动的部分
 

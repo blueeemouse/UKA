@@ -1,5 +1,11 @@
 name: memgpt_letta
-description: MemGPT/Letta native agent-loop adapter for conversation-level memory benchmarks.
+description: >-
+  MemGPT paper-aligned agent-loop adapter (answer_mode=agent_loop) for
+  conversation-level memory benchmarks. Only this identity reproduces the
+  MemGPT paper's self-directed tool loop; `retrieval_prompt`/`workflow` under
+  this method name are Letta-as-memory baselines and should use
+  `configs/methods/letta_retrieval.yaml` instead.
+  See docs/method_notes/memgpt_letta_alignment_review.md.
 class: ragbench.methods.memory.letta:MemGPTLettaMemoryMethod
 config:
   method_name: memgpt_letta
@@ -8,7 +14,26 @@ config:
   top_k: 10
   answer_mode: agent_loop
   agent_type: memgpt_agent
-  max_steps: 10
+  additional_tools:
+    - archival_memory_search
+  # ---- Tier 1: paper-faithful agent loop ----
+  system_prompt_mode: memgpt_paper
+  core_memory_blocks: true
+  agent_loop_user_prefix: >-
+    Search archival memory before replying when the answer depends on the
+    context. Do not guess, and do not modify memory during QA.
+  agent_loop_reconstruct_retrieval: true
+  max_steps: 30
+  # ---- Tier 2: ingestion / retrieval fidelity ----
+  # Benchmark policy: construct memory with direct archival prefill, then let
+  # the agent act autonomously during QA. Per-chunk agentic ingestion is kept
+  # as an experimental code path, but is too expensive at benchmark scale.
+  ingestion_mode: archival_prefill
+  # Adapter-side chunking controls archival passage granularity/provenance;
+  # it does not trigger an LLM call in archival_prefill mode.
+  ingestion_granularity: chunk
+  ingestion_chunk_tokens: 2048
+  retrieval_score_mode: rank
   delete_agent_on_finish: true
   request_timeout_s: 120.0
   tool_return_max_chars: 2000

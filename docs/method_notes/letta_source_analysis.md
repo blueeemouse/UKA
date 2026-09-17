@@ -247,15 +247,24 @@ V1/V2 的 heartbeat 机制用于**强制 LLM 调用某个工具**——当 `tool
 
 V3 **移除了** heartbeat 机制，改为通过 `should_require_tool_call()` 和 tool_rules_solver 直接在请求参数中控制（如 `force_tool_call` 参数）。这使得 V3 的循环逻辑更简洁，也更容易预测行为。
 
-### 3.5 推荐使用 V3
+### 3.5 V2 vs V3 的选择：取决于要对齐论文的哪个组件
 
-复现时应优先选择 V3 (`letta_v1_agent`)，原因：
-- 代码更清晰，无 heartbeat 复杂逻辑
-- 支持 conversation 隔离，便于多对话场景
-- 支持 client-side tools，便于与框架交互
-- 支持 parallel tool calls
-- 主动上下文压缩，更稳定
-- 支持 RL 训练模式 (SGLang)
+**不要无条件选 V3。** 论文的两个控制流组件在 0.16.8 里被拆到了不同 agent：
+
+- 论文的 **function chaining / heartbeat**（C4）在 **V2**（`memgpt_agent`）里保留；
+  V3 按设计关闭了它（`letta_agent_v3.py:2071` `request_heartbeat=False`），改用 tool rules。
+- 论文的 **主动上下文管理**（C5）在 **V3**（`letta_v1_agent`）里才有现代实现
+  （每步后检查，超 `SUMMARIZATION_TRIGGER_MULTIPLIER=0.9` 触发 `sliding_window` 压缩，
+  保留比例默认 0.30）；V2 的摘要器已被标记 deprecated 且是反应式（溢出后才清空）。
+
+因此：**0.16.8 里没有任何一个 agent 同时满足 C4 和 C5**。本项目的 conversation-memory
+benchmark 用 `memgpt_agent`（V2）对齐 C3/C4；C5 在本 benchmark 不触发，声明为不评测
+（见 `memgpt_letta.md` 的"C5 评测边界"）。若未来把主目标换成"上下文管理"，才应切 V3 并接受
+heartbeat 缺失。V3 的其它优势（conversation 隔离、client-side tools、parallel tool calls、
+SGLang RL）与论文复现无关。
+
+V3 的通用优点（代码更清晰、conversation 隔离、client-side tools、parallel tool calls、
+主动压缩、RL 训练）依然成立，但那是 Letta 产品能力，不等于论文对齐。
 
 ---
 
@@ -404,13 +413,41 @@ Sleeptime agent 每隔 `sleeptime_agent_frequency` 次主 Agent 交互运行一�
 | AgentType | 描述 | 使用类 | 工具集 |
 |---|---|---|---|
 | `letta_v1_agent` | 默认。简化循环，无 heartbeat | `LettaAgentV3` | base |
-| `memgpt_agent` | 原始 MemGPT 工具集 | `LettaAgent` (v1) | memgpt |
+| `memgpt_agent` | 原始 MemGPT 工具集（0.16.8 实际走 V2，系统提示词为 `memgpt_v2_chat`） | `LettaAgentV2` | memgpt（archival 工具已从 base 扣除，需 `additional_tools` 加回） |
 | `memgpt_v2_agent` | 刷新版 MemGPT 工具 | `LettaAgentV2` | memgpt_v2 |
 | `react_agent` | 纯 ReAct 模式，无记忆工具 | `LettaAgentV2` | react |
 | `workflow_agent` | 自动清空 message buffer | `LettaAgentV2` | workflow |
 | `split_thread_agent` | 分裂线程 | `LettaAgentV2` | split_thread |
 | `sleeptime_agent` | 后台记忆管理 Agent | `LettaAgentV3` (group) | sleeptime |
 | `voice_convo_agent` | 语音对话低延迟 | `LettaAgentV2` (group) | voice |
+
+> **修正（2026-09-12）**：早期文档写 `memgpt_agent → LettaAgent` (v1) 是错的。
+> 0.16.8 的 `AgentLoop.load()` 只对 `letta_v1_agent`/`sleeptime_agent` 返回 V3，其余（含
+> `memgpt_agent`）一律返回 `LettaAgentV2`；`LettaAgent` (v1) 只被多 agent group / voice 路径使用。
+> 另注：`memgpt_agent` 的系统提示词由 `derive_system_message()`（`agent_manager_helper.py:193-204`）
+> 指定为 `memgpt_v2_chat`，该提示词**不含 archival memory 段**，需要 adapter 自行补回。
+
+### 4.7 版本与论文机制的对齐边界（重要）
+
+论文的 queue manager（0.75 预警 + token 截断 + recursive summary，C5）在 Letta 历史里只存在到
+`0.6.13`：commit `1d35a5295` "feat: Rework summarizer (#654)" 之后（`0.6.14` 起）被移除，
+改为 message-count 静态缓冲；`0.16.8` 的 V2 摘要器明写 "deprecated" 且是反应式。
+`memgpt_agent` 的原版 `memgpt_chat` 系统提示词也只用到 `0.7.29`，`0.8.0` 起换成 `memgpt_v2_chat`。
+
+| 机制 | 存在的最后 tag | 之后 |
+|------|----------------|------|
+| `MESSAGE_SUMMARY_WARNING_FRAC` + token 截断（C5） | `0.6.13` | `0.6.14` 起无 |
+| `memgpt_agent` 用原版 `memgpt_chat` 提示词 | `0.7.29` | `0.8.0` 起用 `memgpt_v2_chat` |
+| BASE_TOOLS 默认含 archival 工具 | `0.7.0` 仍含 | 更晚版本把 archival 标记 deprecated 并从 base 扣除 |
+| 单 agent 走 `LettaAgent` (V1, heartbeat 链式) | `0.7.x` | 之后引入 AgentLoop/V2、V3 |
+
+**结论：不需要为了对齐论文而更换 submodule 运行时版本。**
+没有任何现代版本同时满足论文 C1–C5；最接近的 `0.6.13` 也只是"更像"（且其 flush 是报错后反应式，
+与论文写的 100% 水位线不一致），换版本还需重建 venv、验证 PostgreSQL/pgvector 与 REST 兼容性，
+而本 benchmark 根本不触发 queue manager。保持 `0.16.8`，通过 adapter 恢复论文语义
+（原版提示词、paper persona、archival 工具、可测召回），并把 paper-era 代码（`0.6.13` / `0.3.17`）
+用 `git worktree`/`git archive` 作为**只读参考**归档即可。完整论证见
+`docs/method_notes/memgpt_letta_alignment_review.md` 第 5 节。
 
 ---
 

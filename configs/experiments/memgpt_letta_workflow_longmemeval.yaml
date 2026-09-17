@@ -1,9 +1,14 @@
 name: memgpt_letta_wf__longmemeval-s__qwen25-7b-instruct
-description: MemGPT/Letta workflow mode on LongMemEval full 500 samples.
+description: >-
+  Letta-as-memory workflow mode (Memory-in style) on LongMemEval full 500 samples.
+  Not a MemGPT reproduction; see docs/method_notes/memgpt_letta_alignment_review.md.
 method:
   ref: configs/methods/memgpt_letta.yaml
   overrides:
     answer_mode: workflow
+    # `memgpt_letta_wf` is the Letta-as-memory workflow identity, distinct from
+    # the paper-aligned `memgpt_letta` agent-loop identity.
+    method_name: memgpt_letta_wf
 dataset:
   ref: configs/datasets/longmemeval.yaml
   overrides:

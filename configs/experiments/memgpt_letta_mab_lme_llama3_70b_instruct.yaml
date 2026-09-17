@@ -1,10 +1,12 @@
-name: memgpt_letta__mab_lme__llama3-70b-instruct
-description: Letta retrieval-prompt run on the MAB LongMemEval-S subset using Meta-Llama-3-70B-Instruct and isolated Letta services.
+name: letta_retrieval__mab_lme__llama3-70b-instruct
+description: >-
+  Letta-as-memory (Memory-in style) retrieval run on the MAB LongMemEval-S
+  subset using Meta-Llama-3-70B-Instruct and isolated Letta services. Not a
+  MemGPT reproduction; see docs/method_notes/memgpt_letta_alignment_review.md.
 dataset_name: mab_lme
 method:
-  ref: configs/methods/memgpt_letta.yaml
+  ref: configs/methods/letta_retrieval.yaml
   overrides:
-    answer_mode: retrieval_prompt
     letta_base_url: http://127.0.0.1:8284
     memory_llm_model: /raid5/zhiyangli/model/Meta-Llama-3-70B-Instruct
     memory_llm_base_url: http://localhost:8010/v1

@@ -65,6 +65,19 @@ Letta archival memory 默认单条 passage 上限约 8192 tokens。adapter 使�
 这只限制写入 Letta archival memory 的单条 document，不改变 answer 阶段的检索 top-k。
 answer 阶段仍复用已有 Letta workflow 的完整请求预算和 trace 审计逻辑。
 
+### Archival search page size
+
+`archival_memory_search` 的默认 page size 是 Letta 服务进程级设置，默认值保持为
+`3`，因此不会改变 conversation/memory benchmark。为 QA bench 启动专用 Letta 服务时，
+可通过环境变量局部设置为 `2`：
+
+```bash
+LETTA_RETRIEVAL_QUERY_DEFAULT_PAGE_SIZE=2 \
+  .venv-letta/bin/letta server --host 127.0.0.1 --port 8284
+```
+
+该变量在服务启动时读取；已运行的 Letta 服务需要重启对应的专用实例才会生效。
+
 ## 配置与运行
 
 方法配置：`configs/methods/letta_docqa.yaml`
@@ -87,6 +100,7 @@ answer 阶段仍复用已有 Letta workflow 的完整请求预算和 trace 审�
 | Letta REST | 8284 |
 | embedding endpoint | 7995 |
 | archival passage budget | 8192 approximate tokens |
+| archival search page size | default 3；QA 专用 Letta 服务建议 2 |
 | answer input budget | 32000 tokens，包括 QA system/user chat template |
 | dataset size | HotpotQA/TriviaQA 各前 1,000 题 |
 
@@ -120,14 +134,22 @@ export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1
 
 ## 2WikiMultihopQA dev（n1000）
 
-2Wiki 每题独立写入 10 篇 Wikipedia paragraphs，dataset YAML 固定 dev 前 1,000 题。本次位于 8006 队列，
+2Wiki 每题独立写入 10 篇 Wikipedia paragraphs，dataset YAML 固定 dev 前 1,000 题。本次使用 8010，
 在 A-MEM、MemoChat 后串行运行；Letta REST/embedding 服务保持既有独立实例：
 
 ```bash
-.venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
+.venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8010/v1 --memory-llm-base-url http://localhost:8010/v1
 ```
 
 没有修改 Letta third-party 源码，也没有修改原有 Letta conversation runner。
+
+## HotpotQA 正式运行（n1000，8010）
+
+HotpotQA 同样按每题独立 corpus 运行，复用 Letta REST `8284`、embedding API `7999` 和 tool-call LLM `8010`：
+
+```bash
+.venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_hotpotqa.yaml --output-dir "$R" --llm-base-url http://localhost:8010/v1 --memory-llm-base-url http://localhost:8010/v1
+```
 
 ## FRAMES localwiki 正式运行（n172，8008 队列）
 
@@ -138,8 +160,9 @@ export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1
 ## GraphRAG-Bench medical / novel（共享 corpus，n1000）
 
 这两个 subset 使用 global runner：每个 subset 的 corpus 只 ingest 一次，随后回答该 subset 的 1,000 个问题。
-GraphRAG-Bench 使用独立 GPU embedding API `7992`，与其它 Letta QA 实验的 `7995` 分开；answer/memory LLM
-串行使用 `8006`，Letta REST 服务仍为 `8284`。
+本轮使用独立 GPU7 embedding API `8025`，与其它 Letta QA 实验分开；answer/memory LLM 使用 tool-call
+Qwen `8006`，Letta REST 使用独立实例 `8289`（PostgreSQL/pgvector `5439`）。medical 完成后再启动 novel，
+两个 subset 不并行运行。
 
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena
@@ -233,6 +256,28 @@ LETTA_PG_PORT=5433 \
 
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena && export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 && R=/raid5/zhiyangli/LLM-KnowledgeArena-Results && .venv-letta/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/letta_docqa_nq_html.yaml --output-dir "$R" --llm-base-url http://localhost:8006/v1 --memory-llm-base-url http://localhost:8006/v1
+```
+
+## NQ-REAR 正式运行（共享 corpus，n1000，8012）
+
+NQ-REAR 使用共享的 9,633 条 passages，运行时显式指定 `--scope shared`，并为本实验隔离
+Letta 数据库和服务：PostgreSQL/pgvector `5438`、Letta REST `8288`、GPU7 embedding API
+`8024`；answer/memory LLM 使用已有的 tool-call Qwen `8012`。Letta QA 实例的 archival search
+page size 通过 `LETTA_RETRIEVAL_QUERY_DEFAULT_PAGE_SIZE=2` 配置。
+
+服务由 tmux session `letta-nq-rear-services-8012` 管理，embedding 和 Letta 分别位于
+`embedding`、`letta` 窗口。正式 runner 命令为：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+.venv-letta/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/letta_docqa_nq_rear.yaml \
+  --scope shared --output-dir "$R" \
+  --run-id letta_docqa__nq_rear__qwen25-7b__llm8012__page2__full__20260915 \
+  --llm-base-url http://localhost:8012/v1 \
+  --memory-llm-base-url http://localhost:8012/v1
 ```
 
 ## Qwen2.5-14B HotpotQA 正式运行（n1000）
