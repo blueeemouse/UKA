@@ -516,11 +516,61 @@ bash scripts/eval_memory_predictions.sh \
 GPU7 上的本地 `all-MiniLM-L6-v2`，`--scope shared`，对 1,138 个共享 documents 只执行一次 ingest，
 回答 260 个问题。
 
-QA 主流程已完成：`n_errors=0`，EM=`0.00000`，F1=`0.04353`，ROUGE-L=`0.02888`。向量 ingest 也没有
-batch failure（1,138/1,138 个 document add 成功）。
+QA 主流程已完成：`n_errors=0`，EM=`0.00000`，F1=`0.04353`，ROUGE-L=`0.02888`。runner 记录的
+1,138 次 document add 没有显式 batch exception；但 upstream Mem0-G 会把 action JSON 解析失败
+内部转为空 memory list，旧 metadata 没有单独统计这类失败，因此该数字不能证明 1,138 个文档的
+vector memories 全部成功写入。旧 vector FAISS 实际有 8,920 条 entries，说明并非全部失败。
 
 Graph 侧记录到 `entity_type_fallbacks=4`、`invalid_entity_items_skipped=6`、
 `invalid_relations_skipped=229`，没有 edge write failure。按现行规则，这些 extraction skip 属于诊断项，
 不阻止 graph manifest 标记为 `complete`。现有 manifest 已基于原 metadata 更新为 complete，可从
 `/raid5/lhz/neo4j/mem0g/msrs-story/qwen25-7b-8007/graph_state.json` 用 `--load-graph-state` 复用；
 本条 QA 结果仍应保留这些 skip 统计作为 graph 质量诊断。
+
+## 2026-09-14：MSRS-Story 长答案重跑（复用 graph，Qwen2.5-7B，8010）
+
+旧 run 的答案上限为 128，因此本次使用当前 MSRS-Story 的 long-form answer profile（长答案 prompt，
+`answer_max_tokens=1024`），并将回答 LLM 和 Mem0-G 内部抽取 LLM 都切换到 Qwen2.5-7B-Instruct
+`http://127.0.0.1:8010/v1`。运行位于独立 tmux session `mem0g-msrs-story-8010` 的 `run` window。
+另外，Mem0-G upstream vector LLM 的默认 `max_tokens=2000` 会在 MSRS 长文档上截断 action JSON；本次
+DocQA 配置显式使用 `memory_llm_max_tokens=4096`，它独立于回答阶段的 `answer_max_tokens`。
+当前 adapter 同时通过 upstream 的 `graph_store.llm` 提供独立的 `graph_llm_max_tokens=2000`。
+因此若从头 build，可明确复现“vector=4096、graph=2000”；旧配置未显式区分时，两者默认均为 2000。
+
+本次复用已有 Neo4j graph，不重新进行 graph extraction。Neo4j 容器为
+`neo4j-mem0g-msrs-story-8007`，Bolt `bolt://localhost:7738`；实际 graph 数据仍位于：
+
+```text
+/raid5/lhz/neo4j/mem0g/msrs-story/qwen25-7b-8007/data
+```
+
+第一次使用 2000-token 内部预算的尝试（run ID 为
+`mem0_g_docqa__msrs_story__qwen25-7b-instruct__loadgraph__8010__20260914`）因连续出现截断 JSON
+而主动中止，其部分 vector runtime 不作为结果使用。修正后的正式 run 使用以下命令：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 \
+  .venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/mem0_g_docqa_msrs_story_8007.yaml \
+  --n-samples 260 \
+  --scope shared \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id mem0_g_docqa__msrs_story__qwen25-7b-instruct__loadgraph__8010__4096__20260914 \
+  --llm-base-url http://127.0.0.1:8010/v1 \
+  --memory-llm-base-url http://127.0.0.1:8010/v1 \
+  --load-graph-state \
+  /raid5/lhz/neo4j/mem0g/msrs-story/qwen25-7b-8007/graph_state.json
+```
+
+上面的命令是本次实际送入 tmux 的 invocation；当时旧实验配置已解析为 vector `4096`。为保持基础
+DocQA 方法配置对历史 benchmark 的复现兼容，基础文件现恢复为 vector/graph 均 `2000`；以后要复现
+本次 MSRS 长答案设置，应使用专用配置
+`configs/experiments/mem0_g_docqa_msrs_story_longform.yaml`，其中显式设置 vector `4096`、graph `2000`。
+
+Mem0-G 的当前 adapter 在进程内直接加载本地 `/raid5/zhiyangli/model/all-MiniLM-L6-v2`，不读取
+embedding API；因此本次通过 `CUDA_VISIBLE_DEVICES=7` 将该进程内 embedding 放到物理 GPU7，未另起
+一个不会被 Mem0-G 使用的 embedding API。`--load-graph-state` 只跳过 Neo4j graph 的重新抽取和写入，
+仍会重新遍历 1,138 个 documents，建立新的 vector/FAISS runtime；旧 vector 文件不会由该参数自动加载。
+因此本次是 graph 复用、vector 侧重算，而不是完全 load-only；load 模式下 graph runtime 只用于检索，
+不会根据新的 vector ingest 修改已有 graph。

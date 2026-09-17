@@ -1,7 +1,7 @@
 name: mem0_g_docqa_neo4j_twowikimultihopqa_8012
 description: Mem0-G document-QA graph build for 2WikiMultihopQA using the isolated 8012 Neo4j/LLM services.
 method:
-  ref: configs/methods/mem0_g_docqa_neo4j_hotpot_2wiki_8012.yaml
+  ref: configs/methods/mem0_g_docqa_neo4j_2wiki_8012.yaml
 dataset:
   ref: configs/datasets/twowikimultihopqa.yaml
 llm:
