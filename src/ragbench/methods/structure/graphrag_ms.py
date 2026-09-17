@@ -461,12 +461,9 @@ class MicrosoftGraphRAG(RAGMethod):
             "skip_community_reports": self.config.skip_community_reports,
             "graphrag_llm_model": self.config.graphrag_llm_model
             or getattr(self.answer_llm, "model", None),
-            "graphrag_llm_base_url": self.config.graphrag_llm_base_url
-            or getattr(self.answer_llm, "base_url", None),
             "index_max_tokens": self.config.index_max_tokens,
             "community_report_max_tokens": self.config.community_report_max_tokens,
             "community_report_llm_model": self.config.community_report_llm_model,
-            "community_report_llm_base_url": self.config.community_report_llm_base_url,
             "answer_max_tokens": self.config.answer_max_tokens,
             "temperature": self.config.temperature,
             "chunk_size": self.config.chunk_size,
