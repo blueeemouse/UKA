@@ -13,6 +13,8 @@ from typing import Any
 
 from ragbench.core.types import Document, Sample
 
+from ._timestamped_text import format_timestamped_turn
+
 
 def _with_image_caption(text: str, turn: dict[str, Any]) -> str:
     caption = str(turn.get("blip_caption") or "").strip()
@@ -69,7 +71,7 @@ def _build_turns_and_docs(
             docs.append(
                 Document(
                     doc_id=turn_id,
-                    text=f"{speaker}: {text}" if speaker else text,
+                    text=format_timestamped_turn(speaker, text, timestamp),
                     title=session_key,
                     metadata={
                         "sample_id": sample_id,

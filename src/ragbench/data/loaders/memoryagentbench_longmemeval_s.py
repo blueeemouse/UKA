@@ -8,6 +8,8 @@ from typing import Any
 
 from ragbench.core.types import Document, Sample
 
+from ._timestamped_text import format_timestamped_turn
+
 
 def _sample_from_record(record: dict[str, Any], index: int) -> Sample:
     sample_id = str(record.get("sample_id") or f"memoryagentbench_longmemeval_s_{index}")
@@ -33,7 +35,7 @@ def _sample_from_record(record: dict[str, Any], index: int) -> Sample:
         context_docs.append(
             Document(
                 doc_id=turn_id,
-                text=f"{role}: {content}",
+                text=format_timestamped_turn(role, content, turn.get("timestamp")),
                 title=str(turn.get("session_id") or "history"),
                 metadata=metadata,
             )
