@@ -39,7 +39,8 @@ from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.core.types import Sample
-from ragbench.methods.memory.document_qa import apply_dataset_answer_profile
+from ragbench.methods.memory.document_qa import apply_msrs_story_answer_profile
+from ragbench.retrievers.dense import DenseRetriever
 from ragbench.methods.memory.mem0_g_state import (
     build_graph_state,
     load_graph_state,
@@ -184,6 +185,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir")
     parser.add_argument("--run-id")
     parser.add_argument("--llm-base-url")
+    parser.add_argument("--llm-model")
     parser.add_argument("--memory-llm-base-url")
     parser.add_argument(
         "--max-corpus-docs",
@@ -231,6 +233,8 @@ def main() -> int:
     dataset_payload["config"] = dataset_config
     if args.llm_base_url:
         llm_config["base_url"] = args.llm_base_url
+    if args.llm_model:
+        llm_config["model"] = args.llm_model
     if args.memory_llm_base_url and "memory_llm_base_url" in config_field_names:
         method_config["memory_llm_base_url"] = args.memory_llm_base_url
     if embedder_payload and "memory_embedding_model" in config_field_names:
@@ -248,7 +252,12 @@ def main() -> int:
     scope = args.scope or dataset_config.get("corpus_scope") or (
         "shared" if dataset_loader in {"nq_open", "nq_rear"} else "sample"
     )
-    apply_dataset_answer_profile(method_config, config_field_names, dataset_config)
+    apply_msrs_story_answer_profile(
+        method_config,
+        config_field_names,
+        dataset_config,
+        answer_stage=str(method_payload.get("answer_stage", "external")),
+    )
     if scope in {"subset", "shared"} and dataset_loader not in {
         "graphrag_bench", "multihoprag", "msrs_story", "nq_open", "nq_rear"
     }:
@@ -361,7 +370,17 @@ def main() -> int:
 
     method_cls = _symbol(str(method_payload["class"]))
     answer_llm = LocalVLLMClient(**llm_config)
-    method = method_cls(config=config_cls(**method_config), answer_llm=answer_llm)
+    method_kwargs: dict[str, Any] = {
+        "config": config_cls(**method_config),
+        "answer_llm": answer_llm,
+    }
+    if getattr(method_cls, "requires_shared_retriever", False):
+        if embedder_payload is None:
+            raise ValueError(
+                f"{method_name} requires an embedder.ref for the shared retriever"
+            )
+        method_kwargs["retriever"] = DenseRetriever(**embedder_payload["config"])
+    method = method_cls(**method_kwargs)
     print(f"Loaded {len(samples)} {dataset_name} samples; running {method_name}: {run_id}")
     if corpus_sample is not None:
         metrics = run_document_qa_global_benchmark(

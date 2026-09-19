@@ -11,6 +11,14 @@ from dataclasses import replace
 from ...core.types import Document, Sample
 
 
+_DEFAULT_ANSWER_STAGE = "external"
+_SUPPORTED_ANSWER_STAGES = {
+    "external",
+    "integrated",
+    "agent_loop",
+}
+
+
 DOCUMENT_QA_SYSTEM_PROMPT = (
     "You are a precise question-answering assistant. Use ONLY the provided "
     "context to answer. If the answer is a named entity, date, number, or short "
@@ -51,36 +59,45 @@ MSRS_STORY_AGENT_LOOP_USER_PREFIX = (
 )
 
 
-def apply_dataset_answer_profile(
+def apply_msrs_story_answer_profile(
     method_config: dict[str, object],
     config_field_names: set[str],
     dataset_config: dict[str, object],
+    *,
+    answer_stage: str = _DEFAULT_ANSWER_STAGE,
 ) -> None:
-    """Apply dataset-specific answer settings to a document-QA method.
+    """Apply the MSRS-Story long-form answer profile to a document-QA method.
 
     The answer prompt is method-configured, but the same semantic fields have
     two names across the adapters (``prompt_template`` and ``answer_prompt``).
     This keeps the MSRS-Story exception in one place without changing the
     conversation-memory defaults or the short-answer document-QA defaults.
+    Explicit method YAML/experiment values win; the dataset profile only
+    supplies missing fields. ``answer_stage`` is declared by the method
+    YAML, so this helper does not infer method capabilities from dataclass
+    field names.
     """
     profile = dataset_config.get("answer_prompt_profile")
     if profile is None:
         return
     if profile != "msrs_story_long_form":
         raise ValueError(f"Unsupported document-QA answer prompt profile: {profile!r}")
+    if answer_stage not in _SUPPORTED_ANSWER_STAGES:
+        raise ValueError(f"Unsupported document-QA answer stage: {answer_stage!r}")
+    if answer_stage == "integrated":
+        return
 
     max_tokens = dataset_config.get("answer_max_tokens")
     if max_tokens is not None:
-        method_config["answer_max_tokens"] = int(max_tokens)
-        if "agent_loop_max_tokens" in config_field_names:
+        # The method YAML/experiment override is authoritative.  The dataset
+        # profile only supplies a default for methods that expose the relevant
+        # answer-stage field and did not configure it explicitly.
+        if "answer_max_tokens" in config_field_names and "answer_max_tokens" not in method_config:
+            method_config["answer_max_tokens"] = int(max_tokens)
+        if "agent_loop_max_tokens" in config_field_names and "agent_loop_max_tokens" not in method_config:
             method_config["agent_loop_max_tokens"] = int(max_tokens)
 
-    is_letta_agent_loop = {
-        "additional_tools",
-        "agent_loop_max_tokens",
-        "system_prompt_mode",
-    }.issubset(config_field_names)
-    if is_letta_agent_loop:
+    if answer_stage == "agent_loop":
         # Letta's MSRS path uses the agent loop. Its answer_prompt and
         # answer_system_prompt fields belong to the old external-answer
         # workflow and are not consumed by that path.
@@ -92,20 +109,19 @@ def apply_dataset_answer_profile(
         if "archival_memory_search" not in additional_tools:
             additional_tools.append("archival_memory_search")
         method_config["additional_tools"] = additional_tools
-    if "system_prompt_mode" in config_field_names:
         # Use the same paper-aligned agent-loop system prompt as memgpt_letta;
         # the user prefix below is still retained as a short per-question cue.
         method_config["system_prompt_mode"] = "memgpt_paper"
         if "agent_loop_user_prefix" in config_field_names:
             method_config["agent_loop_user_prefix"] = MSRS_STORY_AGENT_LOOP_USER_PREFIX
-    else:
+    elif answer_stage == "external":
         # External-answer document-QA adapters (for example Mem0-G and Zep)
         # consume these fields directly after retrieval.
-        if "answer_system_prompt" in config_field_names:
+        if "answer_system_prompt" in config_field_names and "answer_system_prompt" not in method_config:
             method_config["answer_system_prompt"] = MSRS_STORY_ANSWER_SYSTEM_PROMPT
-        if "prompt_template" in config_field_names:
+        if "prompt_template" in config_field_names and "prompt_template" not in method_config:
             method_config["prompt_template"] = MSRS_STORY_ANSWER_PROMPT
-        if "answer_prompt" in config_field_names:
+        if "answer_prompt" in config_field_names and "answer_prompt" not in method_config:
             method_config["answer_prompt"] = MSRS_STORY_ANSWER_PROMPT
 
 
