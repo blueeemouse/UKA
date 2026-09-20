@@ -527,6 +527,31 @@ Graph 侧记录到 `entity_type_fallbacks=4`、`invalid_entity_items_skipped=6`�
 `/raid5/lhz/neo4j/mem0g/msrs-story/qwen25-7b-8007/graph_state.json` 用 `--load-graph-state` 复用；
 本条 QA 结果仍应保留这些 skip 统计作为 graph 质量诊断。
 
+## 2026-09-13：NQ-REAR graph 保存（Qwen2.5-7B，8007）
+
+NQ-REAR 的共享 corpus graph 已经实际构建并保存，不再重复运行构图。运行 ID 为
+`mem0_g_docqa__nq_rear__savegraph__8007`，Neo4j 使用 `bolt://localhost:7739`，共享 namespace 为
+`nq_rear::corpus::documents`。
+
+实际 graph 数据目录：
+
+```text
+/raid5/lhz/neo4j/mem0g/nq-rear/qwen25-7b-8007/data
+```
+
+对应 manifest：
+
+```text
+/raid5/lhz/neo4j/mem0g/nq-rear/qwen25-7b-8007/graph_state.json
+```
+
+当前 manifest 为 `status=partial`、`complete=false`。这是现有严格完成校验留下的状态标记；Neo4j
+数据目录和 graph 数据本身已经保留，因此本条不重新构图。manifest 中记录 `edge_write_failures=0`、
+`graph_degraded_batches=0`、`memory_add_failed_batches=0`、`prepare_errors=0`；其余
+`entity_type_fallbacks=52`、`invalid_entity_items_skipped=87`、`invalid_relations_skipped=585`
+作为构图诊断保留。由于状态仍是 `partial`，当前 runner 不会把它作为严格意义上的
+`--load-graph-state` 完整 graph 自动接受；后续若手动复用，应同时保留上述 Neo4j 数据目录和 manifest。
+
 ## 2026-09-14：MSRS-Story 长答案重跑（复用 graph，Qwen2.5-7B，8010）
 
 旧 run 的答案上限为 128，因此本次使用当前 MSRS-Story 的 long-form answer profile（长答案 prompt，
