@@ -193,6 +193,11 @@ def _parse_args() -> argparse.Namespace:
         metavar="PATH",
         help="Load a complete graph-state manifest and skip graph ingestion.",
     )
+    parser.add_argument(
+        "--allow-partial-graph-state",
+        action="store_true",
+        help="Explicitly allow loading a graph-state manifest with status=partial.",
+    )
     return parser.parse_args()
 
 
@@ -269,7 +274,15 @@ def main() -> int:
             raise ValueError("Mem0-G graph state save/load currently requires graph_provider=neo4j")
         if args.load_graph_state:
             graph_state_path = Path(args.load_graph_state).resolve()
-            graph_state = load_graph_state(graph_state_path)
+            graph_state = load_graph_state(
+                graph_state_path,
+                allow_partial=args.allow_partial_graph_state,
+            )
+            if graph_state.get("status") == "partial":
+                print(
+                    "WARNING: explicitly reusing a partial Mem0-G graph; "
+                    "graph coverage/quality may be incomplete"
+                )
             if graph_state.get("neo4j_url"):
                 method_config["neo4j_url"] = graph_state["neo4j_url"]
             if graph_state.get("neo4j_database"):

@@ -56,6 +56,8 @@ def test_graph_state_round_trip_and_scope_validation(tmp_path) -> None:
     path.write_text(json.dumps(broken), encoding="utf-8")
     with pytest.raises(ValueError, match="not complete"):
         load_graph_state(path)
+    loaded_partial = load_graph_state(path, allow_partial=True)
+    assert loaded_partial["status"] == "partial"
 
 
 def test_document_qa_graph_state_uses_document_namespace(tmp_path) -> None:

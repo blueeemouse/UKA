@@ -111,7 +111,7 @@ def write_graph_state(path: str | Path, state: dict[str, Any]) -> None:
     temporary.replace(target)
 
 
-def load_graph_state(path: str | Path) -> dict[str, Any]:
+def load_graph_state(path: str | Path, *, allow_partial: bool = False) -> dict[str, Any]:
     """Load and validate the small structural minimum required for graph reuse."""
     state_path = Path(path)
     if not state_path.exists():
@@ -138,7 +138,10 @@ def load_graph_state(path: str | Path) -> dict[str, Any]:
         raise ValueError(f"Mem0-G graph state is missing fields {missing}: {state_path}")
     if state["schema_version"] != GRAPH_STATE_SCHEMA_VERSION:
         raise ValueError(f"Unsupported Mem0-G graph state schema: {state_path}")
-    if state["status"] != "complete":
+    accepted_statuses = {"complete"}
+    if allow_partial:
+        accepted_statuses.add("partial")
+    if state["status"] not in accepted_statuses:
         raise ValueError(
             f"Mem0-G graph state is not complete (status={state['status']!r}): {state_path}"
         )

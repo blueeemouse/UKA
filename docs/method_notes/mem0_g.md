@@ -97,8 +97,32 @@ JSON manifest（数据集、sample/user 范围、Neo4j URI/database 和构建元
 加载校验包括：state schema/status、Neo4j backend 和 endpoint、数据集、请求 sample/user 覆盖范围。构建时的
 LLM、当前查询/回答 LLM、embedding、batch/infer 等运行配置不作为加载条件，因此可以由一个 LLM 构建 graph，
 再由另一个 LLM 复用。旧 state 中的 `graph_config_fingerprint` 仅作为构建元信息保留，不再参与硬匹配。
-只有 `status=complete` 的 state 才允许加载；Neo4j 容器、database 以及 state manifest 都需要保留，删除数据库
+默认只有 `status=complete` 的 state 才允许加载；Neo4j 容器、database 以及 state manifest 都需要保留，删除数据库
 本身无法由 manifest 恢复。
+
+对于已经保存但状态为 `partial` 的 graph，默认仍拒绝加载；如果明确接受其可能不完整的 graph 质量，可在
+LOCOMO、MAB-LME 或 DocQA runner 上额外传入 `--allow-partial-graph-state`。该选项只放宽 manifest 的
+状态门槛，不放宽 Neo4j 地址、dataset、sample/user namespace 覆盖校验，并会在启动时打印 warning。
+复用时 graph runtime 只读查询，vector runtime 仍按当前 run 重新建立，不会重新执行 graph ingest。
+
+当前 LOCOMO 的已保存 graph 使用以下资源：
+
+```text
+Neo4j data:  /raid5/lhz/neo4j/mem0g/locomo/qwen25-7b-8012/data
+Graph state: /raid5/lhz/neo4j/mem0g/locomo/qwen25-7b-8012/graph_state.json
+Neo4j URL:   bolt://localhost:7740
+```
+
+由于该 graph 的 manifest 为 `partial`，后续显式复用示例为：
+
+```bash
+.venv-mem0_g/bin/python scripts/run_mem0_g_locomo.py \
+  --config configs/experiments/mem0_g_neo4j_locomo_graph_8012.yaml \
+  --run-id mem0_g_neo4j__locomo__qwen25-7b__load-partial__8012__20260921 \
+  --load-graph-state \
+  /raid5/lhz/neo4j/mem0g/locomo/qwen25-7b-8012/graph_state.json \
+  --allow-partial-graph-state
+```
 
 DocQA 也使用同一套 `legacy/build/load` 分支。`scripts/run_document_qa_memory.py` 支持相同的
 `--save-graph-state PATH` / `--load-graph-state PATH` 参数；共享 corpus 的 state namespace 是
