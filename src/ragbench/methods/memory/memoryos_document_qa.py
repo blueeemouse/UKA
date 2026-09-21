@@ -272,14 +272,22 @@ class MemoryOSDocumentQAMethod(MemoryOSMemoryMethod):
                 source_ids=[document.doc_id],
             )
             add_count += 1
+        memory_prompt_tokens = self._runtime.prompt_tokens
+        memory_completion_tokens = self._runtime.completion_tokens
+        memory_total_tokens = memory_prompt_tokens + memory_completion_tokens
         self._last_prepare_stats = {
             "input_mode": "document_qa",
             "prepare_latency_ms": (time.perf_counter() - t0) * 1000.0,
             "memory_add_count": add_count,
             "n_memories": self._runtime.memory_count(),
-            "memory_llm_prompt_tokens": self._runtime.prompt_tokens,
-            "memory_llm_completion_tokens": self._runtime.completion_tokens,
-            "memory_llm_total_tokens": self._runtime.prompt_tokens + self._runtime.completion_tokens,
+            # Canonical prepare metadata consumed by all benchmark runners.
+            "prepare_token_usage_available": self._runtime.token_usage_available,
+            "prepare_token_usage_source": "memoryos_runtime_llm",
+            "prepare_llm_call_count": self._runtime.llm_call_count,
+            "prepare_llm_latency_ms": self._runtime.llm_latency_ms,
+            "prepare_llm_prompt_tokens": memory_prompt_tokens,
+            "prepare_llm_completion_tokens": memory_completion_tokens,
+            "prepare_llm_total_tokens": memory_total_tokens,
             "ingest_document_token_budget": self.config.ingest_document_token_budget,
             "ingest_truncated_document_count": len(truncations),
             "ingest_truncations": truncations,
@@ -349,8 +357,5 @@ class MemoryOSDocumentQAMethod(MemoryOSMemoryMethod):
                 "memoryos_document_links_enabled": False,
                 "memoryos_profile_enabled": False,
                 "memoryos_assistant_knowledge_enabled": False,
-                "memory_llm_prompt_tokens": self._runtime.prompt_tokens,
-                "memory_llm_completion_tokens": self._runtime.completion_tokens,
-                "memory_llm_total_tokens": self._runtime.prompt_tokens + self._runtime.completion_tokens,
             },
         )

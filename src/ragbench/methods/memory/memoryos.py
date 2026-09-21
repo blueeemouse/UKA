@@ -229,6 +229,9 @@ class _MemoryOSRuntime:
         self.embedder = SentenceTransformer(config.memory_embedding_model)
         self.prompt_tokens = 0
         self.completion_tokens = 0
+        self.llm_call_count = 0
+        self.llm_latency_ms = 0.0
+        self.token_usage_available = True
         self.base_timestamp = datetime(2024, 1, 1, 0, 0, 0)
         self.next_message_index = 1
         self.next_page_index = 1
@@ -268,14 +271,19 @@ class _MemoryOSRuntime:
         return _normalize(self.embedder.encode([text], convert_to_numpy=True)[0])
 
     def _chat(self, prompt: str, *, system: str, temperature: float, max_tokens: int) -> str:
+        started = time.perf_counter()
         response = self.chat.chat.completions.create(
             model=self.config.memory_llm_model,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             temperature=temperature,
             max_tokens=max_tokens,
         )
+        self.llm_call_count += 1
+        self.llm_latency_ms += (time.perf_counter() - started) * 1000.0
         usage = getattr(response, "usage", None)
-        if usage is not None:
+        if usage is None:
+            self.token_usage_available = False
+        else:
             self.prompt_tokens += int(getattr(usage, "prompt_tokens", 0) or 0)
             self.completion_tokens += int(getattr(usage, "completion_tokens", 0) or 0)
         return str(response.choices[0].message.content or "").strip()
@@ -724,7 +732,22 @@ class MemoryOSMemoryMethod(RAGMethod):
                 continue
             self._runtime.add_chunk(self._format_turn(turn), timestamp=str(turn.get("timestamp") or "") or None, source_ids=self._source_ids_for_turn(sample, turn, turn_index))
             add_count += 1
-        self._last_prepare_stats = {"prepare_latency_ms": (time.perf_counter() - t0) * 1000.0, "memory_add_count": add_count, "n_memories": self._runtime.memory_count(), "memory_llm_prompt_tokens": self._runtime.prompt_tokens, "memory_llm_completion_tokens": self._runtime.completion_tokens, "memory_llm_total_tokens": self._runtime.prompt_tokens + self._runtime.completion_tokens}
+        memory_prompt_tokens = self._runtime.prompt_tokens
+        memory_completion_tokens = self._runtime.completion_tokens
+        memory_total_tokens = memory_prompt_tokens + memory_completion_tokens
+        self._last_prepare_stats = {
+            "prepare_latency_ms": (time.perf_counter() - t0) * 1000.0,
+            "memory_add_count": add_count,
+            "n_memories": self._runtime.memory_count(),
+            # Canonical prepare metadata consumed by all benchmark runners.
+            "prepare_token_usage_available": self._runtime.token_usage_available,
+            "prepare_token_usage_source": "memoryos_runtime_llm",
+            "prepare_llm_call_count": self._runtime.llm_call_count,
+            "prepare_llm_latency_ms": self._runtime.llm_latency_ms,
+            "prepare_llm_prompt_tokens": memory_prompt_tokens,
+            "prepare_llm_completion_tokens": memory_completion_tokens,
+            "prepare_llm_total_tokens": memory_total_tokens,
+        }
 
     def _docs_from_retrieval(self, retrieval: dict[str, Any]) -> list[Document]:
         docs = []
@@ -815,10 +838,6 @@ class MemoryOSMemoryMethod(RAGMethod):
                 "memoryos_n_sessions": retrieval.get("n_sessions"),
                 "memoryos_n_knowledge": retrieval.get("n_knowledge"),
                 "memoryos_n_profiles": retrieval.get("n_profiles"),
-                "memory_llm_prompt_tokens": self._runtime.prompt_tokens,
-                "memory_llm_completion_tokens": self._runtime.completion_tokens,
-                "memory_llm_total_tokens": self._runtime.prompt_tokens
-                + self._runtime.completion_tokens,
             },
         )
         return Answer(text=response.text, metadata={"method": self.name}), trace
