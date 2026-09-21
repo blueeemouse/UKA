@@ -206,7 +206,7 @@ LongMemEval 全量 500 samples，每 sample 约 500 turns。MemoryOS 对每个 t
 - `memory_dir`：保留为 runtime 输出/后续持久化目录；第一版不做 save/load
 - `model/base_url/api_key`：写入阶段 chat backend
 - `embedding_model/provider/base_url/api_key/dimensions`：embedding backend
-- `retrieve_num`、`short_term_capacity`、`mid_term_capacity`、`queue_capacity`、`long_term_knowledge_capacity`
+- `retrieve_num`、`short_term_capacity`、`mid_term_capacity`、`queue_capacity`、`session_top_k`
 - `topic_similarity_threshold`、`heat_threshold`
 - `summary_chars`、`keyword_limit`
 - `segment_threshold`、`page_threshold`、`knowledge_threshold`
@@ -284,7 +284,7 @@ Memory-in 没有一个统一的全局 top-k 控制所有粒度记忆。它是分
 
 所以 Memory-in 的最终上下文不是一个统一 `top_k=10` 的 evidence list，而是多个粒度分别裁剪后再拼接。
 
-MemoryData 的做法更接近本项目统一接口：
+MemoryData 的做法更接近本项目此前的统一接口：
 
 1. 先检索 mid-term pages 和 long-term knowledge。
 2. 再按固定顺序组装 `combined_texts`。
@@ -301,7 +301,7 @@ historical-memory pages
 
 这意味着 MemoryData 的 top-k 是最终 evidence block 上限，但不是所有候选记忆按统一分数排序后的全局 top-k。profile / assistant knowledge / long-term knowledge 会先进入列表，historical pages 排在后面。
 
-本项目默认对齐 MemoryData：
+此前本项目默认对齐 MemoryData：
 
 ```text
 top_k = 最终 Document evidence block 上限
@@ -309,7 +309,21 @@ MemoryOS runtime 先生成 combined_texts[:top_k]
 本项目再把这些文本转成 Document 并交给 answer LLM
 ```
 
-这个选择有一个已知取舍：profile / knowledge 可能占用 top-k，挤掉一部分 historical pages。但它和 MemoryData 的实现一致，也比 Memory-in 的“每层各自裁剪后全量拼接”更符合本项目不同方法之间的统一 top-k 口径。若后续要优化性能，可以单独做统一 rerank 或分桶配额，但不作为第一版默认行为。
+这个选择的已知问题是 profile / knowledge 可能占用 top-k，挤掉 historical pages。由于当前 MemoryOS 的输入/状态机参考了 Memory-in，而 answer retrieval 曾采用 MemoryData 的全局截断，这会把两套实现的上下文语义混在一起。2026-09-21 起，conversation-memory 版本切换为 Memory-in-style 的分层拼接；MemoryData-style global top-k 保留为后续 ablation，而不再作为默认行为。
+
+当前 conversation-memory 默认语义改为：
+
+```text
+short-term context       = 独立 direct context，capacity=1
+mid-term session search  = top-5 sessions
+historical pages         = queue top-10
+user long-term knowledge = top-10
+user profile             = 独立加入
+assistant knowledge      = 独立加入（严格复现本地 Memory-in main.py，暂不再做 query top-k）
+final answer context     = 上述各层全部拼接，不执行统一 entries[:top_k]
+```
+
+因此这里的 `top_k=10` 不再表示最终 evidence block 总数，而是继续作为 user long-term knowledge 的检索上限；historical pages 由 `queue_capacity=10` 单独限制。这个设置可能比统一 top-k 更占用 answer context，也可能不如 Naive RAG 公平，但它首先保证了与 Memory-in retrieval / answer assembly 的实现语义一致。官方较新的 MemoryOS 源码还会对 assistant knowledge 使用独立 top-k；如需比较该变体，应作为单独配置记录。
 
 ### recall provenance 口径
 
@@ -342,9 +356,9 @@ retrieved_source_id_groups
 
 因此，在 7B/14B 使用相同 embedding 模型、相同 query 文本和相同 page 文本时，只要高分 page 所属的 session 都通过 `0.1` gate，最终 queue 就会高度一致。当前结果中差异集中在第 5--10 名，符合这一机制。该现象是实验观察，不代表 page retrieval 完全固定。
 
-### 全局 top-k 的层级挤压
+### 已移除默认的全局 top-k 层级挤压
 
-当前 `retrieve()` 按以下顺序构造 `entries`：
+历史版本的 `retrieve()` 按以下顺序构造 `entries`，并统一执行 `entries[:top_k]`：
 
 ```text
 user profile
@@ -353,17 +367,17 @@ long-term knowledge
 historical pages
 ```
 
-对应代码是 `memoryos.py:616-660`，最终统一执行 `entries[:top_k]`。STM 在同一返回值中作为独立的 `short_term_context`，不进入 `entries`，因此不占用这个 `top_k`。MemoryData runtime 使用同样的顺序和截断：`runtime.py:724-755` 组装，`runtime.py:790` 执行 `combined_texts[:top_k]`。
+对应旧代码是 `memoryos.py:616-660`。STM 一直作为独立的 `short_term_context`，不进入 `entries`。MemoryData runtime 仍然使用同样的顺序和截断：`runtime.py:724-755` 组装，`runtime.py:790` 执行 `combined_texts[:top_k]`；但本项目 conversation-memory 默认不再复制该最后一步。
 
-因此在 `top_k=10`、存在 1 个 profile 且 long-term search 返回 9--10 个 unique facts 时，answer prompt 通常变成：
+因此旧版在 `top_k=10`、存在 1 个 profile 且 long-term search 返回 9--10 个 unique facts 时，answer prompt 通常变成：
 
 ```text
 1 user profile + 9 long-term knowledge + 0 historical pages
 ```
 
-本次 LOCOMO trace 的实测结果也符合这一点：7B 的 15400 个 answer-context blocks 中只有 3 个 historical pages，14B 中只有 33 个。与此同时，`retrieval_queue` 仍然保留每题 10 个 historical pages，因此 MemoryData-compatible Recall@K 与最终 answer context 的直接 page evidence 之间存在结构性解耦。
+本次旧版 LOCOMO trace 的实测结果也符合这一点：7B 的 15400 个 answer-context blocks 中只有 3 个 historical pages，14B 中只有 33 个。与此同时，`retrieval_queue` 仍然保留每题 10 个 historical pages，因此旧版 MemoryData-compatible Recall@K 与最终 answer context 的直接 page evidence 之间存在结构性解耦。新默认实现会保留这些独立层的全部返回结果，最终仍可能由模型 context budget 做 token-level fitting，但不再由 block-level 的统一 top-k 提前丢弃某一层。
 
-这保持了 MemoryData runtime 的行为，但全局 top-k 是否应该让 profile/knowledge 挤掉 pages，仍是一个待单独 ablation 的方法设计问题。候选方案可以是分桶配额或统一 rerank，但不应覆盖当前 MemoryData-aligned baseline。
+MemoryData runtime 仍保留 global top-k 版本，后续可以通过 ablation 比较两种 assembly；conversation-memory 默认则保持上述 Memory-in-style 分层拼接，不再让 profile/knowledge 通过统一 block 截断挤掉 historical pages。
 
 ### Runtime timestamp 与 answer metadata
 
@@ -434,6 +448,15 @@ MemoryData 的 answer agent 会在 runtime 输出后做 retrieved-context cleanu
 - **修正长期知识容量**：论文和官方 MemoryOS 都规定 User KB / Assistant Traits 使用容量为 100 的 FIFO queue；本项目新增 `long_term_knowledge_capacity`（默认 100），并将 `knowledge_base`、`assistant_knowledge` 改为 bounded `deque`。这是对 MemoryData runtime 无限 list 的方法级修正。
 - **修正 `last_visit_time`**：session 检索命中、page 合并和 LPM/profile 更新后都会维护 `last_visit_time`；heat 的 `R_recency` 使用 `last_visit_time` 作为衰减起点。
 - **对齐 STM 生命周期与 prompt 语义**：满 STM 在加入新 item 前先迁移，最新 item 保留在 STM；conversation/DocQA answer 都将 STM 作为独立 direct context 加入 prompt，不加入 retrieved docs、不占用 `top_k`，并在 trace 中单独记录 `n_short_term_context` 与 source ids。
+
+### 2026-09-21
+
+- **移除长期知识存储容量限制**：撤销 `long_term_knowledge_capacity=100` 和 bounded `deque`，将 `knowledge_base`、`assistant_knowledge` 恢复为普通 list。长期存储不再 FIFO 淘汰；各层的检索 top-k 仍然保留。此修改对齐本地 Memory-in / MemoryData reference 的长期存储行为，但有意偏离论文和官方 MemoryOS 的 100 条容量设置。
+- **切换 conversation-memory 的 retrieval assembly 到 Memory-in**：保留 `short_term_capacity=1`、`mid_term_capacity=2000`、`queue_capacity=10`，新增 `session_top_k=5`；historical pages 和 user long-term knowledge 分别取各自上限，profile 与 assistant knowledge 独立加入，取消统一 `entries[:top_k]` / `combined_texts[:top_k]` 的最终 block 截断。
+- **动机**：当前 MemoryOS 的写入/层级语义参考 Memory-in，而旧 answer retrieval 使用了 MemoryData 的 global top-k；两套实现的混用可能导致某一类 memory 在最终 prompt 中被整体挤掉。此次先只统一 retrieval/拼接语义，不改变 timestamp、answer temperature、answer token budget 或 STM=1，便于后续单独归因。
+- **公平性说明**：Memory-in-style 分层拼接可能让最终 answer context 超过统一 `top_k=10`，因此它是 source-aligned reproduction variant，不是严格 token-budget 对齐的 RAG 比较。MemoryData-style global top-k 保留为后续 ablation。
+- **Smoke 验证**：使用 8006 做结构化 assembly smoke，在 `top_k=2` 下实际返回 14 个 evidence blocks（1 profile、1 assistant knowledge、2 long-term knowledge、10 historical pages），STM 另有 1 条 direct context，确认没有再次执行全局 `entries[:top_k]`。随后使用 8009 对 MAB-LME 的 4 个 turn 做真实 ingest/answer smoke，链路无异常；由于问题对应的证据不在这 4 个截断 turn 内，得到 0 个 retrieved docs，这个结果不作为质量指标。
+- **中等规模 smoke**：使用 8009 写入同一 MAB-LME context 的前 32 个 turn（约 77 秒，跨 13 个 mid-term sessions），再用 8006 回答与前段 Miami 对话对应的问题。最终返回 10 个 `historical-memory` blocks、1 条 STM，answer 正确得到 `10,000 SkyMiles`、`round-trip economy` 和 `Miami`。该 smoke 只验证链路与上下文组装，不代表 benchmark 分数。
 
 ## 结论
 

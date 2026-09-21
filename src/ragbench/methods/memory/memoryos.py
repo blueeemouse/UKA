@@ -4,7 +4,7 @@ import json
 import math
 import re
 import time
-from collections import Counter, deque
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -49,7 +49,8 @@ class MemoryOSConfig:
     short_term_capacity: int = 1
     mid_term_capacity: int = 2000
     queue_capacity: int = 10
-    long_term_knowledge_capacity: int = 100
+    # Memory-in searches up to five mid-term sessions before collecting pages.
+    session_top_k: int = 5
     topic_similarity_threshold: float = 0.6
     heat_threshold: float = 5.0
     summary_chars: int = 384
@@ -236,9 +237,10 @@ class _MemoryOSRuntime:
         self.sessions: dict[str, _SessionRecord] = {}
         self.access_frequency: dict[str, int] = {}
         self.user_profiles: dict[str, _UserProfileRecord] = {}
-        knowledge_capacity = max(1, int(config.long_term_knowledge_capacity))
-        self.knowledge_base: deque[_KnowledgeEntry] = deque(maxlen=knowledge_capacity)
-        self.assistant_knowledge: deque[_KnowledgeEntry] = deque(maxlen=knowledge_capacity)
+        # Memory-in keeps long-term knowledge in unbounded lists. Retrieval is
+        # still bounded per layer; storage itself must not evict old facts.
+        self.knowledge_base: list[_KnowledgeEntry] = []
+        self.assistant_knowledge: list[_KnowledgeEntry] = []
         self.last_evicted_page_id: str | None = None
 
     def _timestamp_now(self) -> str:
@@ -414,7 +416,7 @@ class _MemoryOSRuntime:
             self.sessions.pop(lfu, None)
             self.access_frequency.pop(lfu, None)
 
-    def _add_knowledge(self, collection: deque[_KnowledgeEntry], text: str, source_ids: list[str]) -> None:
+    def _add_knowledge(self, collection: list[_KnowledgeEntry], text: str, source_ids: list[str]) -> None:
         cleaned = text.strip()
         if not cleaned or cleaned in {"None", "- None", "- None."}:
             return
@@ -577,12 +579,13 @@ class _MemoryOSRuntime:
             )
         return context
 
-    def _search_knowledge(self, query: str) -> list[_KnowledgeEntry]:
+    def _search_knowledge(self, query: str, top_k: int | None = None) -> list[_KnowledgeEntry]:
         if not self.knowledge_base:
             return []
+        knowledge_top_k = top_k or self.config.top_k
         query_embedding = self._embed(query)
         scored = [( _cosine(query_embedding, item.knowledge_embedding), item) for item in self.knowledge_base]
-        return [item for score, item in sorted(scored, key=lambda x: x[0], reverse=True) if score >= self.config.knowledge_threshold][: self.config.top_k]
+        return [item for score, item in sorted(scored, key=lambda x: x[0], reverse=True) if score >= self.config.knowledge_threshold][:knowledge_top_k]
 
     def _search_sessions(self, query: str) -> list[dict[str, Any]]:
         query_embedding = self._embed(query)
@@ -611,16 +614,18 @@ class _MemoryOSRuntime:
                 self.access_frequency[session_id] = self.access_frequency.get(session_id, 0) + 1
                 matched.append({"session": session, "matched_pages": pages, "session_similarity": score})
         matched.sort(key=lambda item: item["session_similarity"], reverse=True)
-        return matched
+        return matched[: max(1, int(self.config.session_top_k))]
 
     def retrieve(self, query: str, top_k: int | None = None) -> dict[str, Any]:
-        top_k = top_k or self.config.top_k
+        # `top_k` remains the per-layer user-knowledge retrieval size for
+        # compatibility with the benchmark config. Memory-in does not apply
+        # one global block budget after assembling all memory levels.
         page_hits = []
         for item in self._search_sessions(query):
             page_hits.extend(item["matched_pages"])
         page_hits.sort(key=lambda x: x[1], reverse=True)
         top_pages = page_hits[: self.config.queue_capacity]
-        long_items = self._search_knowledge(query)
+        long_items = self._search_knowledge(query, top_k=top_k)
         entries = []
         seen = set()
         for profile in self.user_profiles.values():
@@ -649,8 +654,10 @@ class _MemoryOSRuntime:
                 seen.add(text)
             retrieval_queue.append({"page_id": page.page_id, "user_input": page.user_input, "agent_response": page.agent_response, "timestamp": page.timestamp, "meta_info": page.meta_info, "score": score, "source_ids": page.source_ids})
         return {
-            "entries": entries[:top_k],
-            "combined_texts": [entry["text"] for entry in entries[:top_k]],
+            # Memory-in-style layered assembly: each retrieval layer is
+            # bounded independently, then all layers are exposed to answer.
+            "entries": entries,
+            "combined_texts": [entry["text"] for entry in entries],
             "retrieval_queue": retrieval_queue,
             # STM is direct recent context, not a retrieval result and does
             # not consume the top_k budget above.
