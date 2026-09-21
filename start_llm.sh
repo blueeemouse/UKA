@@ -1,4 +1,4 @@
-CUDA_VISIBLE_DEVICES=1 python -m vllm.entrypoints.openai.api_server \
+CUDA_VISIBLE_DEVICES=4 python -m vllm.entrypoints.openai.api_server \
     --model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct \
-    --port 8010 \
+    --port 7010 \
     --host 0.0.0.0

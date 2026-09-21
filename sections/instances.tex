@@ -1,0 +1,108 @@
+% Requires \usepackage{array,graphicx,makecell,multirow} in the parent document.
+% Include with \input{sections/instances}.
+% Taxonomy: sections/framework.tex (K1, K2, Q, R, E, G, and agentic control).
+% Configuration source: Instance_auto_build/configs/instances/I01--I20, with
+% inherited defaults from configs/base.yaml and configs/controls/C10_recall20_identity.yaml.
+% The five groups organize experiments; they are not additional taxonomy axes.
+\begin{table*}[t]
+    \centering
+    \footnotesize
+    \caption{Five groups of implemented instances under the unified external
+    knowledge framework. Each instance is specified by its knowledge management
+    and query-time modules; agentic control is a separate system property.}
+    \label{tab:implemented-instances}
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.18}
+    \resizebox{\textwidth}{!}{%
+    \begin{tabular}{
+        >{\centering\arraybackslash}m{2.95cm}
+        >{\centering\arraybackslash}m{0.65cm}
+        >{\centering\arraybackslash}m{1.45cm}
+        >{\centering\arraybackslash}m{1.25cm}
+        >{\centering\arraybackslash}m{1.65cm}
+        >{\centering\arraybackslash}m{1.55cm}
+        >{\centering\arraybackslash}m{2.10cm}
+        >{\centering\arraybackslash}m{1.30cm}
+        >{\centering\arraybackslash}m{1.50cm}
+        >{\centering\arraybackslash}m{1.10cm}
+    }
+    \hline
+    \multirow{3}{*}{\textbf{Group}} &
+    \multirow{3}{*}{\textbf{ID}} &
+    \multicolumn{3}{c}{\textbf{Layer 1: Knowledge Management}} &
+    \multicolumn{4}{c}{\textbf{Layer 2: Retrieval \& Utilization}} &
+    \multirow{3}{*}{\makecell{\textbf{Agentic}\\\textbf{Control}}} \\
+    \cline{3-9}
+    & & \multicolumn{2}{c}{\textbf{K1}} & \textbf{K2} &
+    \textbf{Q} & \textbf{R} & \textbf{E} & \textbf{G} & \\
+    & & Construction & Organization & Maintenance & Query & Retrieval & Evidence & Generation & \\
+    \hline
+    \multirow{5}{*}{\makecell{\textbf{Group (I)}\\Knowledge Construction\\\& Organization\\(K1)}}
+    & \texttt{I01} & Raw & Chunk & -- & Preserve & Dense & -- & Direct & No \\
+    & \texttt{I02} & Semantic & Chunk & -- & Preserve & Dense & -- & Direct & No \\
+    & \texttt{I03} & Structured & Chunk & -- & Preserve & Dense & -- & Direct & No \\
+    & \texttt{I04} & Semantic & Tree & -- & Preserve & \makecell{Dense\\(all levels)} & -- & Direct & No \\
+    & \texttt{I05} & Structured & Graph & -- & Preserve & \makecell{Dense\\(facts only)} & -- & Direct & No \\
+    \hline
+    \multirow{7}{*}{\makecell{\textbf{Group (II)}\\Query-Time\\Module Variants\\(Q / R / E / G)}}
+    & \texttt{I06} & Raw & Chunk & -- & Rewrite & Dense & -- & Direct & No \\
+    & \texttt{I07} & Raw & Chunk & -- & Decompose & Dense & -- & Direct & No \\
+    & \texttt{I08} & Raw & Chunk & -- & Preserve & BM25 & -- & Direct & No \\
+    & \texttt{I09} & Raw & Chunk & -- & Preserve & \makecell{Hybrid\\(Dense + BM25)} & -- & Direct & No \\
+    & \texttt{I10} & Raw & Chunk & -- & Preserve & Dense & Rerank & Direct & No \\
+    & \texttt{I11} & Raw & Chunk & -- & Preserve & Dense & Compress & Direct & No \\
+    & \texttt{I12} & Raw & Chunk & -- & Preserve & Dense & -- & CoT & No \\
+    \hline
+    \multirow{4}{*}{\makecell{\textbf{Group (III)}\\Module Combinations\\\& Structure-Aware\\Retrieval}}
+    & \texttt{I13} & Raw & Chunk & -- & Rewrite & Dense & Rerank & Direct & No \\
+    & \texttt{I14} & Raw & Chunk & -- & Decompose & \makecell{Hybrid\\(Dense + BM25)} & Rerank & Direct & No \\
+    & \texttt{I15} & Structured & Graph & -- & Preserve & \makecell{Dense-seeded\\graph traversal} & -- & Direct & No \\
+    & \texttt{I16} & Semantic & Tree & -- & Preserve & \makecell{Hierarchical\\tree retrieval} & -- & Direct & No \\
+    \hline
+    \multirow{3}{*}{\makecell{\textbf{Group (IV)}\\Knowledge Maintenance\\(K2)}}
+    & \texttt{I17} & Semantic & Chunk & Append-only & Preserve & Dense & -- & Direct & No \\
+    & \texttt{I18} & Semantic & Chunk & \makecell{CM, CR,\\UR, TV} & Preserve & Dense & -- & Direct & No \\
+    & \texttt{I19} & Structured & Graph & \makecell{CM, CR,\\UR, TV} & Preserve & \makecell{Temporal\\dense + graph} & -- & Direct & No \\
+    \hline
+    \makecell{\textbf{Group (V)}\\Agentic Hybrid}
+    & \texttt{I20} & \makecell{Raw +\\Structured} & \makecell{Hybrid\\(Chunk, Graph,\\Tree)} & \makecell{CM, CR, UR,\\TV, FE} & \makecell{Preserve\\initial query} & Multi-engine & Rerank & Direct & \makecell{QA loop\\($\leq 3$ steps)} \\
+    \hline
+    \end{tabular}%
+    }
+
+    \vspace{4pt}
+    \begin{minipage}{\textwidth}
+    \footnotesize
+    \textit{Taxonomy and grouping.}
+    Construction and organization are independent, composable K1 dimensions.
+    The groups indicate experimental focus, not mutually exclusive method
+    families. ``--'' denotes no active maintenance beyond ingestion (K2), or
+    no evidence transformation beyond selection (E). CoT denotes chain-of-thought
+    generation. K2 abbreviations follow Table~\ref{tab:simplified-design-space}:
+    CM = Consolidation/Merge; CR = Conflict Resolution;
+    UR = Update/Revision; TV = Temporal/Version Management;
+    FE = Forgetting/Eviction. Append-only is a maintenance baseline.
+
+    \smallskip
+    \textit{Implementation details.}
+    I04 indexes leaves and summaries; I05 retrieves textualized facts without
+    using graph edges. I18 and I19 share the merge/update implementation,
+    including LLM-directed conflict handling and retained superseded versions;
+    I19 additionally uses a graph and time-filtered retrieval.
+    I20 combines raw chunks and structured facts, adds tree summaries during
+    organization, and fuses dense, BM25, graph, and tree retrieval with temporal
+    visibility when an as-of time is supplied. Its maintenance includes
+    oldest-record eviction at the configured capacity. Its controller can
+    issue follow-up queries and repeat retrieval, evidence processing, and
+    generation; persistent knowledge remains frozen during QA.
+
+    \smallskip
+    \textit{Comparison scope.}
+    I10, I13, I14, and I20 retain 20 retrieval candidates before selecting
+    up to 5 evidence records; the other instances retain up to 5.
+    The auxiliary C10 control isolates reranking from candidate-budget changes
+    and is not counted among the 20 instances.
+    K2 entries describe configured operations: a static QA benchmark alone
+    does not establish dynamic maintenance quality.
+    \end{minipage}
+\end{table*}

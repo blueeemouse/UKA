@@ -12,6 +12,8 @@ dist/
 
 # Virtual envs
 .venv/
+.venv-drag/
+.venv-arm/
 venv/
 env/
 ENV/
@@ -86,3 +88,6 @@ logs/**.raptor_tree_cache/
 .reference_deps/
 .reference_models/
 .raptor_reference_cache/
+
+# ETC smoke environment
+.venv-etc/
