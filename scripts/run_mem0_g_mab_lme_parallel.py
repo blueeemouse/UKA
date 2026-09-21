@@ -81,6 +81,11 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True)
     parser.add_argument("--data-path", default=str(DEFAULT_DATA))
+    parser.add_argument(
+        "--sample-ids",
+        default=None,
+        help="Optional comma-separated sample IDs to select from the input dataset.",
+    )
     parser.add_argument("--output-dir", default=str(RESULTS_ROOT))
     parser.add_argument("--run-id", default=None)
     parser.add_argument("--ports", default="8007,8012")
@@ -358,6 +363,15 @@ def main() -> int:
     if 8011 in ports:
         raise ValueError("Port 8011 is unavailable")
     records = _load_records(Path(args.data_path).resolve())
+    if args.sample_ids:
+        requested_ids = [item.strip() for item in args.sample_ids.split(",") if item.strip()]
+        if len(requested_ids) != len(set(requested_ids)):
+            raise ValueError("--sample-ids must not contain duplicates")
+        by_id = {item["sample_id"]: item for item in records}
+        missing = [sample_id for sample_id in requested_ids if sample_id not in by_id]
+        if missing:
+            raise ValueError(f"Requested sample IDs are missing from input: {missing}")
+        records = [by_id[sample_id] for sample_id in requested_ids]
     if sum(shard_sizes) != len(records):
         raise ValueError(
             f"shard-sizes sum to {sum(shard_sizes)}, but input contains {len(records)} samples"
