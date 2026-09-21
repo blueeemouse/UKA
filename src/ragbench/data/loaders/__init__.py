@@ -3,6 +3,8 @@
 from .bamboogle import load_bamboogle
 from .frames import load_frames
 from .hotpotqa import load_hotpotqa
+from .locomo import load_locomo
+from .memoryagentbench_longmemeval_s import load_memoryagentbench_longmemeval_s
 from .msrs import load_msrs_story, load_msrs_story_corpus
 from .multihoprag import load_multihoprag, load_multihoprag_corpus
 from .natural_questions import load_natural_questions
@@ -14,6 +16,8 @@ __all__ = [
     "load_bamboogle",
     "load_frames",
     "load_hotpotqa",
+    "load_locomo",
+    "load_memoryagentbench_longmemeval_s",
     "load_msrs_story",
     "load_msrs_story_corpus",
     "load_multihoprag",

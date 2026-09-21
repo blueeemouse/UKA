@@ -1,0 +1,5 @@
+name: locomo
+description: LOCOMO conversational memory benchmark.
+loader: ragbench.data.loaders.locomo:load_locomo
+config:
+  path: /raid5/zhiyangli/benchmark/locomo/data/locomo10.json
