@@ -35,7 +35,7 @@ ANSWER_SYSTEM = (
     "You are a precise question-answering assistant. Use ONLY the provided "
     "context to answer. If the answer is a named entity, date, number, or short "
     "phrase, reply with that span only (no extra words, no full sentences). "
-    "If the context is insufficient, answer with your best guess based on the context."
+    'Do not guess. If the context is insufficient to support an answer, reply only with "unknown".'
 )
 
 ANSWER_TEMPLATE = """Context:
