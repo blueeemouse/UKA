@@ -56,6 +56,11 @@ def _load_ref_config(section: dict[str, Any], base_dir: Path) -> dict[str, Any]:
     return payload
 
 
+def _symbol(path: str):
+    module_name, symbol_name = path.split(":", 1)
+    return getattr(importlib.import_module(module_name), symbol_name)
+
+
 def _load_samples(dataset_payload: dict[str, Any], dataset_config: dict[str, Any]):
     loader_ref = dataset_payload.get("loader")
     if not loader_ref or ":" not in str(loader_ref):
@@ -180,6 +185,8 @@ def main() -> int:
     embedder_payload = _load_ref_config(experiment["embedder"], ROOT)
 
     method_config = dict(method_payload.get("config") or {})
+    method_cls = _symbol(str(method_payload["class"])) if method_payload.get("class") else RAPTOR
+    config_cls = _symbol(str(method_payload["config_class"])) if method_payload.get("config_class") else RAPTORConfig
     dataset_config = dict(dataset_payload.get("config") or {})
     llm_config = dict(llm_payload.get("config") or {})
     embedder_config = dict(embedder_payload.get("config") or {})
@@ -271,10 +278,10 @@ def main() -> int:
             f"(model={summary_llm_config.get('model')})"
         )
         summary_llm = LocalVLLMClient(**summary_llm_config)
-    method = RAPTOR(
+    method = method_cls(
         embedding_model=embedding_model,
         answer_llm=answer_llm,
-        config=RAPTORConfig(**method_config),
+        config=config_cls(**method_config),
         summary_llm=summary_llm,
     )
 

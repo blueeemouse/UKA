@@ -68,7 +68,19 @@ class RAPTORConfig:
     temperature: float = 0.0
     preselect_top_docs: int | None = None
     embedding_batch_size: int = 32
+    # Keep answer prompting configurable so QA adapters can reproduce the
+    # original/main-branch RAPTOR reader without changing the default memory
+    # benchmark prompt.
+    qa_system_prompt: str = QA_SYSTEM
+    qa_prompt_template: str = QA_TEMPLATE
     metadata: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class RAPTORSourceReadConfig(RAPTORConfig):
+    """I03: retrieve summaries with RAPTOR, then read descendant leaves."""
+
+    method_name: str = "raptor_i03_source_read"
 
 
 @dataclass
@@ -373,12 +385,12 @@ class RAPTOR(RAGMethod):
                 max_tokens: int | None = None,
                 stop_sequence: str | None = None,
             ) -> str:
-                prompt = QA_TEMPLATE.format(context=context, question=question)
+                prompt = self_config.qa_prompt_template.format(context=context, question=question)
                 self.last_prompt = prompt
                 started = time.perf_counter()
                 response = answer_llm.complete(
                     prompt,
-                    system=QA_SYSTEM,
+                    system=self_config.qa_system_prompt,
                     max_tokens=self_config.answer_max_tokens,
                     temperature=self_config.temperature,
                     stop=[stop_sequence] if stop_sequence else None,
@@ -454,6 +466,7 @@ class RAPTOR(RAGMethod):
             cache_dir = cache_dir / _safe_cache_component(self.config.cache_namespace)
         stem = f"{_safe_cache_component(sample.sample_id or sample.qid)}__{digest[:16]}"
         return cache_dir / f"{stem}.pkl", cache_dir / f"{stem}.json", digest
+
 
     @staticmethod
     def _read_cache_metadata(metadata_path: Path) -> dict[str, Any]:
@@ -654,6 +667,27 @@ class RAPTOR(RAGMethod):
         memo[node_index] = result
         return result
 
+    @staticmethod
+    def _source_mapping_info(source_ids: list[str]) -> dict[str, Any]:
+        """Describe the quality and ambiguity of heuristic leaf-source mapping."""
+        match_count = len(source_ids)
+        if match_count == 0:
+            status = "unmapped"
+            issue = "empty"
+        elif match_count == 1:
+            status = "heuristic_single_match"
+            issue = None
+        else:
+            status = "heuristic_multi_match"
+            issue = "multiple"
+        return {
+            "quality": "heuristic_text_match",
+            "status": status,
+            "ambiguous": match_count != 1,
+            "issue": issue,
+            "match_count": match_count,
+        }
+
     def _retrieved_documents(self, layer_information: Any) -> list[Document]:
         tree = getattr(self._ra, "tree", None)
         all_nodes = getattr(tree, "all_nodes", {}) if tree is not None else {}
@@ -678,6 +712,7 @@ class RAPTOR(RAGMethod):
                         "raptor_node_index": node_index,
                         "layer_number": layer,
                         "source_doc_ids": source_ids,
+                        "source_doc_mapping": self._source_mapping_info(source_ids),
                         "provenance": "approximate_tree_node_mapping",
                     },
                 )
@@ -727,6 +762,247 @@ class RAPTOR(RAGMethod):
                 "retrieved_node_count": len(retrieved_docs),
                 "effective_query_top_k": query_top_k,
                 "query_qid": query.qid,
+            },
+        )
+        return Answer(text=answer_text), trace
+
+
+class RAPTORSourceRead(RAPTOR):
+    """RAPTOR I03 with source-leaf evidence substitution at answer time."""
+
+    name = "raptor_i03_source_read"
+
+    def __init__(self, *args: Any, config: RAPTORSourceReadConfig | None = None, **kwargs: Any):
+        selected_config = config or RAPTORSourceReadConfig()
+        if selected_config.leaf_only:
+            raise ValueError("RAPTOR Source-Read cannot use leaf_only; it must reuse the original tree")
+        if not selected_config.collapse_tree:
+            raise ValueError("RAPTOR Source-Read requires collapse_tree=true")
+        super().__init__(*args, config=selected_config, **kwargs)
+
+    @staticmethod
+    def _descendant_leaves(tree: Any, node: Any) -> list[Any]:
+        children = sorted(int(index) for index in (getattr(node, "children", set()) or []))
+        if not children:
+            return [node]
+        leaves: list[Any] = []
+        for child_index in children:
+            child = tree.all_nodes.get(child_index)
+            if child is not None:
+                leaves.extend(RAPTORSourceRead._descendant_leaves(tree, child))
+        return leaves
+
+    @staticmethod
+    def _node_embedding(node: Any, model_name: str) -> np.ndarray | None:
+        embeddings = getattr(node, "embeddings", {}) or {}
+        value = embeddings.get(model_name)
+        if value is None and embeddings:
+            value = next(iter(embeddings.values()))
+        if value is None:
+            return None
+        vector = np.asarray(value, dtype=np.float32)
+        return vector if vector.ndim == 1 and vector.size else None
+
+    @staticmethod
+    def _cosine_similarity(left: np.ndarray, right: np.ndarray) -> float:
+        denominator = float(np.linalg.norm(left) * np.linalg.norm(right))
+        if denominator == 0.0:
+            return 0.0
+        return float(np.dot(left, right) / denominator)
+
+    def _rank_descendant_leaves(
+        self, summary_node: Any, query_embedding: np.ndarray
+    ) -> tuple[list[Any], dict[int, float]]:
+        tree = self._ra.tree
+        leaves = self._descendant_leaves(tree, summary_node)
+        model_name = self._ra.retriever.context_embedding_model
+        scored: list[tuple[float, int, Any]] = []
+        scores: dict[int, float] = {}
+        for leaf in leaves:
+            embedding = self._node_embedding(leaf, model_name)
+            score = self._cosine_similarity(query_embedding, embedding) if embedding is not None else 0.0
+            scores[int(leaf.index)] = score
+            scored.append((score, int(leaf.index), leaf))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        return [item[2] for item in scored], scores
+
+    def _source_read_evidence(
+        self, question: str, layer_information: list[dict[str, Any]]
+    ) -> tuple[str, list[Document], dict[str, Any]]:
+        tree = self._ra.tree
+        tokenizer = self._ra.retriever.tokenizer
+        budget = int(self.config.retrieval_max_tokens)
+        used_tokens = 0
+        selected_nodes: list[Any] = []
+        selected_docs: list[Document] = []
+        selected_indices: set[int] = set()
+        dropped_indices: list[int] = []
+        partial_leaf: dict[str, Any] | None = None
+        hit_records: list[dict[str, Any]] = []
+        source_mapping_audit: list[dict[str, Any]] = []
+        source_memo: dict[int, list[str]] = {}
+        query_embedding = np.asarray(
+            self._ra.retriever.create_embedding(question), dtype=np.float32
+        )
+        duplicate_removed = 0
+
+        for hit_position, item in enumerate(layer_information or []):
+            node_index = int(item["node_index"])
+            hit_node = tree.all_nodes.get(node_index)
+            if hit_node is None:
+                continue
+            descendants, scores = self._rank_descendant_leaves(hit_node, query_embedding)
+            is_leaf_hit = not (getattr(hit_node, "children", set()) or [])
+            candidates = [hit_node] if is_leaf_hit else descendants
+            candidate_indices = [int(node.index) for node in candidates]
+            selected_for_hit: list[int] = []
+            dedup_skipped_indices: list[int] = []
+            for leaf in candidates:
+                leaf_index = int(leaf.index)
+                if leaf_index in selected_indices:
+                    duplicate_removed += 1
+                    dedup_skipped_indices.append(leaf_index)
+                    continue
+                if used_tokens >= budget:
+                    dropped_indices.extend(
+                        index for index in candidate_indices if index not in selected_indices
+                    )
+                    break
+                leaf_text = str(getattr(leaf, "text", ""))
+                leaf_tokens = list(tokenizer.encode(leaf_text))
+                remaining = budget - used_tokens
+                emitted_text = leaf_text
+                was_partial = False
+                if len(leaf_tokens) > remaining:
+                    if remaining <= 0:
+                        dropped_indices.append(leaf_index)
+                        break
+                    emitted_text = tokenizer.decode(leaf_tokens[:remaining]).strip()
+                    used_tokens = budget
+                    was_partial = True
+                    partial_leaf = {
+                        "node_index": leaf_index,
+                        "original_tokens": len(leaf_tokens),
+                        "used_tokens": remaining,
+                    }
+                else:
+                    used_tokens += len(leaf_tokens)
+                selected_indices.add(leaf_index)
+                selected_nodes.append(leaf)
+                selected_for_hit.append(leaf_index)
+                mapping_info = self._source_mapping_info(
+                    self._node_source_ids(leaf, source_memo)
+                )
+                source_mapping_audit.append(
+                    {
+                        "leaf_index": leaf_index,
+                        "source_doc_ids": self._node_source_ids(leaf, source_memo),
+                        **mapping_info,
+                    }
+                )
+                selected_docs.append(
+                    Document(
+                        doc_id=f"raptor:leaf:{leaf_index}",
+                        title=f"RAPTOR source leaf {leaf_index}",
+                        text=emitted_text,
+                        metadata={
+                            "raptor_node_index": leaf_index,
+                            "source_summary_node_index": node_index,
+                            "source_summary_hit_position": hit_position,
+                            "source_doc_ids": self._node_source_ids(leaf, source_memo),
+                            "source_doc_mapping": mapping_info,
+                            "retrieval_key_score_within_summary": scores.get(leaf_index),
+                            "provenance": "raptor_descendant_leaf",
+                        },
+                    )
+                )
+                if was_partial:
+                    dropped_indices.extend(
+                        index for index in candidate_indices if index not in selected_indices
+                    )
+                    break
+            hit_records.append(
+                {
+                    "hit_position": hit_position,
+                    "summary_node_index": node_index,
+                    "summary_layer": item.get("layer_number"),
+                    "hit_was_leaf": is_leaf_hit,
+                    "descendant_leaf_indices": [int(node.index) for node in descendants],
+                    "candidate_leaf_indices_in_rank_order": candidate_indices,
+                    "selected_leaf_indices": selected_for_hit,
+                    "dedup_skipped_indices": dedup_skipped_indices,
+                    "candidate_scores": {str(index): score for index, score in scores.items()},
+                }
+            )
+
+        dropped_indices = list(dict.fromkeys(dropped_indices))
+        context = "\n\n".join(document.text for document in selected_docs)
+        audit = {
+            "source_read_mode": "descendant_leaf_substitution",
+            "source_read_retrieval_preserved": True,
+            "source_read_hit_node_count": len(layer_information or []),
+            "source_read_selected_leaf_indices": [int(node.index) for node in selected_nodes],
+            "source_read_dropped_leaf_indices": dropped_indices,
+            "source_read_sent_leaf_count": len(selected_docs),
+            "source_read_duplicate_removed_count": duplicate_removed,
+            "source_read_source_mapping_audit": source_mapping_audit,
+            "source_read_context_tokens": used_tokens,
+            "source_read_token_budget": budget,
+            "source_read_partial_leaf": partial_leaf,
+            "source_read_hit_records": hit_records,
+        }
+        return context, selected_docs, audit
+
+    def answer(self, query: Query) -> tuple[Answer, Trace]:
+        if self._ra is None or self._sample is None:
+            raise RuntimeError("RAPTOR prepare_sample must be called before answer")
+        started = time.perf_counter()
+        before_answer = self._usage.snapshot()
+        tree = getattr(self._ra, "tree", None)
+        all_nodes = getattr(tree, "all_nodes", {}) if tree is not None else {}
+        query_top_k = self.config.top_k or len(all_nodes)
+        if query_top_k < 1:
+            raise RuntimeError("RAPTOR tree has no nodes available for retrieval")
+
+        # This is the original RAPTOR collapsed retrieval call. No global leaf
+        # search is performed; source leaves are selected only below these hits.
+        _summary_context, layer_information = self._ra.retriever.retrieve(
+            query.question,
+            top_k=query_top_k,
+            max_tokens=self.config.retrieval_max_tokens,
+            collapse_tree=True,
+            return_layer_information=True,
+        )
+        context, retrieved_docs, source_read_audit = self._source_read_evidence(
+            query.question, layer_information
+        )
+        qa_prompt_before = getattr(self._qa_model, "last_prompt", None)
+        response = self._qa_model.answer_question(context, query.question, max_tokens=self.config.answer_max_tokens)
+        answer_usage = self._usage.delta(before_answer)
+        answer_text = str(response or "").strip()
+        trace = Trace(
+            retrieved_docs=retrieved_docs,
+            prompt=getattr(self._qa_model, "last_prompt", None) or qa_prompt_before,
+            raw_completion=answer_text,
+            token_usage=answer_usage,
+            latency_ms=round((time.perf_counter() - started) * 1000, 3),
+            extra={
+                **self._prepare_meta,
+                "answer_usage": answer_usage,
+                "tree_build_usage": {
+                    "prompt_tokens": self._tree_usage[0],
+                    "completion_tokens": self._tree_usage[1],
+                },
+                "cumulative_usage": {
+                    "prompt_tokens": self._usage.prompt_tokens,
+                    "completion_tokens": self._usage.completion_tokens,
+                },
+                "layer_information": layer_information,
+                "retrieved_node_count": len(retrieved_docs),
+                "retrieved_summary_node_count": len(layer_information),
+                "effective_query_top_k": query_top_k,
+                "query_qid": query.qid,
+                **source_read_audit,
             },
         )
         return Answer(text=answer_text), trace

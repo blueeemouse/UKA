@@ -1,5 +1,37 @@
 # RAPTOR
 
+## 2026-09-17：时间戳输入的 7B controller 命令
+
+RAPTOR 默认使用 `8006–8010`，每个 sample 由一个端口完整负责：
+
+```bash
+.venv/bin/python -u scripts/run_memory_parallel.py --method raptor --dataset locomo --config configs/experiments/raptor_locomo.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id raptor__locomo__qwen25-7b__ctx-ts-v1__20260917-single-gpu --input-version ctx-ts-v1 --worker-gpu 7
+.venv/bin/python -u scripts/run_memory_parallel.py --method raptor --dataset mab_lme --config configs/experiments/raptor_mab_lme.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id raptor__mab_lme__qwen25-7b__ctx-ts-v1__20260917-single-gpu --input-version ctx-ts-v1 --worker-gpu 7
+```
+
+Tree artifacts: `artifacts/raptor/{dataset}/ctx-ts-v1/raptor-trees/`；merged rows contain stable `artifact_id`, e.g. `raptor__locomo__ctx-ts-v1__conv-26`。
+最终有效 run 的两个可复用 tree 根目录为：
+
+```text
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/artifacts/raptor/locomo/ctx-ts-v1/raptor-trees/
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/artifacts/raptor/mab_lme/ctx-ts-v1/raptor-trees/
+```
+
+本次 timestamped-input run 的 tree 也已完整保存：LOCOMO 为 `10/10` 棵、MAB-LME 为 `5/5` 棵，
+每棵 tree 均有成对的 `.pkl` 和 `.json` 文件。对应的 prepare 开销（来自 run metrics）为：
+
+| Dataset | Samples | Prepare latency | Prepare tokens | Prepare errors |
+|---|---:|---:|---:|---:|
+| LOCOMO | 10 | 1,203s（20.1min） | 529,085 | 0 |
+| MAB-LME | 5 | 4,388s（73.1min） | 2,598,293 | 0 |
+
+对应 metrics 为：
+
+```text
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/metrics/raptor__locomo__qwen25-7b__ctx-ts-v1__20260917-single-gpu.json
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/metrics/raptor__mab_lme__qwen25-7b__ctx-ts-v1__20260917-single-gpu.json
+```
+
 ## 当前实现口径（2026-09-14）
 
 RAPTOR 已接入当前 memory benchmark runner，正式运行入口是：

@@ -6,7 +6,12 @@ import numpy as np
 
 from ragbench.core.types import Document, Query, Sample
 from ragbench.llm.base import LLMClient, LLMResponse
-from ragbench.methods.structure.raptor import RAPTOR, RAPTORConfig
+from ragbench.methods.structure.raptor import (
+    RAPTOR,
+    RAPTORConfig,
+    RAPTORSourceRead,
+    RAPTORSourceReadConfig,
+)
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -179,3 +184,66 @@ def test_raptor_tree_cache_isolated_by_experiment_namespace(tmp_path: Path) -> N
 
     assert local_path is not None and bench_path is not None
     assert local_path[0].parent != bench_path[0].parent
+
+
+def test_raptor_source_read_uses_only_hit_descendant_leaves_and_records_budget():
+    class Tokenizer:
+        def encode(self, text):
+            return text.split()
+
+        def decode(self, tokens):
+            return " ".join(tokens)
+
+    class Retriever:
+        context_embedding_model = "EMB"
+        tokenizer = Tokenizer()
+
+        def __init__(self):
+            self.embedding_calls = 0
+
+        def create_embedding(self, question):
+            self.embedding_calls += 1
+            return [1.0, 0.0]
+
+    class Node:
+        def __init__(self, index, text, children=(), embedding=(1.0, 0.0)):
+            self.index = index
+            self.text = text
+            self.children = set(children)
+            self.embeddings = {"EMB": np.asarray(embedding, dtype=np.float32)}
+
+    leaves = {
+        1: Node(1, "source text", embedding=(1.0, 0.0)),
+        2: Node(2, "other fact", embedding=(0.0, 1.0)),
+        4: Node(4, "unrelated global leaf", embedding=(1.0, 0.0)),
+    }
+    tree = type("Tree", (), {"all_nodes": {**leaves, 3: Node(3, "summary", (1, 2))}})()
+    method = object.__new__(RAPTORSourceRead)
+    method.config = RAPTORSourceReadConfig(retrieval_max_tokens=5)
+    retriever = Retriever()
+    method._ra = type("RA", (), {"tree": tree, "retriever": retriever})()
+    method._docs = [Document("source-1", "source text")]
+
+    context, docs, audit = method._source_read_evidence(
+        "question",
+        [
+            {"node_index": 3, "layer_number": 1},
+            {"node_index": 1, "layer_number": 0},
+        ],
+    )
+
+    assert [doc.doc_id for doc in docs] == ["raptor:leaf:1", "raptor:leaf:2"]
+    assert "unrelated global leaf" not in context
+    assert audit["source_read_hit_node_count"] == 2
+    assert audit["source_read_selected_leaf_indices"] == [1, 2]
+    assert audit["source_read_sent_leaf_count"] == 2
+    assert audit["source_read_duplicate_removed_count"] == 1
+    assert audit["source_read_token_budget"] == 5
+    assert audit["source_read_hit_records"][0]["descendant_leaf_indices"] == [1, 2]
+    assert audit["source_read_hit_records"][1]["dedup_skipped_indices"] == [1]
+    assert retriever.embedding_calls == 1
+    mapping = audit["source_read_source_mapping_audit"]
+    assert mapping[0]["status"] == "heuristic_single_match"
+    assert mapping[0]["ambiguous"] is False
+    assert mapping[1]["status"] == "unmapped"
+    assert mapping[1]["issue"] == "empty"
