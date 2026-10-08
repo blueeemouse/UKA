@@ -73,6 +73,7 @@ class MemoryBankConfig:
     memory_llm_model: str = "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"
     memory_llm_api_key: str = "EMPTY"
     memory_llm_base_url: str = "http://localhost:8000/v1"
+    memory_llm_extra_body: dict[str, Any] | None = None
     memory_embedding_model: str = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
     memory_embedding_dim: int = 384
     answer_max_tokens: int = 128
@@ -144,6 +145,7 @@ class MemoryBankMemoryMethod(RAGMethod):
             temperature=self.config.memory_llm_temperature,
             max_tokens=400,
             timeout=60,
+            extra_body=self.config.memory_llm_extra_body or None,
         )
         try:
             return str(response.choices[0].message.content).strip()

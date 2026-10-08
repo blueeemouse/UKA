@@ -100,6 +100,7 @@ class MemoryBankDocumentQAMethod(MemoryBankMemoryMethod):
             temperature=self.config.memory_llm_temperature,
             max_tokens=self.config.summary_max_tokens,
             timeout=60,
+            extra_body=self.config.memory_llm_extra_body or None,
         )
         try:
             return str(response.choices[0].message.content).strip()
