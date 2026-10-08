@@ -874,3 +874,17 @@ CUDA_VISIBLE_DEVICES=7 .venv-mem0/bin/python -u scripts/run_document_qa_memory.p
   --llm-base-url http://localhost:8006/v1 \
   --memory-llm-base-url http://localhost:8006/v1
 ```
+
+## 2026-10-03：Qwen3.5-27B 八 benchmark 串行队列（8013，GPU4 embedding）
+
+本轮使用 `.venv-mem0`，本地 `all-MiniLM-L6-v2` embedding 绑定物理 GPU4；answer LLM
+和 MemoryOS 内部 memory LLM 均使用 8013 的 `qwen35-27b`，所有 run 关闭 thinking。
+GPU4 只承担 embedding，8013 的 Qwen3.5-27B tensor-parallel 服务仍使用 GPU3/5/6/7。
+LoCoMo runner 使用新增的 `--disable-thinking` 参数；Document-QA 显式使用
+`Qwen3.5-27B` tokenizer，避免沿用 Qwen2.5 tokenizer。
+
+已启动 session：`memoryos-qwen35-27b-8013`。队列顺序为：LoCoMo、MAB-LME、
+2WikiMultihopQA-dev、HotpotQA、GraphRAG-Bench Medical、GraphRAG-Bench Novel、
+NQ-REAR、MSRS-Story。所有 run 的结果目录为
+`/raid5/zhiyangli/LLM-KnowledgeArena-Results`，run ID 使用
+`memoryos*__qwen35-27b__8013__gpu4__20261003` 前缀。

@@ -48,6 +48,9 @@ class MemoryOSConfig:
     top_k: int = 10
     short_term_capacity: int = 1
     mid_term_capacity: int = 2000
+    # Keep the native MemoryOS selector for the baseline. I10 changes only
+    # this selector to retain the most recently written session.
+    retention_policy: str = "lfu"
     queue_capacity: int = 10
     # Memory-in searches up to five mid-term sessions before collecting pages.
     session_top_k: int = 5
@@ -61,6 +64,7 @@ class MemoryOSConfig:
     memory_llm_model: str = "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"
     memory_llm_api_key: str = "EMPTY"
     memory_llm_base_url: str = "http://localhost:8000/v1"
+    memory_llm_extra_body: dict[str, Any] | None = None
     memory_llm_max_tokens: int = 512
     memory_embedding_model: str = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
     answer_max_tokens: int = 128
@@ -110,6 +114,8 @@ class _SessionRecord:
     N_visit: int = 0
     H_segment: float = 0.0
     timestamp: str = ""
+    # Monotonic write order, distinct from query access time/heat.
+    last_write_sequence: int = 0
     access_count: int = 0
     last_visit_time: str = ""
 
@@ -236,6 +242,7 @@ class _MemoryOSRuntime:
         self.next_message_index = 1
         self.next_page_index = 1
         self.next_session_index = 1
+        self.next_write_sequence = 1
         self.short_term_memory: list[_ShortTermMessage] = []
         self.sessions: dict[str, _SessionRecord] = {}
         self.access_frequency: dict[str, int] = {}
@@ -245,6 +252,12 @@ class _MemoryOSRuntime:
         self.knowledge_base: list[_KnowledgeEntry] = []
         self.assistant_knowledge: list[_KnowledgeEntry] = []
         self.last_evicted_page_id: str | None = None
+        self.eviction_events: list[dict[str, Any]] = []
+        if self.config.retention_policy not in {"lfu", "recency"}:
+            raise ValueError(
+                "MemoryOS retention_policy must be 'lfu' or 'recency', "
+                f"got {self.config.retention_policy!r}"
+            )
 
     def _timestamp_now(self) -> str:
         return datetime.utcnow().replace(microsecond=0).strftime("%Y-%m-%d %H:%M:%S")
@@ -267,6 +280,11 @@ class _MemoryOSRuntime:
         self.next_session_index += 1
         return value
 
+    def _next_write_sequence(self) -> int:
+        value = self.next_write_sequence
+        self.next_write_sequence += 1
+        return value
+
     def _embed(self, text: str) -> list[float]:
         return _normalize(self.embedder.encode([text], convert_to_numpy=True)[0])
 
@@ -277,6 +295,7 @@ class _MemoryOSRuntime:
             messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             temperature=temperature,
             max_tokens=max_tokens,
+            extra_body=self.config.memory_llm_extra_body or None,
         )
         self.llm_call_count += 1
         self.llm_latency_ms += (time.perf_counter() - started) * 1000.0
@@ -384,6 +403,7 @@ class _MemoryOSRuntime:
 
     def _insert_pages(self, summary: str, keywords: list[str], pages: list[_PageRecord]) -> None:
         embedding = self._embed(summary)
+        write_sequence = self._next_write_sequence()
         best_id = None
         best_similarity = -1.0
         for session_id, session in self.sessions.items():
@@ -400,6 +420,7 @@ class _MemoryOSRuntime:
             if best_similarity + topic_overlap >= self.config.topic_similarity_threshold:
                 session.details.extend(pages)
                 session.L_interaction += len(pages)
+                session.last_write_sequence = write_sequence
                 now = self._timestamp_now()
                 session.timestamp = now
                 session.last_visit_time = now
@@ -414,15 +435,42 @@ class _MemoryOSRuntime:
             details=list(pages),
             L_interaction=len(pages),
             timestamp=self._timestamp_now(),
+            last_write_sequence=write_sequence,
             last_visit_time=self._timestamp_now(),
         )
         session.H_segment = _segment_heat(session)
         self.sessions[session_id] = session
         self.access_frequency[session_id] = 0
         if len(self.sessions) > self.config.mid_term_capacity:
-            lfu = min(self.access_frequency, key=self.access_frequency.get)
-            self.sessions.pop(lfu, None)
-            self.access_frequency.pop(lfu, None)
+            if self.config.retention_policy == "recency":
+                victim_id = min(
+                    self.sessions.values(),
+                    key=lambda item: (item.last_write_sequence, item.id),
+                ).id
+            else:
+                # Preserve the native baseline exactly: Python's stable dict
+                # order resolves equal LFU counts by insertion order.
+                victim_id = min(self.access_frequency, key=self.access_frequency.get)
+            victim = self.sessions[victim_id]
+            self.eviction_events.append(
+                {
+                    "retention_policy": self.config.retention_policy,
+                    "capacity": self.config.mid_term_capacity,
+                    "victim_session_id": victim.id,
+                    "victim_last_write_sequence": victim.last_write_sequence,
+                    "victim_timestamp": victim.timestamp,
+                    "victim_access_count": self.access_frequency.get(victim_id, 0),
+                    "victim_heat": victim.H_segment,
+                    "victim_source_ids": _dedupe(
+                        [source_id for page in victim.details for source_id in page.source_ids]
+                    ),
+                    "surviving_session_ids": [
+                        session_id for session_id in self.sessions if session_id != victim_id
+                    ],
+                }
+            )
+            self.sessions.pop(victim_id, None)
+            self.access_frequency.pop(victim_id, None)
 
     def _add_knowledge(self, collection: list[_KnowledgeEntry], text: str, source_ids: list[str]) -> None:
         cleaned = text.strip()
@@ -747,6 +795,10 @@ class MemoryOSMemoryMethod(RAGMethod):
             "prepare_llm_prompt_tokens": memory_prompt_tokens,
             "prepare_llm_completion_tokens": memory_completion_tokens,
             "prepare_llm_total_tokens": memory_total_tokens,
+            "retention_policy": self.config.retention_policy,
+            "mid_term_capacity": self.config.mid_term_capacity,
+            "mid_term_eviction_count": len(self._runtime.eviction_events),
+            "mid_term_eviction_events": list(self._runtime.eviction_events),
         }
 
     def _docs_from_retrieval(self, retrieval: dict[str, Any]) -> list[Document]:

@@ -35,6 +35,8 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--config", required=True, help="Experiment YAML path.")
     parser.add_argument("--data-path", default=None, help="Override LOCOMO raw JSON path.")
     parser.add_argument("--n-samples", type=int, default=None, help="Override sample count.")
+    parser.add_argument("--max-turns", type=int, default=None, help="Pilot limit on conversation turns per sample.")
+    parser.add_argument("--max-questions", type=int, default=None, help="Pilot limit on QA items per sample.")
     parser.add_argument("--output-dir", default=None, help="Override output directory.")
     parser.add_argument("--run-id", default=None, help="Override run id.")
     parser.add_argument("--llm-model", default=None, help="Override final answer LLM model.")
@@ -42,6 +44,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--llm-api-key", default=None, help="Override final answer LLM API key.")
     parser.add_argument("--memory-llm-model", default=None, help="Override memory LLM model.")
     parser.add_argument("--memory-llm-base-url", default=None, help="Override memory LLM base URL.")
+    parser.add_argument("--disable-thinking", action="store_true", help="Disable Qwen3.5 thinking for answer and memory calls.")
     return parser.parse_args()
 
 
@@ -76,6 +79,10 @@ def main() -> int:
         method_config["memory_llm_model"] = args.memory_llm_model
     if args.memory_llm_base_url:
         method_config["memory_llm_base_url"] = args.memory_llm_base_url
+    if args.disable_thinking:
+        thinking_body = {"enable_thinking": False, "chat_template_kwargs": {"enable_thinking": False}}
+        llm_config["extra_body"] = thinking_body
+        method_config["memory_llm_extra_body"] = thinking_body
     output_dir = Path(args.output_dir or experiment.get("output_dir") or ROOT / "results")
     seed = int(experiment.get("seed", 42) or 42)
     top_k = int(method_config["top_k"]) if method_config.get("top_k") is not None else None
@@ -88,10 +95,25 @@ def main() -> int:
     torch_seed_info = _set_torch_seed(seed)
     print(f"Loading LOCOMO samples from {dataset_config['path']}")
     samples = load_locomo(dataset_config["path"], n_samples=dataset_config.get("n_samples"))
+    if args.max_turns is not None:
+        for sample in samples:
+            sample.conversation_turns = sample.conversation_turns[: args.max_turns]
+    if args.max_questions is not None:
+        for sample in samples:
+            sample.qa_items = sample.qa_items[: args.max_questions]
     print(f"Loaded {len(samples)} samples")
     answer_llm = LocalVLLMClient(**llm_config)
     method = MemoryOSMemoryMethod(config=MemoryOSConfig(**method_config), answer_llm=answer_llm)
-    metrics = run_memory_benchmark(method, samples, output_dir=output_dir, run_id=str(run_id), include_categories=include_categories, save_traces=True, progress=True)
+    metrics = run_memory_benchmark(
+        method,
+        samples,
+        output_dir=output_dir,
+        run_id=str(run_id),
+        include_categories=include_categories,
+        max_questions=args.max_questions,
+        save_traces=True,
+        progress=True,
+    )
     _write_resolved_config(output_dir, str(run_id), experiment=experiment, run_config={"config_path": str(experiment_path), "output_dir": str(output_dir), "save_traces": True, "progress": True, "seed": seed, "torch_seed": torch_seed_info, "include_categories": sorted(include_categories) if include_categories else None, "invocation": _run_invocation(), "git": {"root": _git_info(ROOT)}}, method_config=method_config, dataset_config=dataset_config, llm_config=llm_config, embedder_config=embedder_config)
     print(metrics)
     return 0
