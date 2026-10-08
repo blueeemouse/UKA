@@ -72,6 +72,7 @@ async def process_document_qa_sample(
     llm_model: str,
     answer_max_tokens: int,
     *,
+    answer_extra_body: dict[str, Any] | None = None,
     answer_prompt_template: str = DOCUMENT_QA_ANSWER_PROMPT,
     answer_system_prompt: str = DOCUMENT_QA_SYSTEM_PROMPT,
     ingest_tokenizer=None,
@@ -81,6 +82,7 @@ async def process_document_qa_sample(
     context_limits: dict[str, int | None] | None = None,
     load_existing_graph: bool = False,
     loaded_group_ids: set[str] | None = None,
+    context_renderer: Any | None = None,
 ):
     from graphiti_core.nodes import EpisodeType
 
@@ -174,7 +176,12 @@ async def process_document_qa_sample(
     search_config = build_search_config(retrieval_top_k, include_communities=False)
     results = await graphiti.search_(sample.question, config=search_config, group_ids=[sample_id])
     search_ms = (time.perf_counter() - search_t0) * 1000.0
-    context = search_ctx(results, **(context_limits or {}))
+    rendered_context = context_renderer.render(results) if context_renderer is not None else None
+    context = (
+        rendered_context.text
+        if rendered_context is not None
+        else search_ctx(results, **(context_limits or {}))
+    )
     docs = extract_docs(results)
     episode_groups = [
         [name[len("Document "):]]
@@ -191,6 +198,7 @@ async def process_document_qa_sample(
             messages=[{"role": "system", "content": answer_system_prompt}, {"role": "user", "content": prompt}],
             max_tokens=answer_max_tokens,
             temperature=0.0,
+            extra_body=answer_extra_body or None,
         )
         pred = str(response.choices[0].message.content or "").strip()
         if response.usage:
@@ -216,6 +224,8 @@ async def process_document_qa_sample(
         "zep_graph_reused": load_existing_graph,
         **ingest_stats,
     }
+    if rendered_context is not None:
+        extra.update(rendered_context.trace_extra)
     if ingestion_budget_summary is not None:
         extra["ingestion_previous_context_budget"] = ingestion_budget_summary
     # Keep sample-scoped Zep aligned with the regular document-QA runners:
@@ -229,7 +239,14 @@ async def process_document_qa_sample(
     return usage, em, f1, answer_ms, ingest_record
 
 
-async def async_run_document_qa(samples, method_config: dict[str, Any], output_dir, run_id: str):
+async def async_run_document_qa(
+    samples,
+    method_config: dict[str, Any],
+    output_dir,
+    run_id: str,
+    *,
+    context_renderer: Any | None = None,
+):
     from openai import AsyncOpenAI
     output_dir.mkdir(parents=True, exist_ok=True)
     for name in ("predictions", "traces", "metrics", "metadata"):
@@ -249,7 +266,7 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
     raw_extraction_budget = method_config.get("extraction_input_budget_tokens")
     extraction_budgeter = (
         _ExtractionPreviousContextBudget(
-            model=model,
+            model=str(method_config.get("ingest_tokenizer_model") or model),
             input_budget_tokens=int(raw_extraction_budget),
         )
         if raw_extraction_budget is not None
@@ -285,6 +302,7 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
                     int(method_config.get("answer_max_tokens", 128)),
                     answer_prompt_template=answer_prompt_template,
                     answer_system_prompt=answer_system_prompt,
+                    answer_extra_body=method_config.get("answer_extra_body"),
                     ingest_tokenizer=ingest_tokenizer,
                     ingest_document_token_budget=(
                         int(ingest_document_token_budget)
@@ -296,6 +314,7 @@ async def async_run_document_qa(samples, method_config: dict[str, Any], output_d
                     context_limits=context_limits,
                     load_existing_graph=loaded_state is not None,
                     loaded_group_ids=loaded_group_ids,
+                    context_renderer=context_renderer,
                 )
                 prompt_tokens += usage["prompt_tokens"]; completion_tokens += usage["completion_tokens"]
                 mf.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
@@ -377,6 +396,7 @@ async def async_run_document_qa_global(
     run_id: str,
     *,
     corpus_scope: str = "subset",
+    context_renderer: Any | None = None,
 ):
     """Run Zep with one Graphiti corpus for all questions in a subset.
 
@@ -413,7 +433,7 @@ async def async_run_document_qa_global(
     raw_extraction_budget = method_config.get("extraction_input_budget_tokens")
     extraction_budgeter = (
         _ExtractionPreviousContextBudget(
-            model=model,
+            model=str(method_config.get("ingest_tokenizer_model") or model),
             input_budget_tokens=int(raw_extraction_budget),
         )
         if raw_extraction_budget is not None
@@ -537,7 +557,16 @@ async def async_run_document_qa_global(
             search_t0 = time.perf_counter()
             results = await graphiti.search_(sample.question, config=search_config, group_ids=[group_id])
             search_ms = (time.perf_counter() - search_t0) * 1000.0
-            context = search_ctx(results, **context_limits)
+            rendered_context = (
+                context_renderer.render(results)
+                if context_renderer is not None
+                else None
+            )
+            context = (
+                rendered_context.text
+                if rendered_context is not None
+                else search_ctx(results, **context_limits)
+            )
             docs = extract_docs(results)
             prompt = answer_prompt_template.format(
                 context=context or "No retrieved documents.",
@@ -555,6 +584,7 @@ async def async_run_document_qa_global(
                     ],
                     max_tokens=int(method_config.get("answer_max_tokens", 128)),
                     temperature=0.0,
+                    extra_body=method_config.get("answer_extra_body") or None,
                 )
                 pred = str(response.choices[0].message.content or "").strip()
                 if response.usage:
@@ -602,6 +632,8 @@ async def async_run_document_qa_global(
                 "zep_reference_time": reference_time.isoformat(),
                 **ingest_stats,
             }
+            if rendered_context is not None:
+                extra.update(rendered_context.trace_extra)
             if ingestion_budget_summary is not None:
                 extra["ingestion_previous_context_budget"] = ingestion_budget_summary
             prediction_row = {

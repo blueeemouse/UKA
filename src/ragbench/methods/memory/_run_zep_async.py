@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,14 @@ ANSWER_USER_PROMPT = """# CONTEXT
 {question}
 
 Answer briefly and directly based only on the context. The answer should be less than 5-6 words."""
+
+NO_TEMPORAL_ANSWER_SYSTEM_PROMPT = """You are a helpful expert assistant answering user questions from retrieved conversation memories.
+Answer briefly and precisely using only the provided context. If the context is insufficient, abstain.
+
+The memories do not encode a structured event timeline or fact-version status.
+Do not infer recency from storage order; answer only what the retrieved text directly supports."""
+
+NO_TEMPORAL_REFERENCE_TIME = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 # Graphiti currently uses RELEVANT_SCHEMA_LIMIT=10 when add_episode() is not
 # given explicit previous_episode_uuids. Keep the same candidate set in this
@@ -145,6 +154,11 @@ def parse_mab_lme_ts(ts: str | None):
     if ts and ts.startswith("Chat Time: "):
         ts = ts[len("Chat Time: ") :]
     return parse_ts(ts)
+
+
+def parse_no_temporal_ts(ts: str | None):
+    """Supply Graphiti's required episode time without encoding event order."""
+    return NO_TEMPORAL_REFERENCE_TIME
 
 
 def search_ctx(
@@ -308,8 +322,12 @@ async def process_sample(
     include_categories: set[str] | None = None,
     skip_community=False,
     answer_max_tokens=128,
+    answer_extra_body: dict[str, Any] | None = None,
     extraction_budgeter: _ExtractionPreviousContextBudget | None = None,
     retrieval_top_k: int = 10,
+    load_existing_graph: bool = False,
+    context_renderer: Any | None = None,
+    maintenance_policy: str = "native",
 ):
     sample_id = sample.sample_id or sample.qid
     speaker_a = str(sample.metadata.get("speaker_a", "Speaker A"))
@@ -317,13 +335,19 @@ async def process_sample(
     mab_lme_compat = bool(sample.metadata.get("mab_lme_compat", False))
     # The flag is set only by the MAB loader. Keep the existing
     # LOCOMO/LongMemEval parsing path unchanged.
-    timestamp_parser = parse_mab_lme_ts if mab_lme_compat else parse_ts
-    reset_graphiti_llm_usage(graphiti)
+    timestamp_parser = (
+        parse_no_temporal_ts
+        if maintenance_policy == "no_temporal_versioning"
+        else (parse_mab_lme_ts if mab_lme_compat else parse_ts)
+    )
+    if not load_existing_graph:
+        reset_graphiti_llm_usage(graphiti)
     t0 = time.perf_counter()
 
     from graphiti_core.nodes import EpisodeType
 
     add_call_count = 0
+    episode_errors: list[dict[str, str]] = []
     ingestion_budget_summary: dict[str, Any] | None = None
     if extraction_budgeter is not None:
         ingestion_budget_summary = {
@@ -334,7 +358,8 @@ async def process_sample(
             "max_current_only_input_tokens": 0,
             "max_request_input_tokens_sent": 0,
         }
-    for turn in sample.conversation_turns:
+    turns = [] if load_existing_graph else sample.conversation_turns
+    for turn in turns:
         content = str(turn.get("content", "")).strip()
         speaker = str(turn.get("speaker", "")).strip()
         if not content or not speaker:
@@ -382,10 +407,16 @@ async def process_sample(
             )
             add_call_count += 1
         except Exception as exc:
+            episode_errors.append(
+                {
+                    "turn_id": str(turn.get("turn_id", "")),
+                    "error": str(exc),
+                }
+            )
             print(f"  [skip] episode {turn.get('turn_id', '')}: {exc}", flush=True)
 
     community_t0 = 0.0
-    if not skip_community:
+    if not load_existing_graph and not skip_community:
         community_t0 = time.perf_counter()
         await graphiti.build_communities(group_ids=[sample_id])
     community_s = time.perf_counter() - community_t0 if community_t0 else 0.0
@@ -395,11 +426,22 @@ async def process_sample(
         "record_type": "ingest",
         "scope": "sample",
         "sample_id": sample_id,
-        "error": None,
+        "error": "episode_errors" if episode_errors else None,
+        "episode_error_count": len(episode_errors),
+        "episode_errors": episode_errors,
+        "graph_reused": load_existing_graph,
         "add_episode_call_count": add_call_count,
         "build_communities_latency_ms": community_s * 1000.0 if not skip_community else 0.0,
         **ingest_stats,
     }
+    if maintenance_policy == "no_temporal_versioning":
+        ingest_record.update(
+            {
+                "temporal_event_time_mode": "disabled",
+                "temporal_reference_time": NO_TEMPORAL_REFERENCE_TIME.isoformat(),
+                "temporal_version_lifecycle": "disabled",
+            }
+        )
 
     sample_prompt_tokens = 0
     sample_completion_tokens = 0
@@ -416,7 +458,8 @@ async def process_sample(
         search_t0 = time.perf_counter()
         results = await graphiti.search_(q, config=search_config, group_ids=[sample_id])
         search_ms = (time.perf_counter() - search_t0) * 1000.0
-        ctx = search_ctx(results)
+        rendered_context = context_renderer.render(results) if context_renderer is not None else None
+        ctx = rendered_context.text if rendered_context is not None else search_ctx(results)
         docs = extract_docs(results)
         episode_source_id_groups: list[list[str]] = [
             [name[5:]]
@@ -428,10 +471,16 @@ async def process_sample(
         if ctx.strip():
             try:
                 llm_t0 = time.perf_counter()
+                system_prompt = (
+                    NO_TEMPORAL_ANSWER_SYSTEM_PROMPT
+                    if maintenance_policy == "no_temporal_versioning"
+                    else ANSWER_SYSTEM_PROMPT
+                )
                 resp = await answer_client.chat.completions.create(
                     model=llm_model,
-                    messages=[{"role": "system", "content": ANSWER_SYSTEM_PROMPT}, {"role": "user", "content": ANSWER_USER_PROMPT.format(context_str=ctx, question=q)}],
+                    messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": ANSWER_USER_PROMPT.format(context_str=ctx, question=q)}],
                     max_tokens=answer_max_tokens, temperature=0.0,
+                    extra_body=answer_extra_body or None,
                 )
                 llm_ms = (time.perf_counter() - llm_t0) * 1000.0
                 pred = resp.choices[0].message.content.strip()
@@ -445,6 +494,7 @@ async def process_sample(
         lat = (time.perf_counter() - at0) * 1000.0
         answer_ms = search_ms + llm_ms
         extra: dict[str, Any] = {
+            "maintenance_policy": maintenance_policy,
             "n_docs": len(docs),
             "prepare_s": prep_s,
             "search_latency_ms": search_ms,
@@ -458,6 +508,8 @@ async def process_sample(
             "n_communities": len(getattr(results, "communities", []) or []),
             "zep_search_limit_per_granularity": retrieval_top_k,
         }
+        if rendered_context is not None:
+            extra.update(rendered_context.trace_extra)
         if episode_source_id_groups:
             extra["episode_source_id_groups"] = episode_source_id_groups
         if ingestion_budget_summary is not None:
@@ -550,6 +602,8 @@ async def async_run(
     run_id: str,
     *,
     include_categories: set[str] | None = None,
+    load_existing_graph: bool = False,
+    context_renderer: Any | None = None,
 ):
     from openai import AsyncOpenAI
 
@@ -557,15 +611,63 @@ async def async_run(
     (output_dir / "traces").mkdir(parents=True, exist_ok=True)
     (output_dir / "metrics").mkdir(parents=True, exist_ok=True)
     (output_dir / "metadata").mkdir(parents=True, exist_ok=True)
+    (output_dir / "maintenance").mkdir(parents=True, exist_ok=True)
 
-    g = create_graphiti(method_config)
+    maintenance_policy = str(method_config.get("maintenance_policy", "native"))
+    if maintenance_policy not in {
+        "native",
+        "no_invalidation",
+        "guarded_invalidation",
+        "no_temporal_versioning",
+    }:
+        raise ValueError(
+            "Unsupported Zep maintenance_policy: "
+            f"{maintenance_policy!r}; expected 'native', 'no_invalidation', "
+            "'guarded_invalidation', or 'no_temporal_versioning'"
+        )
+    maintenance_hook = None
+    if maintenance_policy == "no_invalidation":
+        if bool(method_config.get("use_bulk", False)):
+            raise ValueError(
+                "I08 requires the sequential per-turn Graphiti runner; "
+                "set use_bulk=false in the variant config"
+            )
+        from .zep_no_invalidation import NoInvalidationHook
+
+        maintenance_hook = NoInvalidationHook().install()
+    elif maintenance_policy == "guarded_invalidation":
+        if bool(method_config.get("use_bulk", False)):
+            raise ValueError(
+                "I09 requires the sequential per-turn Graphiti runner; "
+                "set use_bulk=false in the variant config"
+            )
+        from .zep_guarded_invalidation import GuardedInvalidationHook
+
+        maintenance_hook = GuardedInvalidationHook().install()
+    elif maintenance_policy == "no_temporal_versioning":
+        if bool(method_config.get("use_bulk", False)):
+            raise ValueError(
+                "I09 no-temporal-versioning requires the sequential per-turn "
+                "Graphiti runner; set use_bulk=false in the variant config"
+            )
+        from .zep_no_temporal_versioning import NoTemporalVersioningHook
+
+        maintenance_hook = NoTemporalVersioningHook().install()
+
+    try:
+        g = create_graphiti(method_config)
+    except Exception:
+        if maintenance_hook is not None:
+            maintenance_hook.uninstall()
+        raise
     llm_base = str(method_config.get("memory_llm_base_url", "http://localhost:8004/v1")).rstrip("/")
     llm_model = str(method_config.get("memory_llm_model", "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"))
     ac = AsyncOpenAI(api_key="EMPTY", base_url=llm_base)
     raw_extraction_budget = method_config.get("extraction_input_budget_tokens")
     extraction_budgeter = (
         _ExtractionPreviousContextBudget(
-            model=llm_model, input_budget_tokens=int(raw_extraction_budget)
+            model=str(method_config.get("ingest_tokenizer_model") or llm_model),
+            input_budget_tokens=int(raw_extraction_budget),
         )
         if raw_extraction_budget is not None
         else None
@@ -578,37 +680,131 @@ async def async_run(
     prompt_tokens_total, completion_tokens_total = 0, 0
     ingest_records: list[dict[str, Any]] = []
     answer_latencies: list[float] = []
-    with (output_dir / "predictions" / f"{run_id}.jsonl").open("w") as pf, (output_dir / "traces" / f"{run_id}.jsonl").open("w") as tf, (output_dir / "metadata" / f"{run_id}.jsonl").open("w") as mf:
-        for i, s in enumerate(samples):
-            sid = s.sample_id or s.qid
-            print(f"[{i+1}/{len(samples)}] {sid}...", end=" ", flush=True)
-            try:
-                pt, ct, sample_nq, sample_answer_ms, ingest_record = await process_sample(
-                    s,
-                    g,
-                    ac,
-                    pf,
-                    tf,
-                    llm_model,
-                    include_categories=include_categories,
-                    skip_community=method_config.get("skip_community", False),
-                    answer_max_tokens=int(method_config.get("answer_max_tokens", 128)),
-                    extraction_budgeter=extraction_budgeter,
-                    retrieval_top_k=retrieval_top_k,
-                )
-                prompt_tokens_total += pt
-                completion_tokens_total += ct
-                ingest_records.append(ingest_record)
-                mf.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
-                mf.flush()
-                nq += sample_nq
-                if sample_answer_ms is not None:
-                    answer_latencies.append(sample_answer_ms)
-                print("done")
-            except Exception as e:
-                errs += 1
-                import traceback; traceback.print_exc()
-                print(f"ERROR: {e}")
+    with (output_dir / "predictions" / f"{run_id}.jsonl").open("w") as pf, (output_dir / "traces" / f"{run_id}.jsonl").open("w") as tf, (output_dir / "metadata" / f"{run_id}.jsonl").open("w") as mf, (output_dir / "maintenance" / f"{run_id}.jsonl").open("w") as maintf:
+        try:
+            for i, s in enumerate(samples):
+                sid = s.sample_id or s.qid
+                print(f"[{i+1}/{len(samples)}] {sid}...", end=" ", flush=True)
+                try:
+                    hook_before = (
+                        maintenance_hook.snapshot()
+                        if maintenance_hook is not None
+                        else None
+                    )
+                    hook_delta = None
+                    pt, ct, sample_nq, sample_answer_ms, ingest_record = await process_sample(
+                        s,
+                        g,
+                        ac,
+                        pf,
+                        tf,
+                        llm_model,
+                        include_categories=include_categories,
+                        skip_community=method_config.get("skip_community", False),
+                        answer_max_tokens=int(method_config.get("answer_max_tokens", 128)),
+                        answer_extra_body=method_config.get("answer_extra_body"),
+                        extraction_budgeter=extraction_budgeter,
+                        retrieval_top_k=retrieval_top_k,
+                        load_existing_graph=load_existing_graph,
+                        context_renderer=context_renderer,
+                        maintenance_policy=maintenance_policy,
+                    )
+                    ingest_record["maintenance_policy"] = maintenance_policy
+                    ingest_record.setdefault("maintenance_hook_call_count", 0)
+                    ingest_record.setdefault("suppressed_invalidation_count", 0)
+                    ingest_record.setdefault("suppressed_invalidation_edge_ids", [])
+                    ingest_record.setdefault("guard_candidate_count", 0)
+                    ingest_record.setdefault("guard_accepted_count", 0)
+                    ingest_record.setdefault("guard_rejected_count", 0)
+                    ingest_record.setdefault("guard_accepted_edge_ids", [])
+                    ingest_record.setdefault("guard_rejected_edge_ids", [])
+                    ingest_record.setdefault("guard_rejection_reasons", {})
+                    ingest_record.setdefault("guard_gate_latency_ms", 0.0)
+                    ingest_record.setdefault("guard_resolver_calls_with_accepted", 0)
+                    ingest_record.setdefault("guard_audit_record_count", 0)
+                    ingest_record.setdefault("temporal_extract_call_count", 0)
+                    ingest_record.setdefault("temporal_timestamp_extraction_calls_suppressed", 0)
+                    ingest_record.setdefault("temporal_fields_cleared", 0)
+                    if maintenance_hook is not None and hook_before is not None:
+                        hook_delta = maintenance_hook.delta(hook_before)
+                        ingest_record.update(
+                            {
+                                "maintenance_policy": maintenance_policy,
+                                "maintenance_hook_call_count": hook_delta.get(
+                                    "calls", hook_delta.get("extract_calls", 0)
+                                ),
+                                "suppressed_invalidation_count": hook_delta.get(
+                                    "suppressed_count", 0
+                                ),
+                                "suppressed_invalidation_edge_ids": hook_delta[
+                                    "suppressed_edge_ids"
+                                ]
+                                if "suppressed_edge_ids" in hook_delta
+                                else [],
+                                "guard_candidate_count": hook_delta.get(
+                                    "candidate_count", 0
+                                ),
+                                "guard_accepted_count": hook_delta.get(
+                                    "accepted_count", 0
+                                ),
+                                "guard_rejected_count": hook_delta.get(
+                                    "rejected_count", 0
+                                ),
+                                "guard_accepted_edge_ids": hook_delta.get(
+                                    "accepted_edge_ids", []
+                                ),
+                                "guard_rejected_edge_ids": hook_delta.get(
+                                    "rejected_edge_ids", []
+                                ),
+                                "guard_rejection_reasons": hook_delta.get(
+                                    "rejection_reasons", {}
+                                ),
+                                "guard_gate_latency_ms": hook_delta.get(
+                                    "gate_latency_ms", 0.0
+                                ),
+                                "guard_resolver_calls_with_accepted": hook_delta.get(
+                                    "resolver_calls_with_accepted", 0
+                                ),
+                                "guard_audit_record_count": len(
+                                    hook_delta.get("decision_records", [])
+                                ),
+                                "temporal_extract_call_count": hook_delta.get("extract_calls", 0),
+                                "temporal_timestamp_extraction_calls_suppressed": hook_delta.get(
+                                    "timestamp_extraction_calls_suppressed", 0
+                                ),
+                                "temporal_fields_cleared": hook_delta.get(
+                                    "temporal_fields_cleared", 0
+                                ),
+                            }
+                        )
+                    if hook_delta is not None:
+                        for decision in hook_delta.get("decision_records", []):
+                            audit_record = {
+                                "record_type": "guard_decision",
+                                "run_id": run_id,
+                                "sample_id": sid,
+                                **decision,
+                            }
+                            maintf.write(
+                                json.dumps(audit_record, ensure_ascii=False) + "\n"
+                            )
+                        maintf.flush()
+                    prompt_tokens_total += pt
+                    completion_tokens_total += ct
+                    ingest_records.append(ingest_record)
+                    mf.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
+                    mf.flush()
+                    nq += sample_nq
+                    if sample_answer_ms is not None:
+                        answer_latencies.append(sample_answer_ms)
+                    print("done")
+                except Exception as e:
+                    errs += 1
+                    import traceback; traceback.print_exc()
+                    print(f"ERROR: {e}")
+        finally:
+            if maintenance_hook is not None:
+                maintenance_hook.uninstall()
 
     wall = time.perf_counter() - t0
     await g.close()

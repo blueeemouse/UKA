@@ -109,8 +109,22 @@ def main() -> int:
     p.add_argument("--output-dir")
     p.add_argument("--run-id")
     p.add_argument("--llm-model")
+    p.add_argument("--tokenizer-model", help="Local tokenizer path used for extraction input budgeting.")
     p.add_argument("--llm-base-url")
     p.add_argument("--llm-api-key")
+    p.add_argument("--disable-thinking", action="store_true", help="Disable Qwen3.5 thinking for answer calls.")
+    p.add_argument("--embedding-base-url")
+    p.add_argument("--neo4j-uri")
+    graph_mode = p.add_mutually_exclusive_group()
+    graph_mode.add_argument(
+        "--graph-only",
+        action="store_true",
+        help="Ingest all conversation context but skip QA/search/answer calls.",
+    )
+    graph_mode.add_argument(
+        "--load-graph-state",
+        help="Load a complete Zep graph manifest and skip all graph ingestion.",
+    )
     args = p.parse_args()
 
     experiment = _load_yaml(args.config)
@@ -130,6 +144,14 @@ def main() -> int:
         method_config["memory_llm_base_url"] = llm_config["base_url"] = args.llm_base_url
     if args.llm_model:
         method_config["memory_llm_model"] = llm_config["model"] = args.llm_model
+    if args.tokenizer_model:
+        method_config["ingest_tokenizer_model"] = args.tokenizer_model
+    if args.disable_thinking:
+        method_config["answer_extra_body"] = {"enable_thinking": False, "chat_template_kwargs": {"enable_thinking": False}}
+    if args.embedding_base_url:
+        method_config["memory_embedding_base_url"] = args.embedding_base_url
+    if args.neo4j_uri:
+        method_config["neo4j_uri"] = args.neo4j_uri
 
     output_dir = Path(args.output_dir or experiment.get("output_dir") or ROOT / "results")
     seed = int(experiment.get("seed", 42) or 42)
@@ -152,6 +174,25 @@ def main() -> int:
     torch_seed_info = _set_torch_seed(seed)
 
     samples = list(load_longmemeval(dataset_config["path"], n_samples=dataset_config.get("n_samples")))
+    loaded_graph_state = None
+    if args.load_graph_state:
+        state_path = Path(args.load_graph_state).resolve()
+        loaded_graph_state = json.loads(state_path.read_text(encoding="utf-8"))
+        if loaded_graph_state.get("schema_version") != 1:
+            raise ValueError(f"Unsupported Zep graph state: {state_path}")
+        if loaded_graph_state.get("status") != "complete":
+            raise ValueError(f"Zep graph state is not complete: {state_path}")
+        if loaded_graph_state.get("dataset_name") != "mab_lme":
+            raise ValueError(f"Zep graph state dataset mismatch: {state_path}")
+        requested_ids = {str(s.sample_id or s.qid) for s in samples}
+        state_ids = {str(sid) for sid in loaded_graph_state.get("group_ids", [])}
+        missing = sorted(requested_ids - state_ids)
+        if missing:
+            raise ValueError(f"Zep graph state does not cover samples: {missing}")
+        if loaded_graph_state.get("neo4j_uri") and not args.neo4j_uri:
+            method_config["neo4j_uri"] = loaded_graph_state["neo4j_uri"]
+        if loaded_graph_state.get("neo4j_database"):
+            method_config["neo4j_database"] = loaded_graph_state["neo4j_database"]
     if include_categories is not None:
         samples = [s for s in samples if any(str(qa.get("category")) in include_categories for qa in s.qa_items)]
     print(f"Loaded {len(samples)} samples")
@@ -159,11 +200,24 @@ def main() -> int:
     import asyncio
     from ragbench.methods.memory._run_zep_async import async_run
 
-    metrics = asyncio.run(async_run(samples, method_config, output_dir, run_id))
+    if args.graph_only:
+        # Keep every context for ingestion while making the QA loop empty.
+        include_categories = set()
+
+    metrics = asyncio.run(
+        async_run(
+            samples,
+            method_config,
+            output_dir,
+            run_id,
+            include_categories=include_categories,
+            load_existing_graph=loaded_graph_state is not None,
+        )
+    )
 
     _write_resolved_config(output_dir, run_id,
         experiment=experiment,
-        run_config={"config_path": str(Path(args.config).resolve()), "output_dir": str(output_dir), "seed": seed, "torch_seed": torch_seed_info, "include_categories": sorted(include_categories) if include_categories else None, "invocation": _invocation(), "git": {"root": _git_info(ROOT), "graphiti": _git_info(ROOT / "third_party" / "graphiti")}},
+        run_config={"config_path": str(Path(args.config).resolve()), "output_dir": str(output_dir), "seed": seed, "torch_seed": torch_seed_info, "include_categories": sorted(include_categories) if include_categories else None, "graph_only": args.graph_only, "invocation": _invocation(), "git": {"root": _git_info(ROOT), "graphiti": _git_info(ROOT / "third_party" / "graphiti")}},
         method_config=method_config, dataset_config=dataset_config, llm_config=llm_config,
     )
     print(metrics)

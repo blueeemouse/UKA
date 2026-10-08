@@ -16,7 +16,7 @@ from ragbench.data.loaders.natural_questions import load_natural_questions, load
 from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.core.types import Sample
-from ragbench.methods.memory.document_qa import apply_dataset_answer_profile
+from ragbench.methods.memory.document_qa import apply_msrs_story_answer_profile
 
 def load(path):
     with Path(path).open() as f: return yaml.safe_load(f)
@@ -58,7 +58,12 @@ def main():
     ap.add_argument("--config",required=True)
     ap.add_argument("--n-samples",type=int)
     ap.add_argument("--output-dir")
+    ap.add_argument("--run-id", help="Explicit run identifier for reproducible variant output names.")
+    ap.add_argument("--llm-model", help="Override answer/memory model name.")
+    ap.add_argument("--tokenizer-model", help="Local tokenizer path used for ingestion/extraction budgeting.")
     ap.add_argument("--llm-base-url")
+    ap.add_argument("--disable-thinking", action="store_true", help="Disable Qwen3.5 thinking for answer calls.")
+    ap.add_argument("--embedding-base-url")
     ap.add_argument("--neo4j-uri", help="Override the Neo4j Bolt URI for this run.")
     ap.add_argument(
         "--max-corpus-docs",
@@ -88,15 +93,21 @@ def main():
     args=ap.parse_args()
     exp=load(args.config); method=ref(exp["method"]); dataset=ref(exp["dataset"]); llm=ref(exp["llm"])
     cfg=dict(method["config"]); dcfg=dict(dataset["config"])
-    apply_dataset_answer_profile(
+    apply_msrs_story_answer_profile(
         cfg,
         {"answer_max_tokens", "answer_prompt", "answer_system_prompt"},
         dcfg,
+        answer_stage=str(method.get("answer_stage", "external")),
     )
     if args.n_samples is not None: dcfg["n_samples"]=args.n_samples
     if args.max_corpus_docs is not None and dcfg.get("loader") in {"nq_open", "nq_rear"}:
         dcfg["corpus_max_docs"] = args.max_corpus_docs
     if args.llm_base_url: cfg["memory_llm_base_url"]=args.llm_base_url; llm["config"]["base_url"]=args.llm_base_url
+    if args.llm_model: cfg["memory_llm_model"] = llm["config"]["model"] = args.llm_model
+    if args.tokenizer_model: cfg["ingest_tokenizer_model"] = args.tokenizer_model
+    if args.disable_thinking:
+        cfg["answer_extra_body"] = {"enable_thinking": False, "chat_template_kwargs": {"enable_thinking": False}}
+    if args.embedding_base_url: cfg["memory_embedding_base_url"] = args.embedding_base_url
     if args.neo4j_uri: cfg["neo4j_uri"] = args.neo4j_uri
     if dcfg["loader"] == "hotpotqa":
         samples = load_hotpotqa(dcfg["path"], n_samples=dcfg.get("n_samples"))
@@ -186,7 +197,10 @@ def main():
                 for sample in samples
             ]
     out=Path(args.output_dir or exp.get("output_dir") or ROOT/"results"); seed=int(exp.get("seed",42)); name=Path(llm["config"]["model"]).name.lower()
-    run_id=f"zep_docqa__{exp['dataset_name']}__{name}__n{len(samples)}__seed{seed}__top{cfg.get('top_k',5)}__{dt.datetime.now():%Y%m%d-%H%M}"
+    run_id = args.run_id or (
+        f"zep_docqa__{exp['dataset_name']}__{name}__n{len(samples)}__"
+        f"seed{seed}__top{cfg.get('top_k',5)}__{dt.datetime.now():%Y%m%d-%H%M}"
+    )
     graph_state_path = None
     if args.load_graph_state:
         graph_state_path = Path(args.load_graph_state).resolve()
@@ -197,7 +211,7 @@ def main():
             )
         cfg["load_existing_graph"] = True
         cfg["_loaded_graph_state"] = loaded_state
-        if loaded_state.get("neo4j_uri"):
+        if loaded_state.get("neo4j_uri") and not args.neo4j_uri:
             cfg["neo4j_uri"] = loaded_state["neo4j_uri"]
         if loaded_state.get("neo4j_database"):
             cfg["neo4j_database"] = loaded_state["neo4j_database"]
@@ -219,6 +233,39 @@ def main():
         async_run_document_qa,
         async_run_document_qa_global,
     )
+    method_name = str(cfg.get("method_name", "zep_docqa"))
+    if method_name not in {"zep_docqa", "zep_docqa_fact_only", "zep_docqa_no_entity_summary"}:
+        raise ValueError(
+            f"Unknown document-QA method_name {method_name!r}; expected "
+            "'zep_docqa', 'zep_docqa_fact_only', or "
+            "'zep_docqa_no_entity_summary'"
+        )
+    if method_name in {"zep_docqa_fact_only", "zep_docqa_no_entity_summary"}:
+        from ragbench.methods.memory.zep_fact_only import (
+            ZepFactOnlyContextRenderer,
+            ZepNoEntitySummaryContextRenderer,
+            async_run_document_qa_fact_only,
+            async_run_document_qa_no_entity_summary,
+        )
+        if method_name == "zep_docqa_fact_only":
+            fact_only_renderer = ZepFactOnlyContextRenderer(
+                edge_limit=int(cfg.get("context_edges_limit", 2))
+            )
+            selected_runner = async_run_document_qa_fact_only
+        else:
+            fact_only_renderer = ZepNoEntitySummaryContextRenderer(
+                edge_limit=int(cfg.get("context_edges_limit", 2)),
+                episode_limit=(
+                    None
+                    if cfg.get("context_episodes_limit") is None
+                    else int(cfg["context_episodes_limit"])
+                ),
+            )
+            selected_runner = async_run_document_qa_no_entity_summary
+    else:
+        async_run_document_qa_fact_only = None
+        fact_only_renderer = None
+        selected_runner = async_run_document_qa
     print(f"Loaded {len(samples)} {exp['dataset_name']} samples; running {run_id}")
     if scope in {"subset", "shared"}:
         if not samples:
@@ -252,10 +299,15 @@ def main():
                 out,
                 run_id,
                 corpus_scope=scope,
+                context_renderer=fact_only_renderer,
             )
         )
     else:
-        metrics=asyncio.run(async_run_document_qa(samples,cfg,out,run_id))
+        metrics=asyncio.run(
+            selected_runner(
+                samples, cfg, out, run_id
+            )
+        )
     if not args.load_graph_state and graph_state_path is not None:
         save_graph_state(
             graph_state_path,

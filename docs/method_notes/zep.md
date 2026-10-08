@@ -50,6 +50,24 @@ Zep 使用 Graphiti 构建**时序知识图谱**（temporal knowledge graph）�
 
 **注意**: `temperature` 只控制 answer LLM，`memory_llm_temperature` 控制 extraction LLM。两个 LLM 是独立的客户端实例，可以指向同一模型服务但使用不同温度。
 
+### 正式 runner、bulk 配置与 graph 复用
+
+LoCoMo、LongMemEval/MAB 等正式 Zep 实验始终通过
+`scripts/run_zep_locomo.py` / `scripts/run_zep_longmemeval.py` 调用
+`_run_zep_async.py`，不使用 `ZepMemoryMethod.prepare_sample()` 的同步路径。
+该 async runner 的正式 ingest 路径固定对每个 turn 调用
+`await graphiti.add_episode(...)`；它不会根据 `use_bulk` 切换到
+`add_episode_bulk`。因此 `configs/methods/zep.yaml` 中保留的
+`use_bulk: true` 在这些正式脚本中不改变实际写入方式；I08/I09 设置
+`use_bulk: false` 是为了显式保证 hook 所需的逐 turn 路径，并不造成实际
+ingest 路径差异。只有直接使用同步 `ZepMemoryMethod` 时，`use_bulk` 才会
+切换 bulk 与逐条写入。
+
+使用 `load_existing_graph=True` 复用 Neo4j graph 时，runner 会跳过所有
+episode ingest（`add_episode_call_count=0`），只执行检索和回答。这个模式
+适合固定 graph 的 reader/QA 对照，不适合 I08/I09：两者的干预点位于新
+episode 写入时的冲突失效处理，必须 fresh ingest 才能触发 hook。
+
 Extraction LLM 使用 `RobustOpenAIGenericClient`（`src/ragbench/methods/memory/_robust_openai_client.py`），继承自 `OpenAIGenericClient`，增加了：
 - 多级 JSON 解析回退（code fence 提取 → `raw_decode` → `dirtyjson` → `demjson3` → fragment 修复）
 - JSON 解析失败时发送 repair prompt 让 LLM 修正
@@ -585,3 +603,206 @@ runner 的 QA loop 内生效：完整 conversation 仍只 ingest 一次，但 Ca
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; M=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/zep__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260813-1427.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8006/v1 --simplify-model "$M"
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; M=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --categories 1,2,3,4 --predictions "$R/predictions/zep__locomo__qwen2.5-14b-instruct__seed42__top10__20260814-1407.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8007/v1 --simplify-model "$M"
 ```
+
+## 2026-09：LoCoMo 独立 graph 构建（8008/8012 并行，已完成）
+
+不复用上一轮 `partial` graph；本轮使用独立 workspace：
+
+```text
+LLM:            8008 / 8012
+Embedding:      8008 → 7994；8012 → 7995
+Neo4j Bolt:     bolt://localhost:7743
+Neo4j data:     /raid5/lhz/neo4j/zep/locomo/qwen25-7b-parallel-8008-8012/data
+Graph manifest: /raid5/lhz/neo4j/zep/locomo/qwen25-7b-parallel-8008-8012/graph_state.json
+Config:         configs/experiments/zep_locomo_graph_parallel_8008_8012.yaml
+```
+
+实际运行信息：
+
+```text
+Run ID:         zep__locomo__qwen25-7b__graph-parallel__ports8008-8012__20260922-094532
+Result root:    /raid5/zhiyangli/LLM-KnowledgeArena-Results/parallel/zep__locomo__qwen25-7b__graph-parallel__ports8008-8012__20260922-094532
+Neo4j container: neo4j-zep-locomo-parallel-8008-8012
+Status:         complete
+Samples:        10/10 completed；episode_errors=0
+```
+
+本轮 graph 数据和 manifest 已可复用；两个 worker 各处理 5 个不重叠 sample。构建阶段只有
+prepare 开销，没有 answer-stage 开销。两个 worker 合计 prepare LLM calls `23,838`，prompt
+tokens `49,212,659`，completion tokens `1,926,208`，total tokens `51,138,867`；累计
+prepare latency `23,940,551 ms`。worker 的明细仍保存在上述 `Result root` 下的
+`worker-8008-*`、`worker-8012-*` 目录。
+
+启动前先完成一次 Neo4j schema/index 初始化，再运行：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+.venv-zep/bin/python scripts/init_zep_neo4j_schema.py \
+    --uri bolt://localhost:7743 \
+    --database neo4j
+
+TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 \
+.venv-zep/bin/python scripts/run_zep_locomo_parallel.py \
+    --config configs/experiments/zep_locomo_graph_parallel_8008_8012.yaml \
+    --ports 8008,8012 \
+    --embedding-base-urls http://localhost:7994/v1,http://localhost:7995/v1
+```
+
+## 2026-09：MAB-LME 独立 graph 构建（8006/8009/8012 并行，已完成）
+
+本轮不复用旧的 Zep graph，使用全新的 Neo4j workspace。MAB-LME 的 5 个 context sample
+按 `2/2/1` 分到三个 worker，每个 sample 只由一个端口负责；Graphiti 的 `group_id` 为
+MAB-LME `sample_id`，因此不同 sample 的 graph 数据保持隔离。
+
+```text
+Run ID:          zep__mab_lme__qwen25-7b__graph-parallel__ports8006-8009-8012__20260923-010503
+Status:          complete
+LLM:             8006 / 8009 / 8012
+Embedding:       8006 → 7996；8009 → 7997；8012 → 7998（均为 GPU4 独立服务）
+Neo4j container:  neo4j-zep-mab-lme-parallel-8006-8009-8012
+Neo4j Bolt:      bolt://localhost:7744
+Graph data:      /raid5/lhz/neo4j/zep/mab_lme/qwen25-7b-parallel-8006-8009-8012/data
+Graph logs:      /raid5/lhz/neo4j/zep/mab_lme/qwen25-7b-parallel-8006-8009-8012/logs
+Graph manifest:  /raid5/lhz/neo4j/zep/mab_lme/qwen25-7b-parallel-8006-8009-8012/graph_state.json
+Result root:     /raid5/zhiyangli/LLM-KnowledgeArena-Results/parallel/zep__mab_lme__qwen25-7b__graph-parallel__ports8006-8009-8012__20260923-010503
+Config:          configs/experiments/zep_mab_lme_graph_parallel_3port.yaml
+```
+
+本轮 5/5 个 sample 完成，`episode_errors=0`，manifest 为 `complete`，可用于后续 graph
+复用。三个 worker 的输入、metadata、metrics 和日志分别位于上述 `Result root` 下的
+`worker-8006-0`、`worker-8009-1`、`worker-8012-2` 目录。构建阶段为 graph-only，因此没有
+answer-stage 开销；详细 prepare token/latency 统计保存在各 worker 的 `metrics/*.json` 和
+`metadata/*.jsonl` 中。
+
+## 2026-10-03：Qwen3.5-27B graph-reuse 串行实验
+
+本轮只替换 answer/extraction LLM，复用上一轮已经完成的 Qwen2.5-7B graph，不重新 ingest。
+八个 benchmark 按 LoCoMo、MAB-LME、2Wiki、HotpotQA、GraphRAG medical、GraphRAG novel、
+NQ-REAR、MSRS-Story 的顺序串行运行。统一配置如下：
+
+```text
+Zep runner:       .venv-zep/bin/python（Python 3.12.13）
+Answer LLM:       qwen35-27b @ http://127.0.0.1:8013/v1
+Model path:       /raid5/zhiyangli/model/Qwen3.5-27B
+Tokenizer:        /raid5/zhiyangli/model/Qwen3.5-27B（所有 runner 显式传入）
+Embedding:        .venv-zep/bin/python serve_openai_embeddings.py
+Embedding model:  /raid5/zhiyangli/model/all-MiniLM-L6-v2
+Embedding API:    http://127.0.0.1:8020/v1（384 维，GPU 7）
+Thinking:         disabled
+Queue tmux:       qwen35-zep-graph-reuse-8013
+Queue log:        /tmp/qwen35-zep-graph-reuse-8013.log
+Queue script:     scripts/run_qwen35_zep_graph_reuse_serial.sh
+Resume point:     START_FROM=2wiki（用于已完成 LoCoMo/MAB 后续跑）
+```
+
+启动队列的命令为：
+
+```bash
+tmux new-session -d -s qwen35-zep-graph-reuse-8013 \
+  'cd /home/lhz/code/LLM-KnowledgeArena && exec ./scripts/run_qwen35_zep_graph_reuse_serial.sh > /tmp/qwen35-zep-graph-reuse-8013.log 2>&1'
+tmux new-window -t qwen35-zep-graph-reuse-8013 -n monitor \
+  'tail -F /tmp/qwen35-zep-graph-reuse-8013.log'
+```
+
+脚本中的 LoCoMo/MAB runner 仍保持原来的 `.venv-zep/bin/python -u scripts/run_*.py --config ...`
+格式，只额外传入 `--llm-model qwen35-27b`、8013、8020、`--disable-thinking` 和
+`--load-graph-state`。graph manifest 与 Neo4j 映射如下：
+
+Document-QA runner 也显式传入 `--tokenizer-model /raid5/zhiyangli/model/Qwen3.5-27B`，
+覆盖配置中原有的 Qwen2.5-7B tokenizer。这样即使 runner 初始化输入预算器，也不会把
+服务名 `qwen35-27b` 当作 Hugging Face 仓库名；本轮仍通过 `--load-graph-state` 跳过实际
+document ingest，检索和答案流程不变。
+
+```text
+LoCoMo       7743  /raid5/lhz/neo4j/zep/locomo/qwen25-7b-parallel-8008-8012/graph_state.json
+MAB-LME      7744  /raid5/lhz/neo4j/zep/mab_lme/qwen25-7b-parallel-8006-8009-8012/graph_state.json
+2Wiki        7827  /raid5/lhz/neo4j/zep/2wikimultihopqa/qwen25-7b/run-8009-20260911/graph_state.json（复用备用端口；原 7727 被其它容器占用）
+HotpotQA     7725  /raid5/lhz/neo4j/zep/hotpotqa/qwen25-7b/graph-v3-8006/graph_state.json
+GRAG medical 7804  /raid5/lhz/neo4j/zep/graphrag-bench/medical/qwen25-7b-20260912/state/graph_state.json（备用端口；原 7704 被 Mem0-G 占用）
+GRAG novel   7805  /raid5/lhz/neo4j/zep/graphrag-bench/novel/qwen25-7b-20260912/state/graph_state.json（备用端口）
+NQ-REAR      7728  /raid5/lhz/neo4j/zep/nq-rear/qwen25-7b-8006-20260913/state/graph_state.json
+MSRS-Story   7729  /raid5/lhz/neo4j/zep/msrs-story/qwen25-7b-8006-20260913/state/graph_state.json
+```
+
+上述八个 manifest 在启动前均已确认 `status=complete`，并且对应 Neo4j 服务均已监听。
+`.venv-zep` 只负责 Zep/Graphiti runner；27B vLLM 使用独立的
+`/raid5/lhz/venv/qwen35-vllm` 环境，当前版本为 `vllm 0.30.1rc1.dev144+g5ff3bbfb0`，
+因此不会把 Zep 依赖和 vLLM 依赖混在一起。
+
+### 2026-10-03：27B 与 7B 输出风格差异的核查
+
+GraphRAG-Bench medical/novel 的较低分数不是检索图没有复用成功。需要注意，GraphRAG-Bench
+loader 将样本级 `supporting_doc_ids` 留空，因此不能用该字段证明检索一致；直接比较两轮
+trace 中的 `retrieved_docs` 文本集合后，medical 的 1000/1000 题、novel 的 999/999 个
+共同题目的检索文本集合一致，只是返回顺序可能不同。2Wiki、HotpotQA、NQ-REAR 和
+MSRS-Story 的样本级 supporting-doc 对比也分别是 1000/1000、1000/1000、1000/1000、
+260/260 一致。因此在这些对比中，主要变化发生在 answer LLM，而不是图检索结果。
+
+注意：早期分析曾误用了 2026-08-24 的旧 2Wiki run（EM/F1=42.40%/50.83%）和
+2026-08-22 的旧 HotpotQA run（EM/F1=54.50%/67.71%）。这两轮已经被主表明确标记为
+旧结果，不应作为当前 7B baseline。下面的判断统一使用主表登记的 2026-09-11/13/14
+结果：2Wiki 29.70%/36.63%、HotpotQA 40.80%/51.99%、NQ-REAR 43.40%/55.46%、
+MSRS-Story F1/ROUGE-L=25.49%/15.31%。
+
+在统一 prompt、关闭 thinking 的条件下，Qwen3.5-27B 在短答案/事实抽取任务上表现出更
+保守的答案选择倾向：更容易输出 `Not mentioned in the provided context`、`No information
+provided` 等拒答，或者选择上下文中不对应问题的实体。典型例子包括：
+
+| benchmark | 7B 输出 | 27B 输出 | 说明 |
+|---|---|---|---|
+| GraphRAG medical | `Stage 0 ... innermost layer...` | `Not mentioned in the provided context` | 文档相同，但 27B 没有抽取已有事实 |
+| GraphRAG novel | `Normandy` | `Gharb` | 27B 选择了错误地点实体 |
+| 2Wiki | 部分样本出现拒答 | 27B 也出现拒答，但总体 F1 高于主表 7B | 同一 supporting documents |
+| HotpotQA | 部分样本出现拒答 | 27B 也出现拒答，但总体 F1 略高于主表 7B | 同一 supporting documents |
+
+拒答样式的粗略计数如下（按 prediction 文本关键词统计，不是正式指标）：
+
+| benchmark | 7B | 27B |
+|---|---:|---:|
+| GraphRAG medical | 0.2% | 3.0% |
+| GraphRAG novel | 0.5% | 3.9% |
+| 2Wiki | 1.6% | 13.4% |
+| HotpotQA | 1.0% | 4.7% |
+| NQ-REAR | 0.4% | 3.0% |
+| MSRS-Story | 4.2% | 9.2% |
+
+因此更准确的表述是：27B 的保守倾向在多个 benchmark 都能观察到，但不一定都会转化为
+总体指标下降。现有主表对齐的 27B/7B 结果显示：
+
+- 2Wiki 上 27B 的 EM/F1 为 40.50%/46.40%，高于主表 7B 的 29.70%/36.63%；HotpotQA
+  上 27B 的 EM/F1 为 42.40%/53.97%，也略高于 7B 的 40.80%/51.99%。这说明拒答率
+  增加并不必然压过 27B 在实体选择和多跳整合上的收益。
+- NQ-REAR 上两者 F1 接近（27B 43.22% vs 7B 43.40%），但 27B EM 较低（33.50% vs
+  43.40%），说明 27B 可能给出部分匹配答案，却更少产生完全匹配的短答案。
+- GraphRAG-Bench medical 全部是 Fact Retrieval，且使用 token-level F1/ROUGE-L；
+  27B 更短的答案、漏掉并列事实和拒答会被直接惩罚，因此现象最容易观察到。
+- GraphRAG-Bench novel 是混合任务。27B 在 Complex Reasoning 和 Contextual Summarize
+  子类上高于 7B，但在 Fact Retrieval（27B 21.76% vs 7B 28.01% F1）和 Creative
+  Generation（8.70% vs 21.91%）上更差，整体下降主要由事实抽取样本造成。具体而言，
+  491 个 Fact Retrieval 样本带来约 −3.07 个百分点的总体贡献，297 个 Complex Reasoning
+  样本带来约 +1.14 个百分点，178 个 Contextual Summarize 带来约 +0.43 个百分点，
+  34 个 Creative Generation 再带来约 −0.45 个百分点，合计约 −1.94 个百分点。
+- 因此 GraphRAG-Bench 并非完全没有多跳收益：在其 297 个 Complex Reasoning 样本上，
+  27B F1 为 27.07%，高于 7B 的 23.22%。只是 medical 当前选取的 1000 题全是 Fact
+  Retrieval，novel 也有 491/1000 是 Fact Retrieval；多跳收益被题型占比和短答案抽取
+  损失抵消。
+- 2Wiki/HotpotQA 与 GraphRAG-Bench 的相似性主要体现在需要跨证据整合，但当前 Zep 主表
+  的 2Wiki/HotpotQA gold answer 平均约 2.4 词，27B 只需输出一个短实体/短答案即可获得
+  EM/F1；GraphRAG medical 的 gold answer 平均约 11 词，novel Fact Retrieval 平均约
+  6.3 词，且 F1/ROUGE-L 更奖励覆盖完整答案。因此同样的多跳能力在 GraphRAG-Bench
+  上会被“回答过短/漏掉事实”更强地惩罚。
+- MSRS-Story 是长篇叙事生成任务，且两轮都使用专门的 long-form prompt（明确要求 coherent
+  summary、include relevant details、`answer_max_tokens=1024`，并要求不要强制输出短实体）。
+  在这个 prompt 下，27B 平均输出约 237 词，7B 约 111 词；27B 的 token recall 为
+  17.91%，高于 7B 的 12.45%，但 precision 较低（16.70% vs 24.57%）。因此其更完整的
+  长答案使整体 F1 从 25.49% 提升到 28.63%，ROUGE-L 从 15.31% 提升到 15.95%。这
+  说明“27B 偏短”不是模型的固定属性，而是依赖任务和 prompt；更准确地说，27B 在短答案
+  事实抽取 prompt 下更保守，在明确要求长篇综合时会生成更长答案。
+
+结论：本轮现象应记录为 **Qwen3.5-27B 的输出策略具有任务/Prompt 条件性：在短答案事实
+抽取场景下更容易保守拒答，GraphRAG-Bench 的事实抽取指标把这种差异放大；在明确要求
+长篇综合的 MSRS-Story prompt 下则会生成更长、更高 recall 的答案**。但在 2Wiki、HotpotQA 等任务上，27B
+在多跳整合/实体选择方面的收益可以抵消拒答损失；NQ-REAR 则表现为 F1 接近而 EM 下降。
+这不是 Zep graph-reuse 或 embedding 复用失败。后续若要做诊断，可在不改变正式实验设置
+的前提下，单独统计拒答率、答案长度、实体命中率，并与 long-form recall 分开报告；不应
+直接修改正式 prompt 来消除该模型差异。
