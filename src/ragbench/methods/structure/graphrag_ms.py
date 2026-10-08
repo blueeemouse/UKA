@@ -53,6 +53,10 @@ _STOPWORDS = {
 class GraphRAGConfig:
     method_name: str = "graphrag_ms"
     workspace_root: str = "/raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces"
+    # Optional immutable index location for ablations.  The answer run keeps
+    # its own run_id, while preparation loads the baseline workspace here.
+    index_workspace_root: str | None = None
+    index_run_id: str | None = None
     dataset_name: str = "memory"
     run_id: str = "manual"
     prompt_dir: str = DEFAULT_PROMPT_DIR
@@ -60,6 +64,7 @@ class GraphRAGConfig:
     index_method: str = "fast"
     skip_community_reports: bool = True
     query_method: str = "hybrid"
+    no_graph_expansion: bool = False
     sync_ms_input: bool = False
     chunk_size: int = 600
     chunk_overlap: int = 80
@@ -435,22 +440,24 @@ class MicrosoftGraphRAG(RAGMethod):
         return _safe_name(Path(str(model or "unknown-model")).name)
 
     def _workspace_for_sample(self, sample: Sample) -> Path:
-        root = Path(self.config.workspace_root)
+        root = Path(self.config.index_workspace_root or self.config.workspace_root)
         if not root.is_absolute():
             root = Path.cwd() / root
         sample_key = _safe_name(sample.sample_id or sample.qid)
+        index_run_id = self.config.index_run_id or self.config.run_id
         return (
             root / _safe_name(self.config.dataset_name) / self._workspace_model()
-            / _safe_name(self.config.run_id) / "samples" / sample_key
+            / _safe_name(index_run_id) / "samples" / sample_key
         )
 
     def _workspace_for_corpus(self) -> Path:
-        root = Path(self.config.workspace_root)
+        root = Path(self.config.index_workspace_root or self.config.workspace_root)
         if not root.is_absolute():
             root = Path.cwd() / root
         # Keep the index outside the query run id so local/global runs can
         # point at the same corpus index.
-        return root / _safe_name(self.config.dataset_name) / self._workspace_model() / "shared-corpus"
+        corpus_run_id = self.config.index_run_id or "shared-corpus"
+        return root / _safe_name(self.config.dataset_name) / self._workspace_model() / _safe_name(corpus_run_id)
 
     def _index_payload(self, sample: Sample) -> dict[str, Any]:
         return {
@@ -838,6 +845,7 @@ class MicrosoftGraphRAG(RAGMethod):
             response_type=self.config.response_type,
             local_search_prompt=str(self._local_search_prompt_path(self._workspace)),
             include_unclustered_entities=self.config.include_unclustered_entities,
+            no_graph_expansion=self.config.no_graph_expansion,
         )
         if meter is not None:
             with meter.stage("inference"):

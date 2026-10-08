@@ -1,5 +1,41 @@
 # Microsoft GraphRAG
 
+## 2026-09-17：时间戳输入的 7B controller 命令
+
+GraphRAG 默认使用 `8006–8010`，每个 sample 由一个端口完整负责：
+
+```bash
+.venv/bin/python -u scripts/run_memory_parallel.py --method graphrag_ms --dataset locomo --config configs/experiments/graphrag_ms_locomo.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id graphrag_ms__locomo__qwen25-7b__ctx-ts-v1__20260918-embed8017 --input-version ctx-ts-v1 --worker-gpu 7
+.venv/bin/python -u scripts/run_memory_parallel.py --method graphrag_ms --dataset mab_lme --config configs/experiments/graphrag_ms_mab_lme.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id graphrag_ms__mab_lme__qwen25-7b__ctx-ts-v1__20260918-embed8017 --input-version ctx-ts-v1 --worker-gpu 7
+```
+
+Workspaces: `artifacts/graphrag_ms/{dataset}/ctx-ts-v1/graphrag-workspaces/`，每个 sample 独立保存；merged rows contain stable `artifact_id`, e.g. `graphrag_ms__mab_lme__ctx-ts-v1__sample_x`。
+
+最终有效的 timestamped-input run 使用 GPU7 上的 embedding endpoint `8017`，对应
+上述两个 `20260918-embed8017` RID；早先的 `20260917-single-gpu` GraphRAG attempt
+因 embedding 服务不可用而作废。可复用的 workspace 根目录为：
+
+```text
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/artifacts/graphrag_ms/locomo/ctx-ts-v1/graphrag-workspaces/
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/artifacts/graphrag_ms/mab_lme/ctx-ts-v1/graphrag-workspaces/
+```
+
+本次两个 timestamped-input run 的 index/workspace 均已完整落盘：LOCOMO `10/10` 个 sample 的
+`manifest.json` 都是 `index_complete=true`，MAB-LME `5/5` 个 sample 都是
+`index_complete=true`。对应的 prepare 开销（来自 run metrics）为：
+
+| Dataset | Samples | Prepare latency | Prepare tokens | Prepare errors |
+|---|---:|---:|---:|---:|
+| LOCOMO | 10 | 8,926s（2.48h） | 9,665,772 | 0 |
+| MAB-LME | 5 | 52,952s（14.71h） | 52,756,949 | 0 |
+
+对应 metrics 为：
+
+```text
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/metrics/graphrag_ms__locomo__qwen25-7b__ctx-ts-v1__20260918-embed8017.json
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/metrics/graphrag_ms__mab_lme__qwen25-7b__ctx-ts-v1__20260918-embed8017.json
+```
+
 ## 当前状态
 
 本文档记录将 main worktree 中的 Microsoft GraphRAG 实现迁移到当前 memory
