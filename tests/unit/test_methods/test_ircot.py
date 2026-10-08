@@ -136,7 +136,7 @@ def test_source_alignment_defaults_and_memory_prompt_are_retained() -> None:
     assert method.config.max_steps == 10
     assert method.config.max_context_docs == 15
     assert method.config.max_tokens_per_step == 300
-    assert method.config.max_answer_tokens == 128
+    assert method.config.answer_max_tokens == 128
 
     method.answer(Query("q1", "What happened?"))
     assert "Conversation history context:" in llm.calls[0]["prompt"]

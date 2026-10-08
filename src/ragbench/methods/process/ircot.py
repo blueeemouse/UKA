@@ -155,7 +155,7 @@ class IRCoTConfig:
     max_context_docs: int = 15
     chunk_mode: str = "paragraph"
     max_tokens_per_step: int = 300
-    max_answer_tokens: int = 128
+    answer_max_tokens: int = 128
     temperature: float = 0.0
     model_context_tokens: int | None = 32768
     spacy_model: str = "en_core_web_sm"
@@ -380,13 +380,13 @@ class IRCoTRAG(RAGMethod):
             # {reasoning}, but never expose the generated reasoning to the
             # final reader.
             reasoning="",
-            reserve=self.config.max_answer_tokens,
+            reserve=self.config.answer_max_tokens,
             stage="reader",
         )
         final_resp = self.llm.complete(
             final_body,
             system=self.config.answer_system_prompt,
-            max_tokens=self.config.max_answer_tokens,
+            max_tokens=self.config.answer_max_tokens,
             temperature=self.config.temperature,
             stop=["\n"],
         )

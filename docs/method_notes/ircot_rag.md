@@ -1,5 +1,14 @@
 # IRCoT RAG
 
+## 2026-09-17：时间戳输入的 7B controller 命令
+
+普通方法直接使用原始 runner，一次加载完整数据集；LLM 使用 `8006`，本地 embedding 使用 GPU7：
+
+```bash
+CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 .venv/bin/python -u scripts/run_ircot_rag_locomo.py --config configs/experiments/ircot_rag_locomo.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id ircot__locomo__qwen25-7b__ctx-ts-v1__20260917-single-gpu --llm-base-url http://127.0.0.1:8006/v1 --device cuda:0
+CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 .venv/bin/python -u scripts/run_ircot_rag_longmemeval.py --config configs/experiments/ircot_rag_mab_lme.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id ircot__mab_lme__qwen25-7b__ctx-ts-v1__20260917-single-gpu --llm-base-url http://127.0.0.1:8006/v1 --device cuda:0
+```
+
 ## MAB LME（7B 正式运行）
 
 ```bash
@@ -69,7 +78,7 @@ main 的 prompt 包含 HotpotQA/2Wiki 的 Wikipedia few-shot 示例和 `Wikipedi
 5. **停止与答案抽取**：保留最大步数、空生成和 answer marker 停止；同时采用 main 的 `answer is` 匹配和最终答案抽取逻辑，支持带/不带冒号的形式；Chat 调用也使用 `stop=["\\n"]` 对齐单行输出边界。
 6. **LLM transport**：保持原 memory runner 的 Chat Completion（system + user prompt），因为原 prompt 在末尾包含生成说明/`Answer:`，不迁移 main 的 text-completion continuation 接口。
 7. **最终 reader**：对齐 main 的信息流，只使用累计 evidence 和原问题，不把中间 reasoning 放入最终回答 prompt；同时保留 memory-domain 的 conversation-history 格式、回答指令和 Chat transport，不迁移 Wikipedia reader prompt 或 continuation transport。
-8. **参数**：`max_steps=10`、`max_context_docs=15`、`max_tokens_per_step=300`；`top_k=10` 和 `max_answer_tokens=128` 保持 memory bench 约定；`temperature=0.0` 保持不变。
+8. **参数**：`max_steps=10`、`max_context_docs=15`、`max_tokens_per_step=300`；`top_k=10` 和 `answer_max_tokens=128` 保持 memory bench 约定；`temperature=0.0` 保持不变。
 9. **上下文预算**：使用本地模型 tokenizer 对 system+user prompt 加生成预算进行检查，当前 Qwen2.5-7B 服务配置为 `model_context_tokens=32768`；如果某次发送前仍超预算，只截断发送给模型的 serialized context，并在 trace 中记录，不修改累计 `retrieved_docs` 或检索逻辑。无本地 tokenizer 的测试 client 会跳过该检查。
 10. **ingest metadata**：继续保留现有 `prepare_with_metadata`、sample/corpus scope、prepare latency 和 token 字段。IRCoT prepare 不调用 LLM，因此 token 仍记录为 `not_applicable`/`null`。
 
@@ -138,7 +147,7 @@ LoCoMo run：`/tmp/ircot-continuation-smoke/ircot_continuation_locomo_smoke_cpu_
 | `max_steps` | 10 | 对齐 main 的最多检索-推理循环 |
 | `max_context_docs` | 15 | 对齐 main 的累计 evidence 上限 |
 | `max_tokens_per_step` | 300 | 对齐 main 的中间 CoT 最大 tokens |
-| `max_answer_tokens` | 128 | 最终回答最大 tokens |
+| `answer_max_tokens` | 128 | 最终回答最大 tokens |
 | `temperature` | 0.0 | 所有 LLM 调用 |
 
 > 当前参数表不包含 sufficiency judge；`sufficiency_max_tokens` 和 `sufficiency_temperature` 仅存在于历史过渡 commit `509cdef5`。
