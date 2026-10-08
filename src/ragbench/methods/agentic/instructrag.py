@@ -98,11 +98,16 @@ class InstructRAGICL(RAGMethod):
             {'title':d.title or d.doc_id,'text':d.text,'score':float(score)}
             for d,score in zip(self.selected,scores[0])]}
 
-    def answer(self,query):
-        prompt=self.data_utils.format_prompt_with_data_list(
+    def format_reader_prompt(self):
+        return self.data_utils.format_prompt_with_data_list(
             data_list=[copy.deepcopy(self.example)],dataset_name='2WikiMultiHopQA',
             prompt_dict=self.prompt_dict,tokenizer=self.tokenizer,n_docs=5,
             demos=self.demos,do_rationale_generation=False)[0]
+
+    def answer(self,query):
+        return self.generate_from_prompt(query, self.format_reader_prompt())
+
+    def generate_from_prompt(self,query,prompt):
         prompt_tokens=len(self.tokenizer.encode(prompt,add_special_tokens=False))
         # Match the original 4096 total context budget; never silently drop demos.
         if prompt_tokens>=4096:raise ValueError(f'Original formatted prompt exceeds 4096-token context: {prompt_tokens}')
