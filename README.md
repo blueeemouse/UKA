@@ -489,7 +489,7 @@ MemoryData 的 `MemAgent` 不是原论文训练权重的复现，而是一个 pr
 | Mem0 | 默认 LLM 是 gpt-5-mini | 评测前在 config 锁死 LLM/embedder，否则结果漂移 |
 | Zep | 需 Neo4j/FalkorDB | 评测用 graphiti 本地模式即可，避免商用 Zep Cloud |
 | HippoRAG | OpenIE 抽取很慢 | 先抽好缓存到 `data/processed/hipporag_triples/` |
-| Search-R1 | veRL + 多卡训练 | 不复现训练，直接用 HF 上的 `PeterGriffinJin/Search-R1-llama3.2-3b` 权重做推理 |
+| Search-R1 | veRL + 多卡训练 | 不复现训练，直接使用 HF 上的 `PeterJinGo/SearchR1-nq_hotpotqa_train-qwen2.5-7b-it-em-grpo-v0.3` Instruct checkpoint；实现记录见 `docs/method_notes/search_r1.md` |
 | ReAct | 不同 LLM Action 解析格式不一 | 用 LangChain 的 `create_react_agent` 兜底解析 |
 | MemR³ | 论文太新可能无开源代码 | 自己用 LangGraph 实现：retrieve / reflect / answer 三节点 + evidence-gap tracker |
 
