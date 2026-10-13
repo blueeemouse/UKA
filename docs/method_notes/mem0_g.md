@@ -105,6 +105,32 @@ LOCOMO、MAB-LME 或 DocQA runner 上额外传入 `--allow-partial-graph-state`�
 状态门槛，不放宽 Neo4j 地址、dataset、sample/user namespace 覆盖校验，并会在启动时打印 warning。
 复用时 graph runtime 只读查询，vector runtime 仍按当前 run 重新建立，不会重新执行 graph ingest。
 
+### 2026-10-11：27B answer + 7B graph + 27B vector artifact
+
+本轮目标是只做 Qwen3.5-27B 推理：Neo4j graph 继续使用已构建的 7B graph，向量记忆使用纯 27B Mem0
+构造的 artifact，而不重新执行 vector fact extraction 或图抽取。此前的 `--load-graph-state` **仅**会跳过图
+ingest，仍会新建 vector runtime；因此不能只靠已有 graph-state 达成此目标。
+
+增加的 `Mem0GConfig` 字段为：`vector_state_mode: load`、`vector_state_dir` 与
+`vector_state_collection_name`。加载时严格检查 Mem0 snapshot 的 manifest、embedding model/dim、FAISS、docstore、
+history 和 source map。Mem0 目前用 JSON 保存 FAISS docstore，而固定版本的 Mem0-G 只读取 legacy pickle；adapter
+会在本次运行自己的 `runtime/.../vector_state_cache/` 中无损转换 JSON docstore/index-to-id 并复制 FAISS index，
+源 27B artifact 保持只读、不被修改。trace 会记录 `vector_reused=true` 和
+`vector_runtime_mode=loaded_mem0_snapshot`，prepare LLM calls 应为零。
+
+所有 27B config 都关闭最终 answer 的 thinking；固定版本 Mem0-G 的 vLLM provider 不支持 `extra_body`，因此内部
+memory/graph client 明确忽略该字段（而 vector load 本身不发 extraction 请求）。
+配置已准备在 `configs/experiments/mem0_g_*_qwen35_27b_reuse.yaml`：conversation benchmark 的 vector collection
+是 `mem0`，DocQA benchmark 是 `mem0_docqa`。其 27B artifact 根目录均为
+`/raid5/zhiyangli/LLM-KnowledgeArena-Results/mem0_snapshots/<benchmark>/qwen35-27b/`。
+
+Graph endpoint/state 对应关系：LoCoMo `7740`（manifest partial，覆盖 10 个 sample）、HotpotQA `7711`、2Wiki
+`7717`、MSRS `7738`、Medical `7713`、Novel `7714`（均已有 7B graph）；NQ-REAR `7739` 的 manifest 为 partial，
+但没有 graph/vector batch failure，load 时必须显式 `--allow-partial-graph-state`。MAB-LME `7741` 的可复用 graph
+应按下面的最终 lineage 读取：s17 完整、s18 有一个 graph-degraded batch、s19 完整、s20/s21 已由 repair run 完整重建。
+旧 8012 worker 的两个 prepare error 是 s20/s21 当时的 GPU OOM，**不是** s19；它不得覆盖 repair state。
+五样本的 provenance 仍应标为 partial（因为 s18），但不应因缺少单一 aggregate manifest 阻塞复用。
+
 当前 LOCOMO 的已保存 graph 使用以下资源：
 
 ```text
@@ -112,6 +138,79 @@ Neo4j data:  /raid5/lhz/neo4j/mem0g/locomo/qwen25-7b-8012/data
 Graph state: /raid5/lhz/neo4j/mem0g/locomo/qwen25-7b-8012/graph_state.json
 Neo4j URL:   bolt://localhost:7740
 ```
+
+### 2WikiMultihopQA（Qwen2.5-7B，并行 graph workspace，已完成）
+
+2Wiki 的 1,000 个 question-local corpus 已由 8010/8011 两个 worker 分片构建完成；两个 worker 的本地
+`all-MiniLM-L6-v2` embedding 均使用 GPU4，LLM 请求分别发送到 8010 和 8011。当前可复用资源为：
+
+```text
+Neo4j container: neo4j-mem0g-2wiki-parallel-8010-8011-v3
+Neo4j URL:       bolt://localhost:7717
+Neo4j data:      /raid5/lhz/neo4j/mem0g/2wikimultihopqa/qwen25-7b-parallel-8010-8011-v3/data
+Graph manifest:  /raid5/zhiyangli/LLM-KnowledgeArena-Results/graph_states/mem0_g__2wikimultihopqa-dev__qwen25-7b__graph-parallel-8010-8011__20261012-v3.json
+```
+
+manifest 状态为 `complete`，覆盖 1,000/1,000 个 sample；没有 prepare error、failed batch、graph-degraded
+batch 或 edge write failure。旧的 8012、并行 v1 和并行 v2 2Wiki workspace 不再作为 graph artifact 使用。
+
+### 2026-10-13：补齐 27B 2Wiki 推理与 memory-bench simplified 评估
+
+旧的 2Wiki 27B run 使用了不完整 graph；此处改用上述 `7717` 的完整 graph manifest，且显式使用独立的
+`mem0_g_docqa_neo4j_2wiki_7717.yaml`，避免改写旧 `7712` 配置。vector snapshot 仍为 27B 构造的
+`mem0_snapshots/2wikimultihopqa_dev/qwen35-27b`。完整的串行脚本是
+`scripts/run_mem0_g_2wiki_then_simplify_27b.sh`：先在 8013 以非思考模式完成 2Wiki 1000 题推理，成功后用
+8010 的 Qwen2.5-7B 对既有 27B LoCoMo 与 MAB-LME prediction 做标准 `--simplify` 评估。
+
+### MAB-LME 并行 graph workspace（Qwen2.5-7B，2026-09-21）
+
+MAB-LME 的并行构建共用同一个 Neo4j workspace；不同 sample 通过各自的
+`sample_id`/namespace 隔离，不能把旧 benchmark 的 graph 混进来。当前实际 graph
+数据位于：
+
+```text
+Neo4j container: neo4j-mem0g-mab-lme-parallel-8007-8012
+Neo4j URL:       bolt://localhost:7741
+Neo4j data:      /raid5/lhz/neo4j/mem0g/mab_lme/qwen25-7b-parallel-8007-8012/data
+```
+
+当前保存的 manifest/state 文件如下：
+
+```text
+# 最终 s_17/s_18 rerun：s_17 完整；s_18 有 1 个 graph-degraded batch（tool-call JSON 解析失败），因此 partial
+/raid5/lhz/neo4j/mem0g/mab_lme/qwen25-7b-parallel-8007-8012/graph_state_8007_rerun.json
+
+# 8007 修复 s_20/s_21：两个 sample 均 complete
+/raid5/lhz/neo4j/mem0g/mab_lme/qwen25-7b-parallel-8007-8012/graph_state_8007_s20_s21.json
+
+# 8012 原始 worker state：s_19 正常；s_20/s_21 曾 OOM。只作 s19 lineage / 历史诊断，不能覆盖 repair state。
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/parallel/mem0_g__mab_lme__qwen25-7b__graph-parallel__ports8007-8012__20260921/worker-8012-1/graph_state.json
+
+# 27B 复用的五样本 aggregate：仅合并上述最终 lineage，不修改 Neo4j；partial 仅因 s18 的一个 degraded batch。
+/raid5/lhz/neo4j/mem0g/mab_lme/qwen25-7b-parallel-8007-8012/graph_state_reuse_partial_all.json
+```
+
+对应的 worker 运行目录为：
+
+```text
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/parallel/mem0_g__mab_lme__qwen25-7b__graph-rerun-8007-tool__20260921/
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/parallel/mem0_g__mab_lme__qwen25-7b__graph-repair-s20-s21__8007__20260921-v2/
+```
+
+共享 Neo4j data path 才是实际图数据源。上面的五样本 aggregate 显式保留 `partial`，而非伪装为
+`complete`：s17 正常、s18 有一个 degraded batch、s19 正常、s20/s21 是 repair 后的 complete state。旧的
+8012 state 只为 s19 提供 lineage，绝不覆盖 repair 后的 s20/s21。
+
+8 个 benchmark 的 27B 推理（不重新构建 vector 或 graph）由下列串行脚本统一启动；脚本中的 MAB 命令
+只使用上述 `graph_state_reuse_partial_all.json`，并显式带 `--allow-partial-graph-state`：
+
+```bash
+bash scripts/run_mem0_g_qwen35_27b_reuse_serial.sh
+```
+
+该脚本固定使用 GPU4 承载本地 embedding runtime、`http://127.0.0.1:8013/v1` 作为 Qwen3.5-27B 的
+answer/tool-call endpoint，并按 LoCoMo、MAB-LME、HotpotQA、2Wiki、NQ-REAR、MSRS-Story、GraphRAG-Medical、
+GraphRAG-Novel 的顺序串行运行。
 
 由于该 graph 的 manifest 为 `partial`，后续显式复用示例为：
 

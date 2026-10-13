@@ -3,6 +3,10 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 from dataclasses import dataclass, replace
+import json
+import re
+import pickle
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +75,10 @@ class Mem0GConfig:
     memory_llm_model: str = "Qwen/Qwen2.5-72B-Instruct-AWQ"
     memory_llm_api_key: str = "EMPTY"
     memory_llm_base_url: str = "http://localhost:8000/v1"
+    # Retained only for config provenance.  The pinned pre-v3 Mem0-G vLLM
+    # provider does not accept OpenAI ``extra_body``; the answer client handles
+    # Qwen chat-template options independently.
+    memory_llm_extra_body: dict[str, Any] | None = None
     memory_llm_max_tokens: int = 2000
     graph_llm_max_tokens: int = 2000
     memory_embedding_model: str = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
@@ -82,6 +90,12 @@ class Mem0GConfig:
     graph_state_mode: str = "legacy"  # "legacy", "build", or "load"
     graph_state_path: str | None = None
     loaded_graph_state: dict[str, Any] | None = None
+    # Optional read-only Mem0 vector artifact.  This is deliberately distinct
+    # from graph_state_mode: the artifact contains only FAISS/docstore/history
+    # plus source provenance, whereas graph state remains in Neo4j.
+    vector_state_mode: str = "online"  # "online" or "load"
+    vector_state_dir: str | None = None
+    vector_state_collection_name: str | None = None
 
 
 class Mem0GMemoryMethod(RAGMethod):
@@ -108,6 +122,115 @@ class Mem0GMemoryMethod(RAGMethod):
             raise ValueError("Mem0-G graph state modes require enable_graph=True")
         if self.config.graph_state_mode == "load" and self.config.loaded_graph_state is None:
             raise ValueError("graph_state_mode='load' requires loaded_graph_state")
+        if self.config.vector_state_mode not in {"online", "load"}:
+            raise ValueError(f"Unsupported Mem0-G vector_state_mode: {self.config.vector_state_mode!r}")
+        if self.config.vector_state_mode == "load" and not self.config.vector_state_dir:
+            raise ValueError("vector_state_mode='load' requires vector_state_dir")
+
+    def _vector_collection_name(self, config: Mem0GConfig) -> str:
+        """Use the producer's FAISS collection name when loading Mem0 state."""
+        return str(config.vector_state_collection_name or config.method_name)
+
+    @staticmethod
+    def _mem0_state_component(value: str) -> str:
+        """Match ``Mem0MemoryMethod._safe_state_component`` exactly."""
+        safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(value)).strip("._")
+        return safe or "sample"
+
+    def _load_vector_source_map(self, state_dir: Path) -> None:
+        source_path = state_dir / "source_map.json"
+        try:
+            payload = json.loads(source_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ValueError(f"Invalid Mem0 vector snapshot source_map: {source_path}") from error
+        if not isinstance(payload, dict):
+            raise ValueError(f"Invalid Mem0 vector snapshot source_map: {source_path}")
+        self._source_map = {
+            str(memory_id): [str(source_id) for source_id in source_ids]
+            for memory_id, source_ids in payload.items()
+            if isinstance(source_ids, list)
+        }
+
+    def _validate_vector_state(self, state_dir: Path, *, sample_id: str | None = None) -> None:
+        collection = self._vector_collection_name(self.config)
+        required = (
+            state_dir / "manifest.json",
+            state_dir / "history.db",
+            state_dir / "source_map.json",
+            state_dir / "faiss" / f"{collection}.faiss",
+            state_dir / "faiss" / f"{collection}.json",
+        )
+        missing = [str(path) for path in required if not path.is_file()]
+        if missing:
+            raise FileNotFoundError("Incomplete Mem0 vector snapshot: " + ", ".join(missing))
+        try:
+            manifest = json.loads((state_dir / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ValueError(f"Invalid Mem0 vector snapshot manifest: {state_dir}") from error
+        if manifest.get("method_name") != collection:
+            raise ValueError(
+                f"Mem0 vector collection mismatch at {state_dir}: "
+                f"manifest={manifest.get('method_name')!r}, expected={collection!r}"
+            )
+        if sample_id is not None and manifest.get("sample_id") != sample_id:
+            raise ValueError(
+                f"Mem0 vector sample mismatch at {state_dir}: "
+                f"manifest={manifest.get('sample_id')!r}, expected={sample_id!r}"
+            )
+        if manifest.get("embedding_model") != self.config.memory_embedding_model:
+            raise ValueError(f"Mem0 vector embedding model mismatch at {state_dir}")
+        if int(manifest.get("embedding_dim", -1)) != int(self.config.memory_embedding_dim):
+            raise ValueError(f"Mem0 vector embedding dimension mismatch at {state_dir}")
+
+    def _materialize_vector_state(self, state_dir: Path, *, cache_key: str) -> Path:
+        """Convert current Mem0 JSON state to the legacy Mem0-G pickle layout.
+
+        Mem0-G is pinned to the pre-v3 graph implementation, whose FAISS store
+        reads ``.pkl``; current Mem0 snapshots store the identical docstore and
+        ID mapping as JSON.  The source artifact is never touched.  A private
+        per-run cache holds a copied FAISS index and a lossless pickle view.
+        """
+        collection = self._vector_collection_name(self.config)
+        cache_dir = Path(self.config.memory_dir) / "vector_state_cache" / self._mem0_state_component(cache_key)
+        cache_faiss = cache_dir / "faiss"
+        index_out = cache_faiss / f"{collection}.faiss"
+        pkl_out = cache_faiss / f"{collection}.pkl"
+        history_out = cache_dir / "history.db"
+        marker = cache_dir / "manifest.json"
+        if all(path.is_file() for path in (index_out, pkl_out, history_out, marker)):
+            try:
+                existing = json.loads(marker.read_text(encoding="utf-8"))
+                if existing.get("source_state_dir") == str(state_dir.resolve()):
+                    return cache_dir
+            except (OSError, json.JSONDecodeError):
+                pass
+        cache_faiss.mkdir(parents=True, exist_ok=True)
+        with (state_dir / "faiss" / f"{collection}.json").open("r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        docstore = payload.get("docstore")
+        index_to_id = payload.get("index_to_id")
+        if not isinstance(docstore, dict) or not isinstance(index_to_id, dict):
+            raise ValueError(f"Invalid Mem0 JSON FAISS docstore: {state_dir}")
+        converted_ids = {int(index): str(memory_id) for index, memory_id in index_to_id.items()}
+        shutil.copy2(state_dir / "faiss" / f"{collection}.faiss", index_out)
+        shutil.copy2(state_dir / "history.db", history_out)
+        tmp_pkl = pkl_out.with_suffix(".pkl.tmp")
+        with tmp_pkl.open("wb") as handle:
+            pickle.dump((docstore, converted_ids), handle, protocol=pickle.HIGHEST_PROTOCOL)
+        tmp_pkl.replace(pkl_out)
+        marker.write_text(
+            json.dumps(
+                {
+                    "source_state_dir": str(state_dir.resolve()),
+                    "collection_name": collection,
+                    "format": "mem0-json-to-mem0-g-pickle-v1",
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return cache_dir
 
     def _create_memory_runtime(self, config: Mem0GConfig, *, enable_graph: bool = True):
         from mem0 import Memory
@@ -121,7 +244,7 @@ class Mem0GMemoryMethod(RAGMethod):
             "vector_store": {
                 "provider": "faiss",
                 "config": {
-                    "collection_name": config.method_name,
+                    "collection_name": self._vector_collection_name(config),
                     "path": str(faiss_dir),
                     "embedding_model_dims": config.memory_embedding_dim,
                 },
@@ -289,6 +412,15 @@ class Mem0GMemoryMethod(RAGMethod):
 
     def _sample_runtime_config(self, sample_id: str, *, reset_on_init: bool) -> Mem0GConfig:
         """Use sample-local vector storage for graph-cache modes."""
+        if self.config.vector_state_mode == "load":
+            state_dir = Path(str(self.config.vector_state_dir)).expanduser() / self._mem0_state_component(sample_id)
+            self._validate_vector_state(state_dir, sample_id=sample_id)
+            self._load_vector_source_map(state_dir)
+            return replace(
+                self.config,
+                memory_dir=str(self._materialize_vector_state(state_dir, cache_key=sample_id)),
+                reset_on_init=False,
+            )
         if self.config.graph_state_mode == "legacy":
             return self.config
         sample_dir = Path(self.config.memory_dir) / "samples" / safe_graph_state_id(sample_id)
@@ -453,6 +585,7 @@ class Mem0GMemoryMethod(RAGMethod):
         self._close_memory_runtime()
 
         sample_id = sample.sample_id or sample.qid
+        vector_loaded = self.config.vector_state_mode == "load"
         if self.config.graph_state_mode == "load":
             self._ensure_graph_runtime()
             runtime_config = self._sample_runtime_config(sample_id, reset_on_init=True)
@@ -471,6 +604,25 @@ class Mem0GMemoryMethod(RAGMethod):
         speaker_a_messages, speaker_b_messages, turn_ids = self._build_perspective_messages(
             sample, speaker_a, speaker_b
         )
+
+        self._current_sample_id = sample_id
+        self._current_speaker_a = speaker_a
+        self._current_speaker_b = speaker_b
+        if vector_loaded:
+            self._last_prepare_stats = {
+                "prepare_latency_ms": 0.0,
+                "memory_add_call_count": 0,
+                "memory_add_batch_count": 0,
+                "memory_state_mode": "load",
+                "memory_state_dir": str(self.config.vector_state_dir),
+                "memory_snapshot_loaded": True,
+                "vector_reused": True,
+                "graph_reused": self.config.graph_state_mode == "load",
+                "graph_ingest_skipped": self.config.graph_state_mode == "load",
+                "vector_runtime_mode": "loaded_mem0_snapshot",
+                **self._prepare_usage_metadata(),
+            }
+            return
 
         t0 = time.perf_counter()
         add_call_count = 0
@@ -513,9 +665,6 @@ class Mem0GMemoryMethod(RAGMethod):
                 for key, value in self._extract_graph_prepare_stats(result).items():
                     graph_prepare_stats[key] += value
 
-        self._current_sample_id = sample_id
-        self._current_speaker_a = speaker_a
-        self._current_speaker_b = speaker_b
         self._last_prepare_stats = {
             "prepare_latency_ms": (time.perf_counter() - t0) * 1000.0,
             "memory_add_call_count": add_call_count,

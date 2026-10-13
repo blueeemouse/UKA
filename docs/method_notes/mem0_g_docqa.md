@@ -82,104 +82,145 @@ GraphRAG-Bench medical/novel 使用另一套独占实例 `neo4j-mem0g-graphrag-b
 时应同时显式传入 `--llm-base-url` 与 `--memory-llm-base-url` 指向同一个 tool-call vLLM 服务；experiment 引用的
 通用 answer-model YAML 默认端口为 `8000`，不能依赖它自动跟随 method YAML 的 memory LLM URL。
 
-## 2026-09-15：HotpotQA / 2Wiki graph build（Qwen2.5-7B，8012，分别隔离）
+## 独立构图并保存 graph（供后续复用）
 
-旧的 `neo4j-mem0g-docqa`（7698）可能包含其它历史实验数据，因此本轮不清空或复用它。HotpotQA 与 2Wiki 必须
-各自使用独立的 Neo4j 实例；不能因为两个任务串行运行，就把它们写入同一个数据库。
+本节只记录专门为了保存可复用 graph 而运行的实验，不等同于下面各 benchmark 的正式 QA 运行。Neo4j `/data` 保存实际的
+Mem0-G graph 节点、关系和索引；`graph_states/*.json` 是轻量级 manifest，记录 Neo4j 位置、dataset、namespace、完成状态
+和构图统计。只有 `status=complete` 的 manifest 才能用于后续 `--load-graph-state`。
+
+### HotpotQA（Qwen2.5-7B，8012，已完成）
 
 ```text
-HotpotQA:
-  container: neo4j-mem0g-docqa-hotpot-8012
-  Bolt:      bolt://localhost:7711
-  HTTP:      http://localhost:7511
-  data:      /raid5/lhz/neo4j/mem0g-docqa-hotpot-8012/data
-  logs:      /raid5/lhz/neo4j/mem0g-docqa-hotpot-8012/logs
-
-2Wiki:
-  container: neo4j-mem0g-docqa-2wiki-8012
-  Bolt:      bolt://localhost:7712
-  HTTP:      http://localhost:7512
-  data:      /raid5/lhz/neo4j/mem0g-docqa-2wiki-8012/data
-  logs:      /raid5/lhz/neo4j/mem0g-docqa-2wiki-8012/logs
-
-LLM: http://localhost:8012/v1
+container: neo4j-mem0g-docqa-hotpot-8012
+Bolt:      bolt://localhost:7711
+HTTP:      http://localhost:7511
+data:      /raid5/lhz/neo4j/mem0g-docqa-hotpot-8012/data
+run_id:    mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_gpu7_build_20260915_v2
+graph_state: /raid5/zhiyangli/LLM-KnowledgeArena-Results/graph_states/mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_gpu7_v2.json
 ```
 
-之前临时创建的 `neo4j-mem0g-docqa-hotpot-2wiki-8012` 共享实例已暂停，其目录保留但不作为正式 graph 结果使用。
-
-两个正式实例的启动命令如下；两个 `/data` 目录完全独立，均从空库开始：
-
-```bash
-docker run -d --name neo4j-mem0g-docqa-hotpot-8012 \
-  -p 7711:7687 -p 7511:7474 \
-  -v /raid5/lhz/neo4j/mem0g-docqa-hotpot-8012/data:/data \
-  -v /raid5/lhz/neo4j/mem0g-docqa-hotpot-8012/logs:/logs \
-  -e NEO4J_AUTH=neo4j/neo4jneo4j \
-  -e NEO4J_dbms_transaction_timeout=300s \
-  -e NEO4J_db_transaction_timeout=300s neo4j:5
-
-docker run -d --name neo4j-mem0g-docqa-2wiki-8012 \
-  -p 7712:7687 -p 7512:7474 \
-  -v /raid5/lhz/neo4j/mem0g-docqa-2wiki-8012/data:/data \
-  -v /raid5/lhz/neo4j/mem0g-docqa-2wiki-8012/logs:/logs \
-  -e NEO4J_AUTH=neo4j/neo4jneo4j \
-  -e NEO4J_dbms_transaction_timeout=300s \
-  -e NEO4J_db_transaction_timeout=300s neo4j:5
-```
-
-Neo4j `/data` 目录保存实际的 Mem0-G graph 节点、关系和索引；它不是 JSON graph dump。实验结果目录中的
-`graph_states/*.json` 是轻量级 manifest，只记录对应 Neo4j 位置、dataset、sample/user namespace、完成状态和构图统计，
-供后续 `--load-graph-state` 校验和复用。
-
-本轮构图命令的目的有两个：
-
-1. 在干净、独立的 Neo4j 实例中构建 HotpotQA 和 2WikiMultihopQA dev 的可复用 graph，供后续 load-graph 实验使用；
-2. 使用新的 prepare accounting 记录每个 prepare 的 wall-clock latency、LLM prompt/completion token，以及 Mem0-G
-   vector/graph LLM 的辅助拆分统计。
-
-两项任务可以继续串行运行，但每项任务必须先启动并连接自己的 Neo4j：
+构图命令使用 `configs/experiments/mem0_g_docqa_neo4j_hotpotqa_8012.yaml`、8012 tool-call LLM 和 `CUDA_VISIBLE_DEVICES=7`；
+后续复用时必须连接 `bolt://localhost:7711` 并加载上面的 HotpotQA manifest。
 
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena
-export CUDA_VISIBLE_DEVICES=7
-export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
-R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
-G=$R/graph_states
-mkdir -p "$G"
-set -o pipefail
-
-# HotpotQA: use neo4j-mem0g-docqa-hotpot-8012 / Bolt 7711
+export CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 .venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py \
   --config configs/experiments/mem0_g_docqa_neo4j_hotpotqa_8012.yaml \
   --n-samples 1000 \
-  --output-dir "$R" \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
   --run-id mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_gpu7_build_20260915_v2 \
-  --save-graph-state "$G/mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_gpu7_v2.json" \
-  --llm-base-url http://localhost:8012/v1 \
-  --memory-llm-base-url http://localhost:8012/v1
-
-# Stop HotpotQA's Neo4j only after its graph has been saved, then start the
-# separate 2Wiki Neo4j before running the next command.
-
-# 2Wiki: use neo4j-mem0g-docqa-2wiki-8012 / Bolt 7712
-.venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py \
-  --config configs/experiments/mem0_g_docqa_neo4j_twowikimultihopqa_8012.yaml \
-  --n-samples 1000 \
-  --output-dir "$R" \
-  --run-id mem0_g_docqa_neo4j__2wikimultihopqa-dev__qwen25-7b__n1000__8012__isolated_gpu7_v2 \
-  --save-graph-state "$G/mem0_g_docqa_neo4j__2wikimultihopqa-dev__qwen25-7b__n1000__8012__isolated_gpu7_v2.json" \
+  --save-graph-state /raid5/zhiyangli/LLM-KnowledgeArena-Results/graph_states/mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_gpu7_v2.json \
   --llm-base-url http://localhost:8012/v1 \
   --memory-llm-base-url http://localhost:8012/v1
 ```
 
-后续复用时必须使用相同数据集对应的 Neo4j 实例和 manifest，例如 HotpotQA 只能加载 HotpotQA 的 manifest，
-不能把 2Wiki 的 manifest 加载到 HotpotQA 的数据库。将对应命令中的 `--save-graph-state` 替换为：
+### GraphRAG-Bench Medical（Qwen2.5-7B，8011，已完成）
+
+本次 Medical 是共享 corpus 的独立构图运行，使用 `--scope subset`，整个 corpus 只 ingest 一次；不复用旧的 7704 Neo4j。
+
+```text
+container: neo4j-mem0g-graphrag-medical-8011
+Bolt:      bolt://localhost:7713
+HTTP:      http://localhost:7513
+data:      /raid5/lhz/neo4j/mem0g-graphrag-bench-medical-8011/data
+run_id:    mem0_g_docqa_neo4j__graphrag_bench_medical__qwen2.5-7b-instruct__n1000__seed42__top5__20260918-1757
+graph_state: /raid5/zhiyangli/LLM-KnowledgeArena-Results/graph_states/mem0_g_docqa_neo4j__graphrag_bench_medical__qwen25-7b__n1000__8011__isolated_20260918.json
+```
+
+对应配置为 `configs/experiments/mem0_g_docqa_graphrag_bench_medical_8011.yaml`，answer/memory LLM 均为
+`http://localhost:8011/v1`。metadata 显示 `status=complete`、无 prepare error、无 batch/edge 写入失败；其中
+`invalid_relations_skipped=123` 和 `invalid_entity_items_skipped=8` 是当前 adapter 的非致命解析跳过项。
+
+对应结果文件的 run ID 与上面一致，位于 `$R/metrics`、`$R/predictions`、`$R/traces` 和 `$R/metadata`。
 
 ```bash
-  --load-graph-state "$G/mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_gpu7_v2.json"
+cd /home/lhz/code/LLM-KnowledgeArena
+export CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+.venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/mem0_g_docqa_graphrag_bench_medical_8011.yaml \
+  --n-samples 1000 \
+  --scope subset \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id mem0_g_docqa_neo4j__graphrag_bench_medical__qwen2.5-7b-instruct__n1000__seed42__top5__20260918-1757 \
+  --save-graph-state /raid5/zhiyangli/LLM-KnowledgeArena-Results/graph_states/mem0_g_docqa_neo4j__graphrag_bench_medical__qwen25-7b__n1000__8011__isolated_20260918.json \
+  --llm-base-url http://localhost:8011/v1 \
+  --memory-llm-base-url http://localhost:8011/v1
 ```
 
-这时 graph 加载耗时仍属于 prepare latency，但加载后 query 的 graph 检索和 graph 检索 LLM token 属于 inference。
+### GraphRAG-Bench Novel（Qwen2.5-7B，8011，已完成）
+
+Novel 同样是共享 corpus，使用 `--scope subset`；本次不复用旧的 `7704` Neo4j 或 Medical 的 graph。
+
+```text
+tmux:     mem0g-graphrag-novel-8011
+container: neo4j-mem0g-graphrag-novel-8011
+Bolt:      bolt://localhost:7714
+HTTP:      http://localhost:7514
+data:      /raid5/lhz/neo4j/mem0g-graphrag-bench-novel-8011/data
+run_id:    mem0_g_docqa_neo4j__graphrag_bench_novel__qwen25-7b-instruct__n1000__seed42__top5__8011__isolated_20260919
+graph_state: /raid5/zhiyangli/LLM-KnowledgeArena-Results/graph_states/mem0_g_docqa_neo4j__graphrag_bench_novel__qwen25-7b__n1000__8011__isolated_20260919.json
+```
+
+对应配置为 `configs/experiments/mem0_g_docqa_graphrag_bench_novel_8011.yaml`，answer/memory LLM 均为
+`http://localhost:8011/v1`。启动命令为：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+.venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/mem0_g_docqa_graphrag_bench_novel_8011.yaml \
+  --n-samples 1000 \
+  --scope subset \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id mem0_g_docqa_neo4j__graphrag_bench_novel__qwen25-7b-instruct__n1000__seed42__top5__8011__isolated_20260919 \
+  --save-graph-state /raid5/zhiyangli/LLM-KnowledgeArena-Results/graph_states/mem0_g_docqa_neo4j__graphrag_bench_novel__qwen25-7b__n1000__8011__isolated_20260919.json \
+  --llm-base-url http://localhost:8011/v1 \
+  --memory-llm-base-url http://localhost:8011/v1
+```
+
+最终运行已完成 1,000/1,000 题，graph-state 为 `complete`。实际 prepare/graph 构建耗时为 78,255s（约 21.7h），
+answer 阶段耗时为 1,408s（约 23.5min）；prepare token 为 36,503,940，answer token 为 804,039。
+结果指标为 EM 1.80%、F1 18.52%、ROUGE-L 17.69%。
+
+后续 load-only 运行中，graph 加载耗时仍属于 prepare latency；加载后 query 的 graph 检索和 graph 检索 LLM token 属于 inference。
+
+### 2WikiMultihopQA（Qwen2.5-7B，8010/8011 并行，已完成）
+
+本次使用独立的 Neo4j workspace；2Wiki 每题的 corpus 和 Mem0-G namespace 相互独立，因此按样本拆成两个
+不重叠 shard 并发构建。两个 worker 的本地 embedding 均放在 GPU4，8010/8011 仅作为 memory/graph LLM API。
+
+```text
+Neo4j container: neo4j-mem0g-2wiki-parallel-8010-8011-v3
+Bolt:            bolt://localhost:7717
+HTTP:            http://localhost:7517
+Neo4j data:      /raid5/lhz/neo4j/mem0g/2wikimultihopqa/qwen25-7b-parallel-8010-8011-v3/data
+run_id:          mem0_g__2wikimultihopqa-dev__qwen25-7b__graph-parallel-8010-8011__20261012-v3
+graph_state:     /raid5/zhiyangli/LLM-KnowledgeArena-Results/graph_states/mem0_g__2wikimultihopqa-dev__qwen25-7b__graph-parallel-8010-8011__20261012-v3.json
+```
+
+最终 manifest 为 `status=complete`，1,000/1,000 个 sample 均完成，prepare error、failed batch、graph-degraded
+batch 和 edge write failure 均为 0。`invalid_entity_items_skipped=45`、`invalid_relations_skipped=444` 和
+`entity_type_fallbacks=14` 是非致命的解析诊断统计。
+
+正式构图命令记录如下：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+.venv-mem0_g/bin/python -u scripts/run_mem0_g_2wiki_graph_parallel.py \
+  --config configs/experiments/mem0_g_docqa_neo4j_twowikimultihopqa.yaml \
+  --n-samples 1000 \
+  --ports 8010,8011 \
+  --shard-sizes 500,500 \
+  --neo4j-url bolt://127.0.0.1:7717 \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id mem0_g__2wikimultihopqa-dev__qwen25-7b__graph-parallel-8010-8011__20261012-v3 \
+  --graph-state-path /raid5/zhiyangli/LLM-KnowledgeArena-Results/graph_states/mem0_g__2wikimultihopqa-dev__qwen25-7b__graph-parallel-8010-8011__20261012-v3.json \
+  --worker-gpus 4,4
+```
+
+后续复用时保留上述 Neo4j container/data 和 graph-state manifest，并通过 `--load-graph-state` 加载该 manifest。
 
 ## 7B 正式运行（n1000）
 
@@ -206,7 +247,7 @@ R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
 .venv-mem0_g/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/mem0_g_docqa_neo4j_twowikimultihopqa.yaml --output-dir "$R" --llm-base-url http://localhost:8007/v1 --memory-llm-base-url http://localhost:8007/v1
 ```
 
-## GraphRAG-Bench medical / novel（共享 corpus，Neo4j，n1000）
+## 7B 正式运行：GraphRAG-Bench medical / novel（共享 corpus，Neo4j，n1000）
 
 正式配置使用独立 `neo4j-mem0g-graphrag-bench`（Bolt `7704`，数据在 `/raid5`）和 tool-call vLLM `8008`；两个
 subset 串行执行：

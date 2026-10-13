@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import time
+import hashlib
+import json
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -76,6 +78,31 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
             reset_on_init=reset_on_init,
         )
 
+    @staticmethod
+    def _input_fingerprint(sample: Sample) -> str:
+        payload = {
+            "sample_id": sample.sample_id or sample.qid,
+            "context_docs": [
+                {
+                    "doc_id": document.doc_id,
+                    "title": document.title,
+                    "text": document.text,
+                    "metadata": document.metadata,
+                }
+                for document in sample.context_docs
+            ],
+        }
+        return hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
+
+    def _vector_snapshot_dir(self, sample: Sample) -> Path:
+        """Locate the baseline Mem0 DocQA snapshot for this exact corpus input."""
+        root = Path(str(self.config.vector_state_dir)).expanduser()
+        sample_id = str(sample.sample_id or sample.qid)
+        fingerprint = self._input_fingerprint(sample)
+        return root / f"{self._mem0_state_component(sample_id)}__{fingerprint[:16]}"
+
     def _create_memory_runtime(
         self,
         config: Mem0GDocumentQAConfig,
@@ -94,7 +121,7 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
             "vector_store": {
                 "provider": "faiss",
                 "config": {
-                    "collection_name": config.method_name,
+                    "collection_name": self._vector_collection_name(config),
                     "path": str(faiss_dir),
                     "embedding_model_dims": config.memory_embedding_dim,
                 },
@@ -145,10 +172,23 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
     def prepare_sample(self, sample: Sample) -> None:
         self._close_memory_runtime()
         sample_id = sample.sample_id or sample.qid
+        vector_snapshot_dir: Path | None = None
+        vector_loaded = self.config.vector_state_mode == "load"
+        if vector_loaded:
+            vector_snapshot_dir = self._vector_snapshot_dir(sample)
+            self._validate_vector_state(vector_snapshot_dir)
+            self._load_vector_source_map(vector_snapshot_dir)
         if self.config.graph_state_mode == "load":
             self._ensure_graph_runtime()
+            runtime_config = self._sample_runtime_config(sample_id, reset_on_init=not vector_loaded)
+            if vector_snapshot_dir is not None:
+                runtime_config = replace(
+                    runtime_config,
+                    memory_dir=str(self._materialize_vector_state(vector_snapshot_dir, cache_key=sample_id)),
+                    reset_on_init=False,
+                )
             self.memory = self._create_memory_runtime(
-                self._sample_runtime_config(sample_id, reset_on_init=True),
+                runtime_config,
                 enable_graph=False,
             )
         elif self.config.graph_state_mode == "build":
@@ -162,6 +202,23 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
             self.memory = self._create_memory_runtime(self.config)
         self._current_sample_id = sample_id
         self._document_user_id = f"{sample_id}::documents"
+
+        if vector_loaded:
+            self._last_prepare_stats = {
+                "prepare_latency_ms": 0.0,
+                "memory_add_call_count": 0,
+                "memory_add_batch_count": 0,
+                "input_mode": "document_qa",
+                "memory_state_mode": "load",
+                "memory_state_dir": str(vector_snapshot_dir),
+                "memory_snapshot_loaded": True,
+                "vector_reused": True,
+                "graph_reused": self.config.graph_state_mode == "load",
+                "graph_ingest_skipped": self.config.graph_state_mode == "load",
+                "vector_runtime_mode": "loaded_mem0_snapshot",
+                **self._prepare_usage_metadata(),
+            }
+            return
 
         t0 = time.perf_counter()
         tokenizer = self._ingest_tokenizer()
