@@ -12,6 +12,7 @@ method:
     agent_loop_reconstruct_retrieval: true
     max_steps: 10
     ingestion_mode: archival_prefill
+    answer_max_tokens: 1024
 dataset:
   ref: configs/datasets/msrs_story.yaml
 llm:

@@ -2,6 +2,8 @@ name: memorybank_docqa__msrs_story__qwen25-7b-instruct
 description: MemoryBank document-QA on MSRS-Story.
 method:
   ref: configs/methods/memorybank_docqa.yaml
+  overrides:
+    answer_max_tokens: 1024
 dataset:
   ref: configs/datasets/msrs_story.yaml
 llm:

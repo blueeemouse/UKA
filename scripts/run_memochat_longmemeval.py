@@ -122,6 +122,11 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--llm-api-key", default=None, help="Override final answer LLM API key.")
     parser.add_argument("--memory-llm-model", default=None, help="Override memory LLM model.")
     parser.add_argument("--memory-llm-base-url", default=None, help="Override memory LLM base URL.")
+    parser.add_argument(
+        "--disable-thinking",
+        action="store_true",
+        help="Send enable_thinking=false to Qwen-compatible chat endpoints.",
+    )
     return parser.parse_args()
 
 
@@ -150,6 +155,14 @@ def main() -> int:
         llm_config["base_url"] = args.llm_base_url
     if args.llm_api_key:
         llm_config["api_key"] = args.llm_api_key
+    if args.disable_thinking:
+        llm_config["extra_body"] = {
+            **dict(llm_config.get("extra_body") or {}),
+            "chat_template_kwargs": {
+                **dict((llm_config.get("extra_body") or {}).get("chat_template_kwargs") or {}),
+                "enable_thinking": False,
+            },
+        }
 
     memory_llm_config = dict(llm_config)
     if args.memory_llm_model:

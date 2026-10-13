@@ -194,6 +194,17 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--memory-llm-base-url", default=None, help="Override memory LLM base URL."
     )
+    parser.add_argument(
+        "--memory-snapshot-mode",
+        choices=("off", "save", "load"),
+        default=None,
+        help="Optional reusable MemoryBank prepare-state lifecycle.",
+    )
+    parser.add_argument(
+        "--memory-snapshot-dir",
+        default=None,
+        help="Directory containing reusable MemoryBank prepare artifacts.",
+    )
     return parser.parse_args()
 
 
@@ -236,6 +247,10 @@ def main() -> int:
         method_config["memory_llm_model"] = args.memory_llm_model
     if args.memory_llm_base_url:
         method_config["memory_llm_base_url"] = args.memory_llm_base_url
+    if args.memory_snapshot_mode is not None:
+        method_config["memory_snapshot_mode"] = args.memory_snapshot_mode
+    if args.memory_snapshot_dir is not None:
+        method_config["memory_snapshot_dir"] = args.memory_snapshot_dir
 
     output_dir = Path(
         args.output_dir or experiment.get("output_dir") or ROOT / "results"

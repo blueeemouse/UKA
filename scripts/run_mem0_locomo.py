@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib
 import json
 import random
 import shlex
@@ -28,7 +29,6 @@ if str(SRC) not in sys.path:
 
 from ragbench.data.loaders.locomo import load_locomo
 from ragbench.llm.local_vllm import LocalVLLMClient
-from ragbench.methods.memory.mem0 import Mem0Config, Mem0MemoryMethod
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
 
 
@@ -60,6 +60,11 @@ def _load_ref_config(section: dict[str, Any], base_dir: Path) -> dict[str, Any]:
     config.update(overrides)
     payload["config"] = config
     return payload
+
+
+def _load_symbol(path: str) -> Any:
+    module_name, symbol_name = path.rsplit(":", 1)
+    return getattr(importlib.import_module(module_name), symbol_name)
 
 
 def _write_resolved_config(
@@ -249,7 +254,13 @@ def main() -> int:
     answer_llm = LocalVLLMClient(**llm_config)
 
     print(f"Initializing Mem0 runtime at {method_config['memory_dir']}")
-    method = Mem0MemoryMethod(config=Mem0Config(**method_config), answer_llm=answer_llm)
+    method_cls = _load_symbol(
+        str(method_payload.get("class") or "ragbench.methods.memory.mem0:Mem0MemoryMethod")
+    )
+    config_cls = _load_symbol(
+        str(method_payload.get("config_class") or "ragbench.methods.memory.mem0:Mem0Config")
+    )
+    method = method_cls(config=config_cls(**method_config), answer_llm=answer_llm)
 
     print(f"Running benchmark: run_id={run_id}")
     metrics = run_memory_benchmark(
@@ -276,7 +287,9 @@ def main() -> int:
             "invocation": _run_invocation(),
             "git": {
                 "root": _git_info(ROOT),
-                "mem0_submodule": _git_info(ROOT / "third_party" / "mem0"),
+                "mem0_submodule": _git_info(
+                    ROOT / str(method_payload.get("submodule_path") or "third_party/mem0")
+                ),
             },
         },
         method_config=method_config,

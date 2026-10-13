@@ -47,6 +47,20 @@ prompt = tokenizer.decode(tokenized_prompt[:half]) + \
 本适配器保持这一行为。没有设置独立的 `max_observation_tokens`；检索记录和 reference
 序列化不做第二次 observation 截断，过长输入统一由上述 prompt fitting 处理。
 
+### Context budget provenance（重要遵循）
+
+ReasonRAG 的 8192 不是 Qwen2.5-7B-Instruct 的原生 context window 上限。该 checkpoint
+的模型配置支持 32K context；8192 来自官方 ReasonRAG inference 配置中的
+`generator_max_input_len: 8192`。因此本项目保留 8192，属于对作者方法级 inference
+setting 的遵循，而不是因为 vLLM 服务端只能处理 8192。
+
+这与 Search-R1 的 32K 配置有意不同：Search-R1 的 `max_prompt_length=4096` 是训练/rollout
+参数，官方 inference 路径没有等价的固定 `generator_max_input_len`。本项目因此对 Search-R1
+按 Qwen 的 32K serving window 设置 context safety limit。两者的 context budget 不应被视为
+漏配；如果需要研究 context budget 对 policy transfer 的影响，应单独运行 ReasonRAG
+`max_context_tokens=32768` 的 diagnostic/ablation，并使用独立 run ID，不覆盖当前
+protocol-faithful 主结果。
+
 ## 原始 inference state machine
 
 官方 `pipeline/reasonrag_pipeline.py` 的 batch inference 不是 MCTS：

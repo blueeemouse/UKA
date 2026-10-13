@@ -4,6 +4,7 @@ method:
   ref: configs/methods/memochat_docqa.yaml
   overrides:
     memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+    answer_max_tokens: 1024
 dataset: {ref: configs/datasets/msrs_story.yaml}
 llm:
   ref: configs/models/qwen25-7b-instruct-vllm.yaml

@@ -152,6 +152,37 @@ recent dialogs
 
 与 MemoryData 的差异：MemoryData 额外扣除了 system message 的 token 预算，本项目未扣除（预算略宽松）。
 
+## 推理 latency 与候选目录规模（2026-09-30）
+
+现有 Qwen2.5-7B traces 显示，MemoChat 的查询 latency 会随语料范围显著变化。下表把 trace 中的 `search_latency_ms`（topic selection 阶段）、`llm_latency_ms`（最终 answer 调用）和端到端 `latency_ms` 分开；topic 数为 trace 的 `n_memories`，shared-corpus DocQA 中它表示共享语料的 topic 数。
+
+| Benchmark | 平均 topic 数 | Selector/search ms | Answer LLM ms | 总 ms |
+|---|---:|---:|---:|---:|
+| HotpotQA | 4.9 | 89.6 | 129.4 | 219.1 |
+| NQ-REAR | 3,441 | 3,340.0 | 202.6 | 3,547.0 |
+| GraphRAG-Bench Medical | 643 | 3,106.2 | 323.2 | 3,437.1 |
+| GraphRAG-Bench Novel | 3,340 | 3,152.4 | 368.3 | 3,526.8 |
+| 2WikiMultihopQA | 4.8 | 80.4 | 168.1 | 248.6 |
+| MSRS-Story | 1,206 | 3,241.1 | 1,110.4 | 4,362.1 |
+| LoCoMo | 183.8 | 455.6 | 118.7 | 574.3 |
+| MAB-LME | 799.2 | 2,319.6 | 281.5 | 2,601.0 |
+
+来源为结果汇总中的 MemoChat traces：HotpotQA [T129]、NQ-REAR [T130]、Medical [T131]、Novel [T132]、2Wiki [T133]、MSRS-Story [T134]、LoCoMo [T135]、MAB-LME [T136]；字段按 trace 的 `n_memories`、`extra.search_latency_ms`、`extra.llm_latency_ms` 和 `latency_ms` 求均值，来源索引见 [SUMMARY.md](/raid5/zhiyangli/LLM-KnowledgeArena-Results/SUMMARY.md)。
+
+这些数值是既有 runs 的描述性 trace 汇总，不是隔离服务条件下的跨方法 latency 排名。SUMMARY 的开销口径说明了运行间存在不同硬件、并发和计时范围；作正式排名前需统一计时环境。
+
+### 已观察到的机制
+
+- `_retrieve_context()` 的 `search_latency_ms` 计时包含 `_llm_retrieve()`；正常路径会把完整 topic 及 summary 目录组成 `Topic Options`，调用 memory LLM 选 topic，然后再调用 answer LLM。`retrieval_max_tokens=32` 限制 selector 输出长度，但不限制其输入目录长度。因此在大目录场景中，selector 的长输入/prefill 是一个可能的主要瓶颈，不能把 `search_latency_ms` 理解成纯向量检索耗时。
+- HotpotQA 和 2Wiki 的 loader 为每题提供约 10 段 question-local 语料；trace 平均只有约 5 个 topic，selector 阶段相对短。NQ-REAR 使用 9,633 段 passage 的 shared corpus；GraphRAG-Bench Medical/Novel 也使用 shared corpus。对这些任务，topic 数主要受可见语料总量、chunk/window 数及 segmentation 输出影响，不应直接解释为数据集的语义复杂度。
+- MemoChat DocQA 默认每 10 个 chunks 触发一次 segmentation、每个窗口最多保留 3 个 topic。对话类 LoCoMo/MAB-LME 则按各自 conversation context 的长度生成 topic，所以 topic 数反映输入上下文规模和 segmentation 结果。
+- selector prompt 使用 `_fit_memory_prompt()` 做 head+tail 截断；DocQA 的 `memory_context_window` 为 28,000，故 prompt 最多约 27,904 个 tokenizer tokens（为 selector 输出和额外预算留出空间）。prompt 超出预算后，实际输入长度不再随原始 topic 数线性增长；selector prefill 还取决于 topic/summary 的平均长度。Medical 只有 643 个 topic、Novel 有 3,340 个 topic，但两者 selector latency 都约 3.1 秒，说明 topic 数不是足够的单独解释变量。
+- 当前 trace 的公共 `token_usage` 记录最终 answer LLM 的 tokens；selector 的 query-time prompt tokens 没有作为独立公共字段汇总。`search_latency_ms` 却包含 selector 调用。因此 MemoChat 的现有推理 token 汇总可能漏计这部分输入成本；分析效率时应从 selector 请求单独采集实际 prompt tokens。
+
+### 对效率实验的含义
+
+MemoChat 的异常 latency 为一个 query-time 候选目录瓶颈案例：少量 per-question corpus 时 selector 很轻，共享大语料或长对话产生的大 topic 目录时，selector LLM 调用可主导查询耗时。这使 MemoChat 成为针对“大候选目录选择”做效率 ablation 的候选 parent。一个直接待验证的方向是将全目录 LLM selection 替换为 prepare 阶段建立的 topic embedding index，再比较相同 answer reader 下的质量、selector latency、端到端 latency 及完整的 query-time token；不预设它能超过其他方法或保留质量。
+
 ## Summary 触发条件
 
 `_should_summarize` 来自 MemoryData `_should_summarize`（`runtime.py:290-292`），三个仓库的等价关系：

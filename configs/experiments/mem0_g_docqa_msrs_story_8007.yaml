@@ -4,6 +4,7 @@ method:
   ref: configs/methods/mem0_g_docqa_neo4j.yaml
   overrides:
     method_name: mem0_g_docqa_msrs_story_8007
+    answer_max_tokens: 1024
     neo4j_url: bolt://localhost:7738
     neo4j_database: neo4j
     memory_llm_base_url: http://localhost:8007/v1

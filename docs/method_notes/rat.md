@@ -1,5 +1,14 @@
 # RAT
 
+## 2026-09-17：时间戳输入的 7B controller 命令
+
+普通方法直接使用原始 runner，一次加载完整数据集；LLM 使用 `8006`，本地 embedding 使用 GPU7：
+
+```bash
+CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 .venv/bin/python -u scripts/run_rat_locomo.py --config configs/experiments/rat_locomo.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id rat__locomo__qwen25-7b__ctx-ts-v1__20260917-single-gpu --llm-base-url http://127.0.0.1:8006/v1 --device cuda:0
+CUDA_VISIBLE_DEVICES=7 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 .venv/bin/python -u scripts/run_rat_longmemeval.py --config configs/experiments/rat_mab_lme.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id rat__mab_lme__qwen25-7b__ctx-ts-v1__20260917-single-gpu --llm-base-url http://127.0.0.1:8006/v1 --device cuda:0
+```
+
 ## MAB LME（7B 正式运行）
 
 ```bash

@@ -7,6 +7,7 @@ method:
     memory_embedding_base_url: http://127.0.0.1:8018/v1
     neo4j_uri: bolt://127.0.0.1:7729
     neo4j_database: neo4j
+    answer_max_tokens: 1024
 dataset:
   ref: configs/datasets/msrs_story.yaml
 llm:

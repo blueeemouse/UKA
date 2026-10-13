@@ -2,6 +2,8 @@ name: memoryos_docqa__msrs_story__qwen25-7b-instruct
 description: MemoryOS document-QA configuration for the shared MSRS-Story test corpus.
 method:
   ref: configs/methods/memoryos_docqa.yaml
+  overrides:
+    answer_max_tokens: 1024
 dataset:
   ref: configs/datasets/msrs_story.yaml
 llm:
