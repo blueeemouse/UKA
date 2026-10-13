@@ -12,6 +12,8 @@ import importlib
 import json
 import random
 import sys
+import time
+from contextlib import suppress
 from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
@@ -48,6 +50,7 @@ from ragbench.methods.memory.mem0_g_state import (
     validate_graph_state_for_run,
     write_graph_state,
 )
+from ragbench.pipelines.prepare_tracking import prepare_with_metadata
 from ragbench.pipelines.run_document_qa_benchmark import run_document_qa_benchmark
 from ragbench.pipelines.run_document_qa_global import run_document_qa_global_benchmark
 
@@ -182,11 +185,42 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True)
     parser.add_argument("--n-samples", type=int)
+    parser.add_argument(
+        "--sample-start",
+        type=int,
+        default=0,
+        help="Inclusive deterministic row offset after dataset loading.",
+    )
+    parser.add_argument(
+        "--sample-end",
+        type=int,
+        default=None,
+        help="Exclusive deterministic row offset after dataset loading.",
+    )
     parser.add_argument("--output-dir")
     parser.add_argument("--run-id")
     parser.add_argument("--llm-base-url")
     parser.add_argument("--llm-model")
     parser.add_argument("--memory-llm-base-url")
+    parser.add_argument("--memory-llm-model")
+    parser.add_argument(
+        "--neo4j-url",
+        help="Override the Neo4j URL from the method YAML (useful for isolated builds).",
+    )
+    parser.add_argument(
+        "--memory-snapshot-mode",
+        choices=("off", "save", "load"),
+        default=None,
+        help="Optional reusable MemoryBank prepare-state lifecycle.",
+    )
+    parser.add_argument("--memory-snapshot-dir", default=None)
+    parser.add_argument("--ingest-tokenizer-model")
+    parser.add_argument("--answer-tokenizer-model")
+    parser.add_argument(
+        "--disable-thinking",
+        action="store_true",
+        help="Send enable_thinking=false to Qwen-compatible chat endpoints.",
+    )
     parser.add_argument(
         "--max-corpus-docs",
         type=int,
@@ -197,6 +231,11 @@ def _parse_args() -> argparse.Namespace:
         choices=["sample", "subset", "shared"],
         default=None,
         help="Use shared/subset corpus lifecycle for shared-corpus datasets; otherwise sample.",
+    )
+    parser.add_argument(
+        "--prepare-only",
+        action="store_true",
+        help="Prepare one shared corpus and exit without answering benchmark questions.",
     )
     graph_state = parser.add_mutually_exclusive_group()
     graph_state.add_argument(
@@ -242,6 +281,28 @@ def main() -> int:
         llm_config["model"] = args.llm_model
     if args.memory_llm_base_url and "memory_llm_base_url" in config_field_names:
         method_config["memory_llm_base_url"] = args.memory_llm_base_url
+    if args.memory_llm_model and "memory_llm_model" in config_field_names:
+        method_config["memory_llm_model"] = args.memory_llm_model
+    if args.neo4j_url and "neo4j_url" in config_field_names:
+        method_config["neo4j_url"] = args.neo4j_url
+    if args.memory_snapshot_mode is not None and "memory_snapshot_mode" in config_field_names:
+        method_config["memory_snapshot_mode"] = args.memory_snapshot_mode
+    if args.memory_snapshot_dir is not None and "memory_snapshot_dir" in config_field_names:
+        method_config["memory_snapshot_dir"] = args.memory_snapshot_dir
+    if args.ingest_tokenizer_model and "ingest_tokenizer_model" in config_field_names:
+        method_config["ingest_tokenizer_model"] = args.ingest_tokenizer_model
+    if args.answer_tokenizer_model and "answer_tokenizer_model" in config_field_names:
+        method_config["answer_tokenizer_model"] = args.answer_tokenizer_model
+    if args.disable_thinking:
+        llm_config["extra_body"] = {
+            **dict(llm_config.get("extra_body") or {}),
+            "chat_template_kwargs": {
+                **dict((llm_config.get("extra_body") or {}).get("chat_template_kwargs") or {}),
+                "enable_thinking": False,
+            },
+        }
+        if "memory_llm_extra_body" in config_field_names:
+            method_config["memory_llm_extra_body"] = llm_config["extra_body"]
     if embedder_payload and "memory_embedding_model" in config_field_names:
         method_config["memory_embedding_model"] = embedder_payload["config"]["model_name_or_path"]
 
@@ -253,6 +314,13 @@ def main() -> int:
     dataset_name = str(experiment.get("dataset_name") or dataset_payload["name"])
     samples = list(_load_samples(dataset_payload))
     _ensure_unique_sample_ids(samples)
+    sample_end = args.sample_end if args.sample_end is not None else len(samples)
+    if args.sample_start < 0 or sample_end < args.sample_start or sample_end > len(samples):
+        raise ValueError(
+            f"Invalid sample range [{args.sample_start}, {sample_end}) for {len(samples)} loaded samples"
+        )
+    if args.sample_start or sample_end != len(samples):
+        samples = samples[args.sample_start:sample_end]
     dataset_loader = str(dataset_config.get("loader"))
     scope = args.scope or dataset_config.get("corpus_scope") or (
         "shared" if dataset_loader in {"nq_open", "nq_rear"} else "sample"
@@ -395,7 +463,85 @@ def main() -> int:
         method_kwargs["retriever"] = DenseRetriever(**embedder_payload["config"])
     method = method_cls(**method_kwargs)
     print(f"Loaded {len(samples)} {dataset_name} samples; running {method_name}: {run_id}")
-    if corpus_sample is not None:
+    if args.prepare_only and corpus_sample is not None:
+        ingest_record, prepare_error = prepare_with_metadata(
+            method,
+            corpus_sample,
+            scope=scope,
+            use_corpus_prepare=True,
+        )
+        metadata_dir = output_dir / "metadata"
+        metadata_dir.mkdir(parents=True, exist_ok=True)
+        metadata_path = metadata_dir / f"{run_id}.jsonl"
+        metadata_path.write_text(
+            json.dumps(ingest_record, ensure_ascii=False, default=str) + "\n",
+            encoding="utf-8",
+        )
+        if prepare_error is not None:
+            raise RuntimeError(f"Corpus preparation failed: {prepare_error}")
+        metrics = {
+            "run_id": run_id,
+            "prepare_only": True,
+            "n_samples": len(samples),
+            "prepare_records": 1,
+            "prepare_latency_ms": ingest_record["prepare_latency_ms"],
+            "metadata_path": str(metadata_path),
+            "memory_state_dir": ingest_record.get("memory_state_dir"),
+        }
+        metrics_dir = output_dir / "metrics"
+        metrics_dir.mkdir(parents=True, exist_ok=True)
+        (metrics_dir / f"{run_id}.json").write_text(
+            json.dumps(metrics, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    elif args.prepare_only:
+        metadata_dir = output_dir / "metadata"
+        metrics_dir = output_dir / "metrics"
+        metadata_dir.mkdir(parents=True, exist_ok=True)
+        metrics_dir.mkdir(parents=True, exist_ok=True)
+        metadata_path = metadata_dir / f"{run_id}.jsonl"
+        prepare_records = 0
+        prepare_errors = 0
+        prepare_latency_total_ms = 0.0
+        prepare_prompt_tokens_total = 0
+        prepare_completion_tokens_total = 0
+        prepare_total_tokens = 0
+        started_at = time.perf_counter()
+        with metadata_path.open("w", encoding="utf-8") as metadata_file:
+            for sample in samples:
+                ingest_record, prepare_error = prepare_with_metadata(method, sample, scope="sample")
+                metadata_file.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
+                prepare_records += 1
+                prepare_errors += int(prepare_error is not None)
+                prepare_latency_total_ms += float(ingest_record["prepare_latency_ms"])
+                prepare_prompt_tokens_total += int(ingest_record.get("prepare_llm_prompt_tokens", 0) or 0)
+                prepare_completion_tokens_total += int(ingest_record.get("prepare_llm_completion_tokens", 0) or 0)
+                prepare_total_tokens += int(ingest_record.get("prepare_llm_total_tokens", 0) or 0)
+                cleanup = getattr(method, "cleanup_sample", None)
+                if cleanup is not None:
+                    with suppress(Exception):
+                        cleanup(sample)
+        metrics = {
+            "run_id": run_id,
+            "prepare_only": True,
+            "sample_range": [args.sample_start, sample_end],
+            "n_samples": len(samples),
+            "prepare_records": prepare_records,
+            "prepare_errors": prepare_errors,
+            "prepare_latency_total_ms": prepare_latency_total_ms,
+            "prepare_latency_avg_ms": (
+                prepare_latency_total_ms / prepare_records if prepare_records else None
+            ),
+            "prepare_prompt_tokens_total": prepare_prompt_tokens_total,
+            "prepare_completion_tokens_total": prepare_completion_tokens_total,
+            "prepare_total_tokens": prepare_total_tokens,
+            "wall_clock_s": time.perf_counter() - started_at,
+            "metadata_path": str(metadata_path),
+        }
+        (metrics_dir / f"{run_id}.json").write_text(
+            json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    elif corpus_sample is not None:
         metrics = run_document_qa_global_benchmark(
             method,
             samples,

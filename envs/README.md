@@ -95,6 +95,11 @@ UV_HTTP_TIMEOUT=600 uv pip install --python .venv-local-llm/bin/python -e ".[dev
 source .venv-local-llm/bin/activate
 ```
 
+Search-R1 的运行分为两部分：vLLM 服务使用 `.venv-local-llm`，benchmark
+runner 可以使用项目 `.venv`，但必须安装 `transformers` 和读取 parquet 所需的
+`pyarrow`。runner 直接加载本地 Search-R1 Qwen2.5-7B-Instruct v0.3 checkpoint；
+不需要单独的 Search-R1 训练环境，也不需要在项目中添加官方仓库 submodule。
+
 ## Memory benchmark 与 Mem0 环境
 
 用于 LOCOMO / LongMemEval 这类 memory benchmark，以及第一阶段计划接入的 Mem0 方法。
@@ -109,17 +114,36 @@ uv venv .venv-mem0 --python 3.11
 uv pip install --python .venv-mem0/bin/python -e "third_party/mem0" -e .
 ```
 
+### Legacy action-based Mem0 (I10)
+
+I10 uses the official `mem0ai/mem0` checkout at the pinned legacy commit in
+`third_party/mem0-legacy`.  The runner selects it through
+`Mem0LegacyMemoryMethod`; use a dedicated method environment before running
+the I10 configs:
+
+```bash
+uv venv /raid5/lhz/venvs/LLM-KnowledgeArena/.venv-mem0-legacy --python 3.11
+uv pip install --python .venv-mem0-legacy/bin/python -e third_party/mem0-legacy -e .
+```
+
+Because both packages import as `mem0`, keeping the environments separate is
+required: `.venv-mem0` remains the current V3 implementation, while
+`.venv-mem0-legacy` loads only `third_party/mem0-legacy`.  On the current
+machine the legacy environment is exposed in the repository as a symlink to
+that shared venv directory, matching the existing `.venv-mem0` layout.
+
 上面的环境只用于运行方法和生成 predictions/traces/runtime metrics，不安装完整评估依赖。这样可以避免不同 memory 方法环境和评估环境混在一起。
 
 ### Document-QA parquet support
 
 Mem0/A-MEM 的 document-QA 变体读取 HotpotQA 和 TriviaQA 的 parquet
-数据。两个既有方法环境均固定补充 `pyarrow==22.0.0`，安装时必须保留
+数据。既有方法环境以及 RAPTOR 的 QA 环境均固定补充 `pyarrow==22.0.0`，安装时必须保留
 `--no-deps`，以避免解析或变更已有方法依赖：
 
 ```bash
 uv pip install --python .venv-mem0/bin/python --no-deps pyarrow==22.0.0
 uv pip install --python .venv-amem/bin/python --no-deps pyarrow==22.0.0
+uv pip install --python .venv-raptor/bin/python --no-deps pyarrow==22.0.0
 ```
 
 安装后的精确环境快照为：
