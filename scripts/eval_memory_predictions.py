@@ -269,6 +269,12 @@ def _parse_args() -> argparse.Namespace:
         default="/raid5/zhiyangli/model/Qwen2.5-7B-Instruct",
         help="Model name for answer simplification.",
     )
+    parser.add_argument(
+        "--no-semantic",
+        action="store_true",
+        default=False,
+        help="Skip SentenceTransformer/BERTScore metrics; useful when only lexical EM/F1 is needed.",
+    )
     return parser.parse_args()
 
 
@@ -307,6 +313,7 @@ def main() -> int:
             existing_raw[key] = r
 
     records = []
+    include_semantic = not args.no_semantic
     for prediction in tqdm(predictions, desc=f"Evaluating {run_id}"):
         category = str(prediction.get("category"))
         if include_categories is not None and category not in include_categories:
@@ -327,7 +334,7 @@ def main() -> int:
         else:
             raw = score_prediction(
                 pred_text, gold_answers,
-                include_lexical=True, include_semantic=True,
+                include_lexical=True, include_semantic=include_semantic,
                 semantic_model=args.semantic_model,
             )
             raw_lexical = raw.get("lexical", {})
@@ -345,7 +352,7 @@ def main() -> int:
             )
             simple = score_prediction(
                 pred_simple, gold_answers,
-                include_lexical=True, include_semantic=True,
+                include_lexical=True, include_semantic=include_semantic,
                 semantic_model=args.semantic_model,
             )
             simple_lexical = simple.get("lexical", {})
