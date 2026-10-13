@@ -16,5 +16,7 @@ config:
   answer_max_tokens: 128
   temperature: 0.0
   reset_on_init: true
+  state_mode: online
+  state_dir: null
   ingest_document_token_budget: 28000
   ingest_tokenizer_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
