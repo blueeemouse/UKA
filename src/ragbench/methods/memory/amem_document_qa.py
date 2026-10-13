@@ -86,6 +86,16 @@ class AMemDocumentQAMethod(AMemMemoryMethod):
         return self._document_qa_answer_tokenizer
 
     def prepare_sample(self, sample: Sample) -> None:
+        # Snapshots are keyed by the caller-visible document-QA sample, not by
+        # the internal turn-adapted copy below.  Keeping this lifecycle here
+        # lets the normal baseline class load/save document-QA snapshots while
+        # preserving its existing ingestion semantics when mode is ``off``.
+        snapshot_mode = self.config.memory_snapshot_mode
+        if snapshot_mode == "load":
+            self._load_memory_snapshot(sample)
+            return
+        if snapshot_mode not in {"off", "save"}:
+            raise ValueError(f"Unsupported memory_snapshot_mode: {snapshot_mode!r}")
         tokenizer = self._ingest_tokenizer()
         prepared_docs = []
         truncations = []
@@ -115,7 +125,7 @@ class AMemDocumentQAMethod(AMemMemoryMethod):
         # Reuse the mature A-MEM ingestion path exactly.  The upstream API
         # treats time as optional; the parent's empty-string representation is
         # harmless and avoids duplicating its bookkeeping/output handling.
-        super().prepare_sample(adapted)
+        self._prepare_sample_without_snapshot(adapted)
         self._last_prepare_stats.update(
             {
                 "input_mode": "document_qa",
@@ -124,6 +134,8 @@ class AMemDocumentQAMethod(AMemMemoryMethod):
                 "ingest_truncations": truncations,
             }
         )
+        if snapshot_mode == "save":
+            self._save_memory_snapshot(sample)
 
     def answer(self, query: Query) -> tuple[Answer, Trace]:
         """Answer with main's QA prompt while retaining A-MEM retrieval semantics."""

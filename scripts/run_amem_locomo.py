@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib
 import json
 import random
 import shlex
@@ -20,16 +21,15 @@ from typing import Any
 import numpy as np
 import yaml
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragbench.data.loaders.locomo import load_locomo
-from ragbench.llm.local_vllm import LocalVLLMClient
-from ragbench.methods.memory.amem import AMemConfig, AMemMemoryMethod
-from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
+from ragbench.data.loaders.locomo import load_locomo  # noqa: E402
+from ragbench.llm.local_vllm import LocalVLLMClient  # noqa: E402
+from ragbench.methods.memory.amem import AMemConfig, AMemMemoryMethod  # noqa: E402
+from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark  # noqa: E402
 
 
 def _load_yaml(path: str | Path) -> dict[str, Any]:
@@ -60,6 +60,11 @@ def _load_ref_config(section: dict[str, Any], base_dir: Path) -> dict[str, Any]:
     config.update(overrides)
     payload["config"] = config
     return payload
+
+
+def _symbol(path: str):
+    module_name, symbol_name = path.split(":", 1)
+    return getattr(importlib.import_module(module_name), symbol_name)
 
 
 def _write_resolved_config(
@@ -194,6 +199,11 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--memory-llm-base-url", default=None, help="Override memory LLM base URL."
     )
+    parser.add_argument(
+        "--disable-thinking",
+        action="store_true",
+        help="Send enable_thinking=false to Qwen-compatible chat endpoints.",
+    )
     return parser.parse_args()
 
 
@@ -210,6 +220,8 @@ def main() -> int:
         embedder_payload = _load_ref_config(experiment["embedder"], ROOT)
 
     method_config = dict(method_payload.get("config") or {})
+    method_cls = _symbol(str(method_payload["class"])) if method_payload.get("class") else AMemMemoryMethod
+    config_cls = _symbol(str(method_payload["config_class"])) if method_payload.get("config_class") else AMemConfig
     dataset_config = dict(dataset_payload.get("config") or {})
     llm_config = dict(llm_payload.get("config") or {})
     embedder_config = (
@@ -236,6 +248,12 @@ def main() -> int:
         method_config["memory_llm_model"] = args.memory_llm_model
     if args.memory_llm_base_url:
         method_config["memory_llm_base_url"] = args.memory_llm_base_url
+    if args.disable_thinking:
+        thinking_body = {
+            "chat_template_kwargs": {"enable_thinking": False}
+        }
+        llm_config["extra_body"] = thinking_body
+        method_config["memory_llm_extra_body"] = thinking_body
 
     output_dir = Path(
         args.output_dir or experiment.get("output_dir") or ROOT / "results"
@@ -262,7 +280,7 @@ def main() -> int:
         )
 
     method_config["memory_dir"] = str(
-        output_dir / "runtime" / "amem" / str(run_id)
+        output_dir / "runtime" / str(method_config.get("method_name") or "amem") / str(run_id)
     )
     save_traces = True
     progress = True
@@ -274,6 +292,14 @@ def main() -> int:
     samples = load_locomo(
         dataset_config["path"], n_samples=dataset_config.get("n_samples")
     )
+    max_turns = dataset_config.get("max_turns")
+    if max_turns is not None:
+        max_turns = int(max_turns)
+        if max_turns < 1:
+            raise ValueError("dataset.max_turns must be positive when provided")
+        for sample in samples:
+            sample.conversation_turns = sample.conversation_turns[:max_turns]
+        print(f"Truncated each sample to max_turns={max_turns} for smoke/debug use")
     print(f"Loaded {len(samples)} samples")
 
     print(
@@ -281,10 +307,8 @@ def main() -> int:
     )
     answer_llm = LocalVLLMClient(**llm_config)
 
-    print(f"Initializing A-MEM method")
-    method = AMemMemoryMethod(
-        config=AMemConfig(**method_config), answer_llm=answer_llm
-    )
+    print("Initializing A-MEM method")
+    method = method_cls(config=config_cls(**method_config), answer_llm=answer_llm)
 
     print(f"Running benchmark: run_id={run_id}")
     metrics = run_memory_benchmark(

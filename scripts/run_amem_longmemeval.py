@@ -9,27 +9,30 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib
 import json
 import random
 import shlex
 import subprocess
 import sys
+import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import yaml
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragbench.data.loaders.longmemeval import load_longmemeval
-from ragbench.llm.local_vllm import LocalVLLMClient
-from ragbench.methods.memory.amem import AMemConfig, AMemMemoryMethod
-from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
+from ragbench.data.loaders.longmemeval import load_longmemeval  # noqa: E402
+from ragbench.llm.local_vllm import LocalVLLMClient  # noqa: E402
+from ragbench.methods.memory.amem import AMemConfig, AMemMemoryMethod  # noqa: E402
+from ragbench.pipelines.prepare_tracking import prepare_with_metadata  # noqa: E402
+from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark  # noqa: E402
 
 
 def _load_yaml(path: str | Path) -> dict[str, Any]:
@@ -60,6 +63,11 @@ def _load_ref_config(section: dict[str, Any], base_dir: Path) -> dict[str, Any]:
     config.update(overrides)
     payload["config"] = config
     return payload
+
+
+def _symbol(path: str):
+    module_name, symbol_name = path.split(":", 1)
+    return getattr(importlib.import_module(module_name), symbol_name)
 
 
 def _write_resolved_config(
@@ -175,6 +183,13 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--n-samples", type=int, default=None, help="Override sample count."
     )
+    parser.add_argument("--sample-start", type=int, default=0)
+    parser.add_argument("--sample-end", type=int, default=None)
+    parser.add_argument(
+        "--prepare-only",
+        action="store_true",
+        help="Build/save memory state for selected conversations without answering QA items.",
+    )
     parser.add_argument(
         "--output-dir", default=None, help="Override output directory."
     )
@@ -194,6 +209,11 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--memory-llm-base-url", default=None, help="Override memory LLM base URL."
     )
+    parser.add_argument(
+        "--disable-thinking",
+        action="store_true",
+        help="Send enable_thinking=false to Qwen-compatible chat endpoints.",
+    )
     return parser.parse_args()
 
 
@@ -210,6 +230,16 @@ def main() -> int:
         embedder_payload = _load_ref_config(experiment["embedder"], ROOT)
 
     method_config = dict(method_payload.get("config") or {})
+    method_cls = (
+        _symbol(str(method_payload["class"]))
+        if method_payload.get("class")
+        else AMemMemoryMethod
+    )
+    config_cls = (
+        _symbol(str(method_payload["config_class"]))
+        if method_payload.get("config_class")
+        else AMemConfig
+    )
     dataset_config = dict(dataset_payload.get("config") or {})
     llm_config = dict(llm_payload.get("config") or {})
     embedder_config = (
@@ -236,6 +266,12 @@ def main() -> int:
         method_config["memory_llm_model"] = args.memory_llm_model
     if args.memory_llm_base_url:
         method_config["memory_llm_base_url"] = args.memory_llm_base_url
+    if args.disable_thinking:
+        thinking_body = {
+            "chat_template_kwargs": {"enable_thinking": False}
+        }
+        llm_config["extra_body"] = thinking_body
+        method_config["memory_llm_extra_body"] = thinking_body
 
     output_dir = Path(
         args.output_dir or experiment.get("output_dir") or ROOT / "results"
@@ -274,6 +310,21 @@ def main() -> int:
     samples = load_longmemeval(
         dataset_config["path"], n_samples=dataset_config.get("n_samples")
     )
+    max_turns = dataset_config.get("max_turns")
+    if max_turns is not None:
+        max_turns = int(max_turns)
+        if max_turns < 1:
+            raise ValueError("dataset.max_turns must be positive when provided")
+        for sample in samples:
+            sample.conversation_turns = sample.conversation_turns[:max_turns]
+        print(f"Truncated each sample to max_turns={max_turns} for smoke/debug use")
+    sample_end = args.sample_end if args.sample_end is not None else len(samples)
+    if args.sample_start < 0 or sample_end < args.sample_start or sample_end > len(samples):
+        raise ValueError(
+            f"Invalid sample range [{args.sample_start}, {sample_end}) for {len(samples)} loaded samples"
+        )
+    if args.sample_start or sample_end != len(samples):
+        samples = samples[args.sample_start:sample_end]
     print(f"Loaded {len(samples)} samples")
 
     print(
@@ -281,21 +332,62 @@ def main() -> int:
     )
     answer_llm = LocalVLLMClient(**llm_config)
 
-    print(f"Initializing A-MEM method")
-    method = AMemMemoryMethod(
-        config=AMemConfig(**method_config), answer_llm=answer_llm
-    )
+    print("Initializing A-MEM method")
+    method = method_cls(config=config_cls(**method_config), answer_llm=answer_llm)
 
     print(f"Running benchmark: run_id={run_id}")
-    metrics = run_memory_benchmark(
-        method,
-        samples,
-        output_dir=output_dir,
-        run_id=str(run_id),
-        include_categories=include_categories,
-        save_traces=save_traces,
-        progress=progress,
-    )
+    if args.prepare_only:
+        metadata_dir = output_dir / "metadata"
+        metrics_dir = output_dir / "metrics"
+        metadata_dir.mkdir(parents=True, exist_ok=True)
+        metrics_dir.mkdir(parents=True, exist_ok=True)
+        metadata_path = metadata_dir / f"{run_id}.jsonl"
+        prepare_records = prepare_errors = 0
+        prepare_latency_total_ms = 0.0
+        prepare_prompt_tokens_total = prepare_completion_tokens_total = prepare_total_tokens = 0
+        started_at = time.perf_counter()
+        with metadata_path.open("w", encoding="utf-8") as metadata_file:
+            for sample in samples:
+                ingest_record, prepare_error = prepare_with_metadata(method, sample, scope="sample")
+                metadata_file.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
+                prepare_records += 1
+                prepare_errors += int(prepare_error is not None)
+                prepare_latency_total_ms += float(ingest_record["prepare_latency_ms"])
+                prepare_prompt_tokens_total += int(ingest_record.get("prepare_llm_prompt_tokens", 0) or 0)
+                prepare_completion_tokens_total += int(ingest_record.get("prepare_llm_completion_tokens", 0) or 0)
+                prepare_total_tokens += int(ingest_record.get("prepare_llm_total_tokens", 0) or 0)
+                cleanup = getattr(method, "cleanup_sample", None)
+                if cleanup is not None:
+                    with suppress(Exception):
+                        cleanup(sample)
+        metrics = {
+            "run_id": str(run_id),
+            "prepare_only": True,
+            "sample_range": [args.sample_start, sample_end],
+            "n_samples": len(samples),
+            "prepare_records": prepare_records,
+            "prepare_errors": prepare_errors,
+            "prepare_latency_total_ms": prepare_latency_total_ms,
+            "prepare_latency_avg_ms": prepare_latency_total_ms / prepare_records if prepare_records else None,
+            "prepare_prompt_tokens_total": prepare_prompt_tokens_total,
+            "prepare_completion_tokens_total": prepare_completion_tokens_total,
+            "prepare_total_tokens": prepare_total_tokens,
+            "wall_clock_s": time.perf_counter() - started_at,
+            "metadata_path": str(metadata_path),
+        }
+        (metrics_dir / f"{run_id}.json").write_text(
+            json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+    else:
+        metrics = run_memory_benchmark(
+            method,
+            samples,
+            output_dir=output_dir,
+            run_id=str(run_id),
+            include_categories=include_categories,
+            save_traces=save_traces,
+            progress=progress,
+        )
     _write_resolved_config(
         output_dir,
         str(run_id),

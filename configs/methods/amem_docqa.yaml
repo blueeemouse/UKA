@@ -25,5 +25,8 @@ config:
   expand_linked_neighbors: true
   max_linked_neighbors: 10
   suppress_amem_stdout: true
+  # Disabled by default: normal A-MEM DocQA always performs its own prepare/evolution.
+  memory_snapshot_mode: off
+  memory_snapshot_dir: null
   ingest_document_token_budget: 28000
   ingest_tokenizer_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct

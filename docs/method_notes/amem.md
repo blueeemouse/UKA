@@ -484,3 +484,69 @@ CUDA_VISIBLE_DEVICES=0 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions "$R/predictions/amem__mab_lme__qwen2.5-14b-instruct__seed42__top10__20260813-0944.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 R=/raid5/zhiyangli/LLM-KnowledgeArena-Results; TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 bash scripts/eval_memory_predictions.sh --benchmark locomo --predictions "$R/predictions/amem__locomo__qwen2.5-14b-instruct__seed42__top10__20260814-0131.jsonl" --output-dir "$R" --simplify --simplify-base-url http://localhost:8009/v1 --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
 ```
+# Qwen3.5-27B / 8013 实验队列（2026-09）
+
+该组实验统一使用 `.venv-amem`、Qwen3.5-27B vLLM（8013）、本地
+`all-MiniLM-L6-v2` embedding，并通过 `enable_thinking=false` 关闭思考模式。
+LoCoMo 已有效完成；MAB-LME 当前正在重跑，成功后自动接续 DocQA 队列。
+
+MAB-LME 命令：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+.venv-amem/bin/python -u scripts/run_amem_longmemeval.py \
+  --config configs/experiments/amem_mab_lme.yaml \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --llm-model qwen35-27b --llm-base-url http://localhost:8013/v1 \
+  --memory-llm-model qwen35-27b --memory-llm-base-url http://localhost:8013/v1 \
+  --disable-thinking
+```
+
+MAB 成功后的自动续跑脚本为
+`scripts/run_qwen35_amem_docqa_after_mab.sh`，按 2Wiki、HotpotQA、GraphRAG
+medical/novel、NQ-REAR、MSRS-Story 串行运行，并显式使用 Qwen3.5 tokenizer。
+
+## 7B baseline MAB-LME artifact 五路构建（2026-10-07）
+
+本轮用正常 `AMemMemoryMethod` 的 `memory_snapshot_mode: save` 构建可被后续
+27B reader 复用的 7B post-evolution state；它是 prepare-only，不运行 MAB 的 QA。
+五个 7B 服务 `8006,8007,8008,8009,8012` 各构建一个 LongMemEval-S conversation，
+并与 DocQA 的 HotpotQA/2Wiki 分片构建并行执行。
+
+```bash
+tmux new-session -d -s amem-7b-artifact-build \
+  'cd /home/lhz/code/LLM-KnowledgeArena && exec ./scripts/run_amem_7b_artifact_build_parallel.sh 20261007-7b-baseline-parallel 2>&1 | tee /tmp/amem-7b-artifact-build-20261007-7b-baseline-parallel.log'
+```
+
+MAB 配置是 `configs/experiments/amem_snapshot_build_mab_lme_7b_baseline.yaml`，
+artifact 保存到：
+
+```text
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/amem_snapshots/mab_lme/qwen25-7b-instruct-baseline/
+```
+
+端口级日志为 `/tmp/amem-7b-artifact-build-20261007-7b-baseline-parallel-port{8006,8007,8008,8009,8012}.log`。
+
+## 27B snapshot-load 的 LoCoMo / MAB 简化 EM/F1（8008）
+
+DocQA 六项保留 runner 已输出的原生 EM/F1（GraphRAG-Bench 同时报 Rouge-L），不使用
+LLM-Judge。LoCoMo 与 MAB-LME 则沿用既有 `eval_memory_predictions.sh --simplify` 格式，
+对本轮 prediction 先作答案简化、再计算 EM/F1。简化模型固定为 8008 的
+`/raid5/zhiyangli/model/Qwen2.5-7B-Instruct`；8013 是 27B answer 模型，不能用于本步骤。
+
+```bash
+tmux new-session -d -s amem-qwen35-simplify-8008 \
+  'cd /home/lhz/code/LLM-KnowledgeArena && exec ./scripts/eval_qwen35_amem_locomo_mab_snapshot_simplify_8008.sh 2>&1 | tee /tmp/amem-qwen35-simplify-8008.log'
+tmux new-window -t amem-qwen35-simplify-8008 -n monitor \
+  'tail -F /tmp/amem-qwen35-simplify-8008.log'
+```
+
+后续 27B 复用该目录的正式 load 配置是
+`configs/experiments/amem_mab_lme_qwen35_27b_snapshot_load.yaml`；它由
+`scripts/run_qwen35_amem_remaining_snapshot_reuse_serial.sh` 与 LoCoMo、HotpotQA、2Wiki
+一并串行运行，确保 MAB 不再重复 27B prepare。
+
+该串行队列于 2026-10-08 以 tag `20261008-remaining-7b-snapshot-load` 在 tmux
+`amem-qwen35-remaining-snapshot-reuse-8013` 启动；日志为
+`/tmp/amem-qwen35-remaining-snapshot-reuse-8013.log`。
