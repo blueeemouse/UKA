@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -62,12 +65,105 @@ class Mem0DocumentQAMethod(Mem0MemoryMethod):
     def _sample_runtime_config(self, sample_id: str) -> Mem0Config:
         return replace(self.config, memory_dir=str(Path(self.config.memory_dir) / sample_id), reset_on_init=True)
 
+    @staticmethod
+    def _input_fingerprint(sample: Sample) -> str:
+        payload = {
+            "sample_id": sample.sample_id or sample.qid,
+            "context_docs": [
+                {
+                    "doc_id": document.doc_id,
+                    "title": document.title,
+                    "text": document.text,
+                    "metadata": document.metadata,
+                }
+                for document in sample.context_docs
+            ],
+        }
+        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
+    def _docqa_snapshot_dir(self, sample: Sample, fingerprint: str) -> Path:
+        state_root = getattr(self.config, "state_dir", None)
+        root = Path(state_root).expanduser() if state_root else Path(self.config.memory_dir) / "snapshots"
+        sample_id = str(sample.sample_id or sample.qid)
+        safe_id = self._safe_state_component(sample_id)[:100]
+        return root / f"{safe_id}__{fingerprint[:16]}"
+
+    def _docqa_snapshot_ready(self, state_dir: Path, sample: Sample, fingerprint: str) -> bool:
+        sample_id = str(sample.sample_id or sample.qid)
+        if not self._snapshot_ready(state_dir, sample_id):
+            return False
+        try:
+            manifest = json.loads(self._snapshot_manifest_path(state_dir).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        return manifest.get("input_fingerprint") == fingerprint
+
+    def _save_docqa_snapshot(self, state_dir: Path, sample: Sample, fingerprint: str) -> None:
+        sample_id = str(sample.sample_id or sample.qid)
+        self._save_snapshot(state_dir, sample_id)
+        manifest_path = self._snapshot_manifest_path(state_dir)
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest.update(
+            {
+                "input_fingerprint": fingerprint,
+                "input_mode": "document_qa",
+                "ingest_prompt_policy": "document_qa_factual_source_v1",
+                "memory_llm_model": self.config.memory_llm_model,
+            }
+        )
+        temporary_path = manifest_path.with_suffix(".json.tmp")
+        temporary_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(temporary_path, manifest_path)
+
     def prepare_sample(self, sample: Sample) -> None:
-        self._close_memory_runtime()
-        sample_id = sample.qid
-        self.memory = self._create_memory_runtime(self._sample_runtime_config(sample_id))
+        state_mode = self._state_mode()
+        sample_id = str(sample.sample_id or sample.qid)
+        if state_mode == "online":
+            # Preserve the established per-question runtime lifecycle by default.
+            state_dir = None
+            fingerprint = None
+            loaded_snapshot = False
+        else:
+            fingerprint = self._input_fingerprint(sample)
+            state_dir = self._docqa_snapshot_dir(sample, fingerprint)
+            snapshot_ready = self._docqa_snapshot_ready(state_dir, sample, fingerprint)
+            if state_mode == "load" and not snapshot_ready:
+                raise FileNotFoundError(
+                    f"No complete Mem0 DocQA snapshot for sample {sample_id!r} at {state_dir}"
+                )
+            loaded_snapshot = state_mode in {"load", "build_or_load"} and snapshot_ready
+
         self._current_sample_id = sample_id
         self._document_user_id = f"{sample_id}::documents"
+        self._close_memory_runtime()
+        if state_mode == "online":
+            self.memory = self._create_memory_runtime(self._sample_runtime_config(sample_id))
+        else:
+            runtime_config = replace(
+                self.config,
+                memory_dir=str(state_dir),
+                reset_on_init=not loaded_snapshot,
+            )
+            self.memory = self._create_memory_runtime(runtime_config)
+
+        if loaded_snapshot:
+            self._load_snapshot_source_map(state_dir, sample_id)
+            self._preserve_memory_on_close = True
+            self._last_prepare_stats = {
+                "prepare_latency_ms": 0.0,
+                "memory_add_call_count": 0,
+                "memory_add_batch_count": 0,
+                "input_mode": "document_qa",
+                "memory_state_mode": "load",
+                "memory_state_dir": str(state_dir),
+                "memory_snapshot_loaded": True,
+                "memory_snapshot_path": str(state_dir),
+                "memory_snapshot_input_fingerprint": fingerprint,
+                "ingest_prompt_policy": "document_qa_factual_source_v1",
+                **format_mem0_ingest_stats(self._memory_llm_usage()),
+            }
+            return
 
         t0 = time.perf_counter()
         add_count = 0
@@ -114,6 +210,18 @@ class Mem0DocumentQAMethod(Mem0MemoryMethod):
             "ingest_truncations": truncations,
             **format_mem0_ingest_stats(self._memory_llm_usage()),
         }
+        if state_dir is not None:
+            self._save_docqa_snapshot(state_dir, sample, fingerprint)
+            self._preserve_memory_on_close = True
+            self._last_prepare_stats.update(
+                {
+                    "memory_state_mode": state_mode,
+                    "memory_state_dir": str(state_dir),
+                    "memory_snapshot_loaded": False,
+                    "memory_snapshot_path": str(state_dir),
+                    "memory_snapshot_input_fingerprint": fingerprint,
+                }
+            )
 
     def answer(self, query: Query) -> tuple[Answer, Trace]:
         if self.memory is None or self._document_user_id is None:
