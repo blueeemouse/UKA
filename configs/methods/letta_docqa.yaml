@@ -1,5 +1,6 @@
 name: letta_docqa
 description: Letta workflow over per-question QA documents; one source document per archival passage.
+answer_stage: agent_loop
 class: ragbench.methods.memory.letta_document_qa:LettaDocumentQAMethod
 config_class: ragbench.methods.memory.letta_document_qa:LettaDocumentQAConfig
 config:

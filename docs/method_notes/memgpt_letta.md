@@ -26,6 +26,76 @@ LETTA_PG_PORT=5437 \
 `delete_agent_on_finish=true` 会清理正常完成的 sample agent；排障时优先重启 REST，不要直接删除
 PostgreSQL 数据目录。
 
+## Qwen3.5-27B agent-loop 实验（准备于 2026-10-05）
+
+本轮使用真正的 `memgpt_letta + agent_loop` 身份，不使用旧的
+`memgpt_letta_mab_lme.yaml`（它是 `letta_retrieval`，不是 MemGPT agent-loop）。Letta 的内部
+agent 请求直接由 Letta 服务发往 8013，因此 Qwen3.5-27B 的 vLLM 启动脚本需要保留
+`--default-chat-template-kwargs '{"enable_thinking": false}'`；普通 runner 的
+`--disable-thinking` 只覆盖 runner 自己发出的请求，不能可靠地传入 Letta 内部请求。
+
+配置文件、8 个 benchmark 的串行命令和 tokenizer 参数已经集中到：
+
+```bash
+scripts/run_memgpt_qwen35_27b_serial.sh
+```
+
+该脚本只在确认 8013、共享 Letta REST `8283` 和共享 embedding API `7999` 均已就绪后执行；脚本
+本身会先做三项健康检查。LOCOMO/MAB-LME 使用专用的
+`run_memgpt_letta_*.py`，其余六个 document-QA benchmark 使用 `run_document_qa_memory.py`，
+并统一使用 Qwen3.5-27B tokenizer 与关闭 thinking。当前 27B 实验的 embedding 服务绑定 GPU4，
+不会占用 Qwen3.5-27B 使用的 GPU3/5/6/7。
+
+正式串行启动命令：
+
+```bash
+tmux new-session -d -s memgpt-qwen35-27b-serial \
+  'cd /home/lhz/code/LLM-KnowledgeArena && exec ./scripts/run_memgpt_qwen35_27b_serial.sh 2>&1 | tee /tmp/memgpt-qwen35-27b-serial.log'
+tmux new-window -t memgpt-qwen35-27b-serial -n monitor \
+  'tail -F /tmp/memgpt-qwen35-27b-serial.log'
+```
+
+启动前后的 agent-loop 硬校验：
+
+```bash
+rg -n 'answer_mode: agent_loop|--answer-mode agent_loop' \
+  configs/methods/memgpt_agentloop_docqa_qwen35_27b.yaml \
+  configs/experiments/memgpt_agentloop_*qwen35_27b.yaml \
+  scripts/run_memgpt_qwen35_27b_serial.sh
+```
+
+LOCOMO/MAB-LME 的 runner 额外显式传入 `--answer-mode agent_loop`；六个 document-QA 配置自身
+显式设置 `answer_mode: agent_loop`。因此本轮不会把旧的 retrieval/workflow 配置误当成 MemGPT
+结果。
+
+本轮实际启动状态（2026-10-05）：
+
+```text
+tmux session: memgpt-qwen35-27b-serial
+queue log:    /tmp/memgpt-qwen35-27b-serial.log
+Letta:        8283 (PostgreSQL 5437)
+Embedding:    7999 (GPU4, all-MiniLM-L6-v2)
+LLM:          8013 (Qwen3.5-27B, enable_thinking=false)
+first run:    memgpt_agentloop__locomo__qwen35-27b__8013__20261005-184500
+```
+
+此前因 Letta/embedding 未启动产生的 `20261005-181903` run，以及 tokenizer 映射修正前中断的
+`20261005-182317` run，均不纳入结果。
+
+### Qwen3.5 tokenizer 映射修正
+
+Letta agent-loop 的 hard-eviction 预检会执行 `AutoTokenizer.from_pretrained()`。Qwen3.5 的
+vLLM 外部服务名是 `qwen35-27b`，但 tokenizer 实际位于本地目录，因此 MemGPT 的内部
+`memory_llm_model` 必须使用 `/raid5/zhiyangli/model/Qwen3.5-27B`。为使 Letta 发出的 OpenAI
+请求仍能被 8013 接受，tool-call vLLM 启动脚本同时暴露两个 served name：
+
+```bash
+--served-model-name qwen35-27b /raid5/zhiyangli/model/Qwen3.5-27B
+```
+
+外部 answer LLM 仍使用 `qwen35-27b`；只有 Letta 内部 memory LLM 使用本地路径。二者指向
+同一份权重，不改变模型或推理参数。`run_memgpt_qwen35_27b_serial.sh` 已同步使用这两个名字。
+
 ## MAB LME（7B workflow 修复后重跑）
 
 此配置使用 workflow、`answer_request_input_budget_tokens=32000`、Letta `8284`、Qwen 7B
