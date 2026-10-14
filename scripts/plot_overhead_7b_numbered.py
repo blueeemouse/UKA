@@ -1,0 +1,596 @@
+#!/usr/bin/env python3
+"""Plot the current 20-method, 8-benchmark 7B inference overhead tables.
+
+The current paper tables in SUMMARY.md define the method set, order, families,
+and answer-stage overhead. MEMORY_SUMMARY.md is read independently to audit the
+eight Memory-system rows. Source summaries are never modified.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import math
+import os
+import re
+from collections import OrderedDict
+from pathlib import Path
+
+os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib-numbered")
+
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.patches import Patch
+from matplotlib.ticker import LogFormatterMathtext, LogLocator
+
+
+CURRENT_BEGIN = "<!-- CURRENT_RAG_TABLES_BEGIN -->"
+CURRENT_END = "<!-- CURRENT_RAG_TABLES_END -->"
+LATENCY_CUTOFF_MS = 4000.0
+EXCLUDED_METHODS = {"ReAct", "ETC"}
+MEMGPT_AGENT_LOOP_BENCHMARKS = {
+    "HotpotQA",
+    "NQ-REAR",
+    "GraphRAG-Bench Medical",
+    "GraphRAG-Bench Novel",
+    "2WikiMultihopQA",
+}
+MEMORYBANK_UPDATED_BENCHMARKS = {"LoCoMo", "MAB-LME"}
+
+BENCHMARK_HEADINGS = OrderedDict([
+    ("### HotpotQA", "HotpotQA"),
+    ("### NQ", "NQ-REAR"),
+    ("### GraphRAG-Bench Medical", "GraphRAG-Bench Medical"),
+    ("### GraphRAG-Bench Novel", "GraphRAG-Bench Novel"),
+    ("### 2WikiMultihopQA", "2WikiMultihopQA"),
+    ("### MSRS-Story", "MSRS-Story"),
+    ("### LoCoMo", "LoCoMo"),
+    ("### LongMemEval（MAB-LME）", "MAB-LME"),
+])
+
+# Distinct, light method colors; family membership is communicated by the background.
+METHOD_COLORS = [
+    "#A6CEE3", "#FDBF6F", "#CAB2D6", "#FFFF99", "#FB9A99", "#B2DF8A", "#FFCC99",
+    "#E6E6E6", "#B3CDE3", "#CCEBC5", "#DECBE4", "#FED9A6", "#FBB4AE", "#B3E2CD",
+    "#FDCDAC", "#CBD5E8", "#F4CAE4", "#E6F5C9", "#FFF2AE", "#F1E2CC",
+]
+FAMILY_BACKGROUNDS = {"RAG": "#FBE8E2", "Memory": "#E5EFF8"}
+
+
+def split_row(line: str) -> list[str]:
+    return [part.strip() for part in line.strip().strip("|").split("|")]
+
+
+def number(value: str) -> float | None:
+    if not value or value.strip() in {"—", "-", "N/A", "未记录"}:
+        return None
+    match = re.search(r"[0-9][0-9,]*(?:\.[0-9]+)?", value)
+    return float(match.group(0).replace(",", "")) if match else None
+
+
+def canonical_method(method: str) -> str:
+    method = method.strip().strip("*").strip()
+    return {
+        "mem0": "Mem0",
+        "mem0_g": "Mem0_g",
+        "Mem0-G": "Mem0_g",
+        "A-MEM": "A-Mem",
+        "Adaptive RAG": "Adaptive-RAG",
+        "memgpt_letta": "MemGPT",
+        "Letta": "MemGPT",
+        "MemGPT/Letta agent-loop": "MemGPT",
+        "memorybank": "MemoryBank",
+        "zep": "Zep",
+    }.get(method, method)
+
+
+def first_table(lines: list[str], start: int, end: int, header_prefix: str) -> tuple[list[str], list[list[str]]]:
+    header_index = next(
+        (index for index in range(start, end) if lines[index].startswith(header_prefix)),
+        None,
+    )
+    if header_index is None:
+        raise ValueError(f"No table beginning with {header_prefix!r} after line {start + 1}")
+    header = split_row(lines[header_index])
+    rows: list[list[str]] = []
+    for line in lines[header_index + 1:end]:
+        if not line.startswith("|"):
+            break
+        values = split_row(line)
+        if len(values) == len(header) and not values[0].startswith("---"):
+            rows.append(values)
+    return header, rows
+
+
+def parse_current_summary(path: Path) -> tuple[list[dict[str, object]], list[str], dict[str, str]]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    begin = lines.index(CURRENT_BEGIN)
+    end = lines.index(CURRENT_END)
+    heading_positions: list[tuple[int, str]] = []
+    for heading, benchmark in BENCHMARK_HEADINGS.items():
+        position = next((index for index in range(begin, end) if lines[index] == heading), None)
+        if position is None:
+            raise ValueError(f"Missing current paper section: {heading}")
+        heading_positions.append((position, benchmark))
+    heading_positions.sort()
+
+    all_rows: list[dict[str, object]] = []
+    reference_order: list[str] | None = None
+    method_families: dict[str, str] = {}
+    for section_index, (start, benchmark) in enumerate(heading_positions):
+        section_end = heading_positions[section_index + 1][0] if section_index + 1 < len(heading_positions) else end
+        accuracy_header, accuracy_rows = first_table(lines, start, section_end, "|系统类别|方法|")
+        accuracy_lower = [item.lower() for item in accuracy_header]
+        family_col = accuracy_lower.index("系统类别")
+        method_col = accuracy_lower.index("方法")
+        section_order: list[str] = []
+        for values in accuracy_rows:
+            method = canonical_method(values[method_col])
+            if method in EXCLUDED_METHODS:
+                continue
+            family = "RAG" if values[family_col] == "RAG Systems" else "Memory"
+            section_order.append(method)
+            previous = method_families.setdefault(method, family)
+            if previous != family:
+                raise ValueError(f"Inconsistent family for {method}: {previous} vs {family}")
+        if reference_order is None:
+            reference_order = section_order
+        elif section_order != reference_order:
+            raise ValueError(f"Method order differs in {benchmark}")
+
+        cost_start = next(
+            (index for index in range(start, section_end) if lines[index] == "#### 开销"),
+            None,
+        )
+        if cost_start is None:
+            raise ValueError(f"Missing cost table in {benchmark}")
+        cost_header, cost_rows = first_table(lines, cost_start, section_end, "|方法|构建/准备 s|")
+        cost_lower = [item.lower() for item in cost_header]
+        cost_method_col = cost_lower.index("方法")
+        latency_col = cost_lower.index("推理 ms/题")
+        token_col = cost_lower.index("推理输入/输出 token")
+        parsed_methods: list[str] = []
+        for values in cost_rows:
+            method = canonical_method(values[cost_method_col])
+            if method in EXCLUDED_METHODS:
+                continue
+            latency = number(values[latency_col])
+            input_tokens = number(values[token_col].split("/", 1)[0])
+            if latency is None or input_tokens is None:
+                raise ValueError(f"Missing inference overhead for {benchmark}/{method}")
+            parsed_methods.append(method)
+            all_rows.append({
+                "benchmark": benchmark,
+                "model": "7B-based",
+                "method": method,
+                "method_number": section_order.index(method) + 1,
+                "family": method_families[method],
+                "input_tokens_total": int(input_tokens),
+                "avg_latency_ms": latency,
+                "source": "SUMMARY.md current paper table",
+            })
+        if parsed_methods != section_order:
+            raise ValueError(f"Accuracy/cost method order differs in {benchmark}")
+
+    assert reference_order is not None
+    if len(reference_order) != len(METHOD_COLORS):
+        raise ValueError(f"Expected {len(METHOD_COLORS)} methods, found {len(reference_order)}")
+    return all_rows, reference_order, method_families
+
+
+def find_heading(lines: list[str], prefix: str) -> int:
+    position = next((index for index, line in enumerate(lines) if line.startswith(prefix)), None)
+    if position is None:
+        raise ValueError(f"Heading not found: {prefix}")
+    return position
+
+
+def parse_memory_audit(path: Path) -> dict[tuple[str, str], tuple[int, float]]:
+    """Parse current Memory-system rows for an independent source audit."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    sections: list[tuple[str, int, str]] = []
+    for benchmark, prefix in (
+        ("NQ-REAR", "#### NQ-REAR（7B"),
+        ("HotpotQA", "#### HotpotQA（7B）"),
+        ("2WikiMultihopQA", "#### 2WikiMultihopQA-dev（7B）"),
+        ("GraphRAG-Bench", "#### GraphRAG-Bench（Qwen2.5-7B"),
+        ("MSRS-Story", "#### MSRS-Story（Qwen2.5-7B"),
+    ):
+        sections.append((benchmark, find_heading(lines, prefix), "qa"))
+    locomo = find_heading(lines, "### LOCOMO（1540 题")
+    sections.append(("LoCoMo", find_heading(lines[locomo + 1:], "#### 7B") + locomo + 1, "memory"))
+    mab = find_heading(lines, "### MAB LME（")
+    sections.append(("MAB-LME", find_heading(lines[mab + 1:], "#### 7B") + mab + 1, "memory"))
+
+    memory_methods = {"Mem0", "Mem0_g", "MemoChat", "Zep", "MemoryBank", "MemoryOS", "MemGPT", "A-Mem"}
+    audited: dict[tuple[str, str], tuple[int, float]] = {}
+    for default_benchmark, start, _ in sections:
+        header, values_rows = first_table(lines, start, len(lines), "| Method |")
+        lower = [item.lower() for item in header]
+        method_col = lower.index("method")
+        dataset_col = lower.index("dataset") if "dataset" in lower else None
+        token_name = "prompt tokens" if "prompt tokens" in lower else "prompt tok total"
+        latency_name = "avg latency" if "avg latency" in lower else "latency"
+        token_col = lower.index(token_name)
+        latency_col = lower.index(latency_name)
+        for values in values_rows:
+            method = canonical_method(values[method_col])
+            if method not in memory_methods:
+                continue
+            benchmark = default_benchmark
+            if dataset_col is not None:
+                raw_dataset = values[dataset_col]
+                if raw_dataset.endswith("Medical"):
+                    benchmark = "GraphRAG-Bench Medical"
+                elif raw_dataset.endswith("Novel"):
+                    benchmark = "GraphRAG-Bench Novel"
+                else:
+                    continue
+            tokens = number(values[token_col])
+            latency = number(values[latency_col])
+            if tokens is not None and latency is not None:
+                audited[(benchmark, method)] = (int(tokens), latency)
+    return audited
+
+
+def audit_memory_rows(rows: list[dict[str, object]], audited: dict[tuple[str, str], tuple[int, float]]) -> list[str]:
+    mismatches: list[str] = []
+    memory_rows = [row for row in rows if row["family"] == "Memory"]
+    for row in memory_rows:
+        key = (str(row["benchmark"]), str(row["method"]))
+        other = audited.get(key)
+        if other is None:
+            mismatches.append(f"missing in MEMORY_SUMMARY.md: {key[0]}/{key[1]}")
+            continue
+        tokens, latency = other
+        if tokens != row["input_tokens_total"] or abs(latency - float(row["avg_latency_ms"])) > 1.0:
+            mismatches.append(
+                f"{key[0]}/{key[1]}: SUMMARY=({row['input_tokens_total']}, {row['avg_latency_ms']}ms), "
+                f"MEMORY_SUMMARY=({tokens}, {latency}ms)"
+            )
+    return mismatches
+
+
+def apply_latest_memory_updates(
+    rows: list[dict[str, object]],
+    audited: dict[tuple[str, str], tuple[int, float]],
+) -> None:
+    """Apply the latest memory-summary overhead rows that supersede SUMMARY.md."""
+    for row in rows:
+        benchmark = str(row["benchmark"])
+        method = str(row["method"])
+        if method == "MemGPT" and benchmark in MEMGPT_AGENT_LOOP_BENCHMARKS:
+            key = (benchmark, "MemGPT")
+            source = "MEMORY_SUMMARY.md MemGPT/Letta agent-loop current row"
+        elif method == "MemoryBank" and benchmark in MEMORYBANK_UPDATED_BENCHMARKS:
+            key = (benchmark, "MemoryBank")
+            source = "MEMORY_SUMMARY.md MemoryBank environment-aligned current row"
+        else:
+            continue
+        # MEMORY_SUMMARY.md is primarily a Memory-benchmark ledger and may not
+        # contain every QA agent-loop row. In that case SUMMARY.md remains the
+        # source for this redraw, while audit_memory_rows records the gap.
+        if key not in audited:
+            continue
+        tokens, latency = audited[key]
+        row["input_tokens_total"] = tokens
+        row["avg_latency_ms"] = latency
+        row["source"] = source
+
+
+def method_legend(methods: list[str], *, row_major: bool = False, ncol: int = 7) -> list[Patch]:
+    handles = [
+        Patch(facecolor=METHOD_COLORS[index], edgecolor="#222222", linewidth=0.6, label=f"No.{index + 1}: {method}")
+        for index, method in enumerate(methods)
+    ]
+    if not row_major:
+        return handles
+    # Matplotlib lays out legend handles column-major when ncol > 1. Reorder
+    # them so that the visible rows read No.1--No.7, No.8--No.14, No.15--No.20.
+    nrow = math.ceil(len(handles) / ncol)
+    return [
+        handles[row * ncol + column]
+        for column in range(ncol)
+        for row in range(nrow)
+        if row * ncol + column < len(handles)
+    ]
+
+
+def format_latency(value: float) -> str:
+    return f"{value:,.0f}" if value.is_integer() else f"{value:,.1f}"
+
+
+def format_latency_compact(value: float) -> str:
+    if value >= 1000:
+        return f"{value / 1000:.1f}k"
+    return format_latency(value)
+
+
+def spread_label_positions(targets: list[float], minimum_gap: float, lower: float, upper: float) -> list[float]:
+    """Spread ordered labels horizontally without changing their order."""
+    if not targets:
+        return []
+    positions = list(targets)
+    for index in range(1, len(positions)):
+        positions[index] = max(positions[index], positions[index - 1] + minimum_gap)
+    if positions[-1] > upper:
+        shift = positions[-1] - upper
+        positions = [position - shift for position in positions]
+    for index in range(len(positions) - 2, -1, -1):
+        positions[index] = min(positions[index], positions[index + 1] - minimum_gap)
+    if positions[0] < lower:
+        shift = lower - positions[0]
+        positions = [position + shift for position in positions]
+    return positions
+
+
+def style_axis(axis, methods: list[str], families: dict[str, str], compact: bool) -> None:
+    rag_count = sum(families[method] == "RAG" for method in methods)
+    axis.axvspan(-0.5, rag_count - 0.5, color=FAMILY_BACKGROUNDS["RAG"], alpha=0.72, zorder=0)
+    axis.axvspan(rag_count - 0.5, len(methods) - 0.5, color=FAMILY_BACKGROUNDS["Memory"], alpha=0.78, zorder=0)
+    axis.axvline(rag_count - 0.5, color="#8A8A8A", linewidth=0.8, zorder=1)
+    axis.set_xticks(range(len(methods)))
+    axis.set_xticklabels([str(index + 1) for index in range(len(methods))], fontsize=29 if compact else 32, fontweight="bold")
+    axis.tick_params(axis="x", length=3, pad=3)
+    axis.tick_params(axis="y", labelsize=32 if compact else 35)
+    for tick in axis.get_yticklabels():
+        tick.set_fontweight("bold")
+    axis.grid(axis="y", color="#C8C8C8", linewidth=0.65, alpha=0.8)
+    axis.set_axisbelow(True)
+    axis.spines["top"].set_visible(False)
+    axis.spines["right"].set_visible(False)
+
+
+def plot_metric(axis, rows: list[dict[str, object]], methods: list[str], families: dict[str, str], metric: str, compact: bool) -> None:
+    style_axis(axis, methods, families, compact)
+    values = [float(row[metric]) for row in rows]
+    positions = list(range(len(methods)))
+    colors = METHOD_COLORS[:len(methods)]
+    if metric == "input_tokens_total":
+        axis.set_yscale("log")
+        axis.set_ylim(1e4, 2e8)
+        axis.yaxis.set_major_locator(LogLocator(base=10, numticks=6))
+        axis.yaxis.set_major_formatter(LogFormatterMathtext(base=10))
+        axis.bar(positions, values, color=colors, edgecolor="#202020", linewidth=0.55, zorder=3)
+        axis.set_ylabel("Input tokens", fontsize=34 if compact else 36)
+        return
+
+    clipped = [min(value, LATENCY_CUTOFF_MS) for value in values]
+    # Keep the bars clipped at 4,000 ms, while reserving a clean annotation
+    # band above them for the true values of clipped bars.
+    axis.set_ylim(0, 5150)
+    axis.set_yticks([0, 1000, 2000, 3000, 4000])
+    axis.bar(positions, clipped, color=colors, edgecolor="#202020", linewidth=0.55, zorder=3)
+    axis.set_ylabel("Latency (ms)", fontsize=34 if compact else 36)
+    clipped_items = [(position, value) for position, value in enumerate(values) if value > LATENCY_CUTOFF_MS]
+    label_font = 14 if compact else 16
+    label_y = 4680
+    label_positions = spread_label_positions(
+        [float(position) for position, _ in clipped_items],
+        minimum_gap=1.75 if compact else 1.02,
+        lower=-0.25,
+        upper=len(methods) - 0.75,
+    )
+    for (position, value), label_x in zip(clipped_items, label_positions):
+        for shift in (-0.075, 0.075):
+            x_coords = [position + shift - 0.045, position + shift + 0.045]
+            y_coords = [LATENCY_CUTOFF_MS * 0.985, LATENCY_CUTOFF_MS * 1.015]
+            axis.plot(x_coords, y_coords, color="white", linewidth=3.0, zorder=5, solid_capstyle="round")
+            axis.plot(x_coords, y_coords, color="#222222", linewidth=1.2, zorder=6, solid_capstyle="round")
+        axis.plot(
+            [position, label_x],
+            [LATENCY_CUTOFF_MS + 105, label_y - 75],
+            color="#666666",
+            linewidth=0.65,
+            zorder=6,
+        )
+        axis.text(
+            label_x,
+            label_y,
+            format_latency_compact(value),
+            ha="center",
+            va="bottom",
+            fontsize=label_font,
+            fontweight="bold",
+            color="#202020",
+            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.78, "pad": 0.15},
+            clip_on=True,
+            zorder=7,
+        )
+
+
+def grouped_rows(rows: list[dict[str, object]], methods: list[str]) -> OrderedDict[str, list[dict[str, object]]]:
+    by_benchmark: OrderedDict[str, list[dict[str, object]]] = OrderedDict()
+    order = {method: index for index, method in enumerate(methods)}
+    for benchmark in BENCHMARK_HEADINGS.values():
+        group = [row for row in rows if row["benchmark"] == benchmark]
+        group.sort(key=lambda row: order[str(row["method"])])
+        if [str(row["method"]) for row in group] != methods:
+            raise ValueError(f"Incomplete method set for {benchmark}")
+        by_benchmark[benchmark] = group
+    return by_benchmark
+
+
+def draw_all(grouped: OrderedDict[str, list[dict[str, object]]], methods: list[str], families: dict[str, str], metric: str):
+    figure, axes = plt.subplots(4, 2, figsize=(16, 18), squeeze=False)
+    figure.subplots_adjust(left=0.09, right=0.99, bottom=0.05, top=0.84, hspace=0.68, wspace=0.22)
+    for index, (benchmark, rows) in enumerate(grouped.items()):
+        axis = axes[index // 2][index % 2]
+        plot_metric(axis, rows, methods, families, metric, compact=True)
+        axis.set_xlabel(f"({chr(97 + index)}) {benchmark}", fontsize=22, fontweight="bold", labelpad=8)
+        if index % 2:
+            axis.set_ylabel("")
+    return figure
+
+
+def draw_paper_grid(
+    grouped: OrderedDict[str, list[dict[str, object]]],
+    methods: list[str],
+    families: dict[str, str],
+):
+    """Draw the paper layout: two benchmarks per row, token/latency per bench."""
+    benchmarks = list(grouped.items())
+    figure, axes = plt.subplots(4, 4, figsize=(17, 17), squeeze=False)
+    figure.subplots_adjust(left=0.075, right=0.99, bottom=0.055, top=0.985, hspace=0.55, wspace=0.23)
+    for row in range(4):
+        left_benchmark, left_rows = benchmarks[row * 2]
+        right_benchmark, right_rows = benchmarks[row * 2 + 1]
+        cells = (
+            (axes[row][0], left_rows, "input_tokens_total"),
+            (axes[row][1], left_rows, "avg_latency_ms"),
+            (axes[row][2], right_rows, "input_tokens_total"),
+            (axes[row][3], right_rows, "avg_latency_ms"),
+        )
+        for column, (axis, rows, metric) in enumerate(cells):
+            plot_metric(axis, rows, methods, families, metric, compact=True)
+            for tick in axis.get_xticklabels():
+                tick.set_rotation(45)
+                tick.set_horizontalalignment("right")
+                tick.set_fontsize(12)
+            axis.tick_params(axis="x", pad=1)
+            # The benchmark identity is carried by the figure caption; keep
+            # the panels clean and avoid repeating labels under every axis.
+            axis.set_xlabel("")
+            if column not in {0, 1}:
+                axis.set_ylabel("")
+    return figure
+
+
+def draw_single(
+    rows: list[dict[str, object]],
+    methods: list[str],
+    families: dict[str, str],
+    metric: str,
+    show_legend: bool = True,
+):
+    figure, axis = plt.subplots(figsize=(14, 7.5) if show_legend else (14, 5.5))
+    if show_legend:
+        figure.subplots_adjust(left=0.20, right=0.99, bottom=0.28, top=0.72)
+    else:
+        # Preserve approximately the same axes height as the legend-bearing
+        # version while removing the large blank legend region.
+        figure.subplots_adjust(left=0.14, right=0.99, bottom=0.30, top=0.93)
+    plot_metric(axis, rows, methods, families, metric, compact=False)
+    # Y-axis quantities are added once per row by the LaTeX layout rather than
+    # repeated on every standalone panel.
+    axis.set_ylabel("")
+    for tick in axis.get_xticklabels():
+        tick.set_rotation(45)
+        tick.set_horizontalalignment("right")
+    axis.tick_params(axis="x", pad=2)
+    if show_legend:
+        figure.legend(
+            handles=method_legend(methods),
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.985),
+            ncol=4,
+            fontsize=14,
+            frameon=True,
+            fancybox=False,
+            edgecolor="#B0B0B0",
+            columnspacing=1.15,
+            handlelength=1.25,
+            handletextpad=0.5,
+            borderpad=0.75,
+        )
+    return figure
+
+
+def draw_standalone_legend(methods: list[str]):
+    # Match the panel canvas width and its plotting margins.  The legend frame
+    # therefore has the same left/right boundaries as the bar-chart axes when
+    # both files are included at the same LaTeX width.
+    figure = plt.figure(figsize=(14, 1.75))
+    legend_axis = figure.add_axes([0.075, 0.10, 0.915, 0.80])
+    legend_axis.set_axis_off()
+    legend_axis.legend(
+        handles=method_legend(methods, row_major=True, ncol=7),
+        loc="center",
+        bbox_to_anchor=(0, 0, 1, 1),
+        mode="expand",
+        ncol=7,
+        fontsize=10.5,
+        frameon=True,
+        fancybox=False,
+        edgecolor="#B0B0B0",
+        columnspacing=0.65,
+        handlelength=0.95,
+        handletextpad=0.30,
+        labelspacing=0.16,
+        borderpad=0.30,
+    )
+    return figure
+
+
+def slug(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_")
+
+
+def write_csv(rows: list[dict[str, object]], path: Path) -> None:
+    fields = ["benchmark", "model", "method_number", "method", "family", "input_tokens_total", "avg_latency_ms", "source"]
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows({field: row[field] for field in fields} for row in rows)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--summary", type=Path, default=Path("/raid5/zhiyangli/LLM-KnowledgeArena-Results/SUMMARY.md"))
+    parser.add_argument("--memory-summary", type=Path, default=Path("/raid5/zhiyangli/LLM-KnowledgeArena-Results/MEMORY_SUMMARY.md"))
+    parser.add_argument("--output-dir", type=Path, default=Path("/raid5/zhiyangli/LLM-KnowledgeArena-Results/figures/for_paper/overhead_7b_numbered_20260922"))
+    args = parser.parse_args()
+
+    rows, methods, families = parse_current_summary(args.summary)
+    audited = parse_memory_audit(args.memory_summary)
+    apply_latest_memory_updates(rows, audited)
+    grouped = grouped_rows(rows, methods)
+    mismatches = audit_memory_rows(rows, audited)
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    write_csv(rows, args.output_dir / "answer_stage_overhead_7b_numbered_data.csv")
+    with (args.output_dir / "method_numbering.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["method_number", "method", "family"])
+        writer.writerows((index + 1, method, families[method]) for index, method in enumerate(methods))
+
+    paper_panels = args.output_dir / "paper_panels_no_legend"
+    paper_panels.mkdir(exist_ok=True)
+    legend_figure = draw_standalone_legend(methods)
+    legend_figure.savefig(paper_panels / "shared_method_legend_7b.pdf")
+    legend_figure.savefig(paper_panels / "shared_method_legend_7b.png", dpi=240)
+    plt.close(legend_figure)
+
+    for metric, directory_name in (("input_tokens_total", "input_tokens"), ("avg_latency_ms", "latency")):
+        panel_directory = paper_panels / directory_name
+        panel_directory.mkdir(exist_ok=True)
+        for benchmark, group in grouped.items():
+            stem = f"{slug(benchmark)}_7b_{directory_name}_numbered"
+            panel_figure = draw_single(group, methods, families, metric, show_legend=False)
+            panel_figure.savefig(panel_directory / f"{stem}_no_legend.pdf")
+            panel_figure.savefig(panel_directory / f"{stem}_no_legend.png", dpi=240)
+            plt.close(panel_figure)
+
+    readme = [
+        "# Numbered 7B inference-overhead figures",
+        "",
+        f"The current paper section in SUMMARY.md defines the common method order across 8 benchmarks; ReAct and ETC are excluded, leaving 20 methods. Updated MemGPT/Letta agent-loop rows and the environment-aligned LoCoMo/MAB-LME MemoryBank rows are read from MEMORY_SUMMARY.md. Input tokens and latency are answer/inference-stage values only. Token plots use a logarithmic y-axis. Latencies above {LATENCY_CUTOFF_MS:,.0f} ms are clipped with break marks and their true values are annotated.",
+        "",
+        "RAG and Memory families are indicated by warm and cool background regions. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
+        "",
+        f"MEMORY_SUMMARY.md audit mismatches: {len(mismatches)}.",
+    ]
+    if mismatches:
+        readme.extend(["", *[f"- {item}" for item in mismatches]])
+    (args.output_dir / "README.md").write_text("\n".join(readme) + "\n", encoding="utf-8")
+
+    print(f"parsed {len(rows)} rows: {len(methods)} methods x {len(grouped)} benchmarks")
+    print(f"families: RAG={sum(families[m] == 'RAG' for m in methods)}, Memory={sum(families[m] == 'Memory' for m in methods)}")
+    print(f"MEMORY_SUMMARY audit: {len(mismatches)} mismatches")
+    for mismatch in mismatches:
+        print(f"  {mismatch}")
+    print(f"wrote figures to {args.output_dir}")
+
+
+if __name__ == "__main__":
+    main()
