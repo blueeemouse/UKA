@@ -6,6 +6,7 @@ config:
   # episodes/communities (not a global total across the four scopes).
   top_k: 10
   method_name: zep
+  maintenance_policy: native
   memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
   memory_llm_api_key: EMPTY
   memory_llm_base_url: http://localhost:8007/v1

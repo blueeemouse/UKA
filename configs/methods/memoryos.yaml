@@ -6,6 +6,7 @@ config:
   method_name: memoryos
   short_term_capacity: 1
   mid_term_capacity: 2000
+  retention_policy: lfu
   queue_capacity: 10
   session_top_k: 5
   topic_similarity_threshold: 0.6
