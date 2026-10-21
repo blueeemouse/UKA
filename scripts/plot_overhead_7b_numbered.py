@@ -100,7 +100,7 @@ METHOD_FAMILIES = {
     "MemGPT": "Memory",
     "A-Mem": "Memory",
 }
-FAMILY_GAP = 0.50
+FAMILY_GAP = 0.35
 
 
 def grouped_method_order(methods: list[str]) -> list[str]:
