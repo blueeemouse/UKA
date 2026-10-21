@@ -71,6 +71,7 @@ FAMILY_BACKGROUNDS = {
     "Agentic RAG": "#E2F0D9",
     "Memory": "#DDEBF7",
 }
+FAMILY_ORDER = ("Naive RAG", "Advanced RAG", "Agentic RAG", "Memory")
 METHOD_FAMILIES = {
     "Naive RAG": "Naive RAG",
     "Adaptive-RAG": "Advanced RAG",
@@ -93,6 +94,16 @@ METHOD_FAMILIES = {
     "MemGPT": "Memory",
     "A-Mem": "Memory",
 }
+
+
+def grouped_method_order(methods: list[str]) -> list[str]:
+    """Keep table order within each family while placing families contiguously."""
+    return [
+        method
+        for family in FAMILY_ORDER
+        for method in methods
+        if METHOD_FAMILIES[method] == family
+    ]
 
 
 def split_row(line: str) -> list[str]:
@@ -697,6 +708,10 @@ def main() -> None:
         audited = parse_memory_audit(args.memory_summary)
         apply_latest_memory_updates(rows, audited)
     apply_artifact_overrides(rows, artifact_overrides)
+    methods = grouped_method_order(methods)
+    method_numbers = {method: index + 1 for index, method in enumerate(methods)}
+    for row in rows:
+        row["method_number"] = method_numbers[str(row["method"])]
     grouped = grouped_rows(rows, methods)
     mismatches = audit_memory_rows(rows, audited) if args.base_data is None else []
 
