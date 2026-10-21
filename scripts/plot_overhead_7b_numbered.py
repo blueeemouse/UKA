@@ -475,9 +475,19 @@ def style_axis(
         end = start + 1
         while end < len(methods) and families[methods[end]] == family:
             end += 1
+        left_edge = (
+            positions[start] - 0.5
+            if start == 0
+            else (positions[start - 1] + positions[start]) / 2
+        )
+        right_edge = (
+            positions[end - 1] + 0.5
+            if end == len(methods)
+            else (positions[end - 1] + positions[end]) / 2
+        )
         axis.axvspan(
-            positions[start] - 0.5,
-            positions[end - 1] + 0.5,
+            left_edge,
+            right_edge,
             color=FAMILY_BACKGROUNDS[family],
             alpha=FAMILY_BACKGROUND_ALPHA[family],
             zorder=0,
@@ -769,7 +779,7 @@ def main() -> None:
         "",
         f"The 20-method data baseline is loaded from {args.base_data if args.base_data is not None else args.summary}. Updated RAPTOR rows and the updated LoCoMo/MAB-LME RAT rows are read from the latest registered artifact Markdown files and their linked metrics JSONs. Input tokens and latency are answer/inference-stage values only. Token plots use a logarithmic y-axis. Latencies above {LATENCY_CUTOFF_MS:,.0f} ms are clipped with break marks and their true values are annotated.",
         "",
-        "The four method-family backgrounds directly use the colors and alpha values in LEGO-GraphRAG's Evaluation/generation.py: Naive RAG #B2B3B0 (alpha 0.1), Advanced RAG #FEE3CE (alpha 0.3), Agentic RAG #B7A368 (alpha 0.1), and Memory #E3E9D7 (alpha 0.3). A wider horizontal gap separates adjacent family groups; background colors identify the groups without divider lines. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
+        "The four method-family backgrounds directly use the colors and alpha values in LEGO-GraphRAG's Evaluation/generation.py: Naive RAG #B2B3B0 (alpha 0.1), Advanced RAG #FEE3CE (alpha 0.3), Agentic RAG #B7A368 (alpha 0.1), and Memory #E3E9D7 (alpha 0.3). A wider horizontal gap separates adjacent family groups; the left and right halves of each gap inherit the neighboring family background colors, with no divider line or white seam. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
         "",
         f"MEMORY_SUMMARY.md audit mismatches: {len(mismatches)}.",
     ]
