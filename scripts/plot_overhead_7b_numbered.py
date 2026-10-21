@@ -66,7 +66,7 @@ METHOD_COLORS = [
 # Light, shared background colors for the four method groups. Keep these hex
 # values synchronized with any companion figures (e.g., the radar plot).
 FAMILY_BACKGROUNDS = {
-    "Naive RAG": "#E8DFF5",
+    "Naive RAG": "#F4CCCC",
     "Advanced RAG": "#F8CBAD",
     "Agentic RAG": "#E2F0D9",
     "Memory": "#DDEBF7",
