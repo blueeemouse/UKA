@@ -66,10 +66,10 @@ METHOD_COLORS = [
 # Light, shared background colors for the four method groups. Keep these hex
 # values synchronized with any companion figures (e.g., the radar plot).
 FAMILY_BACKGROUNDS = {
-    "Naive RAG": "#FFF2CC",
-    "Advanced RAG": "#F8CBAD",
-    "Agentic RAG": "#E2F0D9",
-    "Memory": "#DDEBF7",
+    "Naive RAG": "#F1F1EF",
+    "Advanced RAG": "#FCE9D8",
+    "Agentic RAG": "#F3EEDD",
+    "Memory": "#EEF2E8",
 }
 FAMILY_ORDER = ("Naive RAG", "Advanced RAG", "Agentic RAG", "Memory")
 METHOD_FAMILIES = {
@@ -744,7 +744,7 @@ def main() -> None:
         "",
         f"The 20-method data baseline is loaded from {args.base_data if args.base_data is not None else args.summary}. Updated RAPTOR rows and the updated LoCoMo/MAB-LME RAT rows are read from the latest registered artifact Markdown files and their linked metrics JSONs. Input tokens and latency are answer/inference-stage values only. Token plots use a logarithmic y-axis. Latencies above {LATENCY_CUTOFF_MS:,.0f} ms are clipped with break marks and their true values are annotated.",
         "",
-        "The four method families use these shared background colors: Naive RAG #FCE4D6, Advanced RAG #F8CBAD, Agentic RAG #E2F0D9, and Memory #DDEBF7. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
+        "The four method families use light, muted backgrounds inspired by the gray, peach, ochre, and sage tones in LEGO-GraphRAG's Evaluation/generation.py: Naive RAG #F1F1EF, Advanced RAG #FCE9D8, Agentic RAG #F3EEDD, and Memory #EEF2E8. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
         "",
         f"MEMORY_SUMMARY.md audit mismatches: {len(mismatches)}.",
     ]
