@@ -452,7 +452,11 @@ def style_axis(axis, methods: list[str], families: dict[str, str], compact: bool
             axis.axvline(start - 0.5, color="#8A8A8A", linewidth=0.8, zorder=1)
         start = end
     axis.set_xticks(range(len(methods)))
-    axis.set_xticklabels([str(index + 1) for index in range(len(methods))], fontsize=31 if compact else 35, fontweight="bold")
+    axis.set_xticklabels(
+        [str(index + 1) for index in range(len(methods))],
+        fontsize=28 if compact else 29,
+        fontweight="normal",
+    )
     axis.tick_params(axis="x", length=3, pad=3)
     axis.tick_params(axis="y", labelsize=34 if compact else 38)
     for tick in axis.get_yticklabels():
