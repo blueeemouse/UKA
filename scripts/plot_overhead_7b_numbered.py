@@ -66,10 +66,16 @@ METHOD_COLORS = [
 # Light, shared background colors for the four method groups. Keep these hex
 # values synchronized with any companion figures (e.g., the radar plot).
 FAMILY_BACKGROUNDS = {
-    "Naive RAG": "#F1F1EF",
-    "Advanced RAG": "#FCE9D8",
-    "Agentic RAG": "#F3EEDD",
-    "Memory": "#EEF2E8",
+    "Naive RAG": "#B2B3B0",
+    "Advanced RAG": "#FEE3CE",
+    "Agentic RAG": "#B7A368",
+    "Memory": "#E3E9D7",
+}
+FAMILY_BACKGROUND_ALPHA = {
+    "Naive RAG": 0.1,
+    "Advanced RAG": 0.3,
+    "Agentic RAG": 0.1,
+    "Memory": 0.3,
 }
 FAMILY_ORDER = ("Naive RAG", "Advanced RAG", "Agentic RAG", "Memory")
 METHOD_FAMILIES = {
@@ -456,7 +462,7 @@ def style_axis(axis, methods: list[str], families: dict[str, str], compact: bool
             start - 0.5,
             end - 0.5,
             color=FAMILY_BACKGROUNDS[family],
-            alpha=0.72,
+            alpha=FAMILY_BACKGROUND_ALPHA[family],
             zorder=0,
         )
         if start > 0:
@@ -744,7 +750,7 @@ def main() -> None:
         "",
         f"The 20-method data baseline is loaded from {args.base_data if args.base_data is not None else args.summary}. Updated RAPTOR rows and the updated LoCoMo/MAB-LME RAT rows are read from the latest registered artifact Markdown files and their linked metrics JSONs. Input tokens and latency are answer/inference-stage values only. Token plots use a logarithmic y-axis. Latencies above {LATENCY_CUTOFF_MS:,.0f} ms are clipped with break marks and their true values are annotated.",
         "",
-        "The four method families use light, muted backgrounds inspired by the gray, peach, ochre, and sage tones in LEGO-GraphRAG's Evaluation/generation.py: Naive RAG #F1F1EF, Advanced RAG #FCE9D8, Agentic RAG #F3EEDD, and Memory #EEF2E8. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
+        "The four method-family backgrounds directly use the colors and alpha values in LEGO-GraphRAG's Evaluation/generation.py: Naive RAG #B2B3B0 (alpha 0.1), Advanced RAG #FEE3CE (alpha 0.3), Agentic RAG #B7A368 (alpha 0.1), and Memory #E3E9D7 (alpha 0.3). paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
         "",
         f"MEMORY_SUMMARY.md audit mismatches: {len(mismatches)}.",
     ]
