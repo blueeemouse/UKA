@@ -100,7 +100,7 @@ METHOD_FAMILIES = {
     "MemGPT": "Memory",
     "A-Mem": "Memory",
 }
-FAMILY_GAP = 0.45
+FAMILY_GAP = 0.65
 
 
 def grouped_method_order(methods: list[str]) -> list[str]:
@@ -482,9 +482,6 @@ def style_axis(
             alpha=FAMILY_BACKGROUND_ALPHA[family],
             zorder=0,
         )
-        if start > 0:
-            boundary = (positions[start - 1] + positions[start]) / 2
-            axis.axvline(boundary, color="#8A8A8A", linewidth=0.8, zorder=1)
         start = end
     axis.set_xticks(positions)
     axis.set_xticklabels(
@@ -772,7 +769,7 @@ def main() -> None:
         "",
         f"The 20-method data baseline is loaded from {args.base_data if args.base_data is not None else args.summary}. Updated RAPTOR rows and the updated LoCoMo/MAB-LME RAT rows are read from the latest registered artifact Markdown files and their linked metrics JSONs. Input tokens and latency are answer/inference-stage values only. Token plots use a logarithmic y-axis. Latencies above {LATENCY_CUTOFF_MS:,.0f} ms are clipped with break marks and their true values are annotated.",
         "",
-        "The four method-family backgrounds directly use the colors and alpha values in LEGO-GraphRAG's Evaluation/generation.py: Naive RAG #B2B3B0 (alpha 0.1), Advanced RAG #FEE3CE (alpha 0.3), Agentic RAG #B7A368 (alpha 0.1), and Memory #E3E9D7 (alpha 0.3). A small horizontal gap separates adjacent family groups, with the divider centered in the gap. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
+        "The four method-family backgrounds directly use the colors and alpha values in LEGO-GraphRAG's Evaluation/generation.py: Naive RAG #B2B3B0 (alpha 0.1), Advanced RAG #FEE3CE (alpha 0.3), Agentic RAG #B7A368 (alpha 0.1), and Memory #E3E9D7 (alpha 0.3). A wider horizontal gap separates adjacent family groups; background colors identify the groups without divider lines. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
         "",
         f"MEMORY_SUMMARY.md audit mismatches: {len(mismatches)}.",
     ]
