@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import math
 import os
 import re
@@ -36,6 +37,14 @@ MEMGPT_AGENT_LOOP_BENCHMARKS = {
     "2WikiMultihopQA",
 }
 MEMORYBANK_UPDATED_BENCHMARKS = {"LoCoMo", "MAB-LME"}
+ARTIFACT_FILES = (
+    "hotpotqa_2wiki_7b_artifacts.md",
+    "nq_rear_7b_artifacts.md",
+    "graphrag_bench_7b_artifacts.md",
+    "msrs_story_7b_artifacts.md",
+    "locomo_7b_artifacts.md",
+    "mab_lme_7b_artifacts.md",
+)
 
 BENCHMARK_HEADINGS = OrderedDict([
     ("### HotpotQA", "HotpotQA"),
@@ -54,7 +63,36 @@ METHOD_COLORS = [
     "#E6E6E6", "#B3CDE3", "#CCEBC5", "#DECBE4", "#FED9A6", "#FBB4AE", "#B3E2CD",
     "#FDCDAC", "#CBD5E8", "#F4CAE4", "#E6F5C9", "#FFF2AE", "#F1E2CC",
 ]
-FAMILY_BACKGROUNDS = {"RAG": "#FBE8E2", "Memory": "#E5EFF8"}
+# Light, shared background colors for the four method groups. Keep these hex
+# values synchronized with any companion figures (e.g., the radar plot).
+FAMILY_BACKGROUNDS = {
+    "Naive RAG": "#FCE4D6",
+    "Advanced RAG": "#F8CBAD",
+    "Agentic RAG": "#E2F0D9",
+    "Memory": "#DDEBF7",
+}
+METHOD_FAMILIES = {
+    "Naive RAG": "Naive RAG",
+    "Adaptive-RAG": "Advanced RAG",
+    "SubQuery RAG": "Advanced RAG",
+    "RAPTOR": "Advanced RAG",
+    "Rerank RAG": "Advanced RAG",
+    "GraphRAG": "Advanced RAG",
+    "ReasonRAG": "Agentic RAG",
+    "DRAG": "Agentic RAG",
+    "InstructRAG-ICL": "Agentic RAG",
+    "Search-R1": "Agentic RAG",
+    "RAT": "Agentic RAG",
+    "StepSearch": "Agentic RAG",
+    "Mem0": "Memory",
+    "Mem0_g": "Memory",
+    "MemoChat": "Memory",
+    "Zep": "Memory",
+    "MemoryBank": "Memory",
+    "MemoryOS": "Memory",
+    "MemGPT": "Memory",
+    "A-Mem": "Memory",
+}
 
 
 def split_row(line: str) -> list[str]:
@@ -128,7 +166,7 @@ def parse_current_summary(path: Path) -> tuple[list[dict[str, object]], list[str
             method = canonical_method(values[method_col])
             if method in EXCLUDED_METHODS:
                 continue
-            family = "RAG" if values[family_col] == "RAG Systems" else "Memory"
+            family = METHOD_FAMILIES[method]
             section_order.append(method)
             previous = method_families.setdefault(method, family)
             if previous != family:
@@ -233,6 +271,64 @@ def parse_memory_audit(path: Path) -> dict[tuple[str, str], tuple[int, float]]:
     return audited
 
 
+def artifact_benchmark(artifact_name: str, heading: str, default: str | None) -> str | None:
+    heading_lower = heading.lower()
+    if "hotpotqa" in heading_lower:
+        return "HotpotQA"
+    if "2wiki" in heading_lower:
+        return "2WikiMultihopQA"
+    if "medical" in heading_lower:
+        return "GraphRAG-Bench Medical"
+    if "novel" in heading_lower:
+        return "GraphRAG-Bench Novel"
+    return default
+
+
+def parse_latest_artifact_overrides(results_root: Path) -> dict[tuple[str, str], tuple[int, float, str]]:
+    """Read the newest registered RAPTOR/RAT metrics referenced by artifact MDs."""
+    defaults = {
+        "nq_rear_7b_artifacts.md": "NQ-REAR",
+        "msrs_story_7b_artifacts.md": "MSRS-Story",
+        "locomo_7b_artifacts.md": "LoCoMo",
+        "mab_lme_7b_artifacts.md": "MAB-LME",
+    }
+    overrides: dict[tuple[str, str], tuple[int, float, str]] = {}
+    for artifact_name in ARTIFACT_FILES:
+        path = results_root / artifact_name
+        if not path.exists():
+            raise FileNotFoundError(path)
+        benchmark = defaults.get(artifact_name)
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("## "):
+                benchmark = artifact_benchmark(artifact_name, line[3:], benchmark)
+                continue
+            if not line.startswith("|") or benchmark is None:
+                continue
+            values = split_row(line)
+            if not values or values[0] not in {"RAPTOR", "RAT"}:
+                continue
+            method = values[0]
+            if method == "RAT" and benchmark not in {"LoCoMo", "MAB-LME"}:
+                continue
+            metrics_match = re.search(r"\[metrics\]\(([^)]+)\)", line)
+            if metrics_match is None:
+                raise ValueError(f"Missing metrics link for {benchmark}/{method} in {path}")
+            metrics_path = Path(metrics_match.group(1))
+            if not metrics_path.is_absolute():
+                metrics_path = results_root / metrics_path
+            metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+            tokens = metrics.get("prompt_tokens")
+            latency = metrics.get("avg_latency_ms")
+            if tokens is None or latency is None:
+                raise ValueError(f"Missing prompt_tokens/avg_latency_ms in {metrics_path}")
+            overrides[(benchmark, method)] = (
+                int(tokens),
+                float(latency),
+                f"{artifact_name} -> {metrics_path.name}",
+            )
+    return overrides
+
+
 def audit_memory_rows(rows: list[dict[str, object]], audited: dict[tuple[str, str], tuple[int, float]]) -> list[str]:
     mismatches: list[str] = []
     memory_rows = [row for row in rows if row["family"] == "Memory"]
@@ -273,6 +369,20 @@ def apply_latest_memory_updates(
         if key not in audited:
             continue
         tokens, latency = audited[key]
+        row["input_tokens_total"] = tokens
+        row["avg_latency_ms"] = latency
+        row["source"] = source
+
+
+def apply_artifact_overrides(
+    rows: list[dict[str, object]],
+    overrides: dict[tuple[str, str], tuple[int, float, str]],
+) -> None:
+    for row in rows:
+        key = (str(row["benchmark"]), str(row["method"]))
+        if key not in overrides:
+            continue
+        tokens, latency, source = overrides[key]
         row["input_tokens_total"] = tokens
         row["avg_latency_ms"] = latency
         row["source"] = source
@@ -325,14 +435,26 @@ def spread_label_positions(targets: list[float], minimum_gap: float, lower: floa
 
 
 def style_axis(axis, methods: list[str], families: dict[str, str], compact: bool) -> None:
-    rag_count = sum(families[method] == "RAG" for method in methods)
-    axis.axvspan(-0.5, rag_count - 0.5, color=FAMILY_BACKGROUNDS["RAG"], alpha=0.72, zorder=0)
-    axis.axvspan(rag_count - 0.5, len(methods) - 0.5, color=FAMILY_BACKGROUNDS["Memory"], alpha=0.78, zorder=0)
-    axis.axvline(rag_count - 0.5, color="#8A8A8A", linewidth=0.8, zorder=1)
+    start = 0
+    while start < len(methods):
+        family = families[methods[start]]
+        end = start + 1
+        while end < len(methods) and families[methods[end]] == family:
+            end += 1
+        axis.axvspan(
+            start - 0.5,
+            end - 0.5,
+            color=FAMILY_BACKGROUNDS[family],
+            alpha=0.72,
+            zorder=0,
+        )
+        if start > 0:
+            axis.axvline(start - 0.5, color="#8A8A8A", linewidth=0.8, zorder=1)
+        start = end
     axis.set_xticks(range(len(methods)))
-    axis.set_xticklabels([str(index + 1) for index in range(len(methods))], fontsize=29 if compact else 32, fontweight="bold")
+    axis.set_xticklabels([str(index + 1) for index in range(len(methods))], fontsize=31 if compact else 35, fontweight="bold")
     axis.tick_params(axis="x", length=3, pad=3)
-    axis.tick_params(axis="y", labelsize=32 if compact else 35)
+    axis.tick_params(axis="y", labelsize=34 if compact else 38)
     for tick in axis.get_yticklabels():
         tick.set_fontweight("bold")
     axis.grid(axis="y", color="#C8C8C8", linewidth=0.65, alpha=0.8)
@@ -363,7 +485,7 @@ def plot_metric(axis, rows: list[dict[str, object]], methods: list[str], familie
     axis.bar(positions, clipped, color=colors, edgecolor="#202020", linewidth=0.55, zorder=3)
     axis.set_ylabel("Latency (ms)", fontsize=34 if compact else 36)
     clipped_items = [(position, value) for position, value in enumerate(values) if value > LATENCY_CUTOFF_MS]
-    label_font = 14 if compact else 16
+    label_font = 16 if compact else 18
     label_y = 4680
     label_positions = spread_label_positions(
         [float(position) for position, _ in clipped_items],
@@ -501,7 +623,7 @@ def draw_standalone_legend(methods: list[str]):
     # therefore has the same left/right boundaries as the bar-chart axes when
     # both files are included at the same LaTeX width.
     figure = plt.figure(figsize=(14, 1.75))
-    legend_axis = figure.add_axes([0.075, 0.10, 0.915, 0.80])
+    legend_axis = figure.add_axes([0.035, 0.10, 0.955, 0.80])
     legend_axis.set_axis_off()
     legend_axis.legend(
         handles=method_legend(methods, row_major=True, ncol=7),
@@ -509,15 +631,15 @@ def draw_standalone_legend(methods: list[str]):
         bbox_to_anchor=(0, 0, 1, 1),
         mode="expand",
         ncol=7,
-        fontsize=10.5,
+        prop={"size": 13.0},
         frameon=True,
         fancybox=False,
         edgecolor="#B0B0B0",
-        columnspacing=0.65,
-        handlelength=0.95,
-        handletextpad=0.30,
+        columnspacing=0.05,
+        handlelength=0.62,
+        handletextpad=0.10,
         labelspacing=0.16,
-        borderpad=0.30,
+        borderpad=0.25,
     )
     return figure
 
@@ -534,18 +656,45 @@ def write_csv(rows: list[dict[str, object]], path: Path) -> None:
         writer.writerows({field: row[field] for field in fields} for row in rows)
 
 
+def load_base_csv(path: Path) -> tuple[list[dict[str, object]], list[str], dict[str, str]]:
+    rows: list[dict[str, object]] = []
+    methods_by_number: dict[int, str] = {}
+    families: dict[str, str] = {}
+    with path.open(newline="", encoding="utf-8") as handle:
+        for raw in csv.DictReader(handle):
+            row = dict(raw)
+            row["method_number"] = int(str(row["method_number"]))
+            row["input_tokens_total"] = int(float(str(row["input_tokens_total"])))
+            row["avg_latency_ms"] = float(str(row["avg_latency_ms"]))
+            methods_by_number[row["method_number"]] = str(row["method"])
+            method = str(row["method"])
+            families[method] = METHOD_FAMILIES[method]
+            row["family"] = families[method]
+            rows.append(row)
+    methods = [methods_by_number[index] for index in sorted(methods_by_number)]
+    return rows, methods, families
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--summary", type=Path, default=Path("/raid5/zhiyangli/LLM-KnowledgeArena-Results/SUMMARY.md"))
     parser.add_argument("--memory-summary", type=Path, default=Path("/raid5/zhiyangli/LLM-KnowledgeArena-Results/MEMORY_SUMMARY.md"))
+    parser.add_argument("--results-root", type=Path, default=Path("/raid5/zhiyangli/LLM-KnowledgeArena-Results"))
+    parser.add_argument("--base-data", type=Path, default=None, help="Use an existing plotted CSV as the data baseline.")
     parser.add_argument("--output-dir", type=Path, default=Path("/raid5/zhiyangli/LLM-KnowledgeArena-Results/figures/for_paper/overhead_7b_numbered_20260922"))
     args = parser.parse_args()
 
-    rows, methods, families = parse_current_summary(args.summary)
-    audited = parse_memory_audit(args.memory_summary)
-    apply_latest_memory_updates(rows, audited)
+    artifact_overrides = parse_latest_artifact_overrides(args.results_root)
+    if args.base_data is not None:
+        rows, methods, families = load_base_csv(args.base_data)
+        audited = {}
+    else:
+        rows, methods, families = parse_current_summary(args.summary)
+        audited = parse_memory_audit(args.memory_summary)
+        apply_latest_memory_updates(rows, audited)
+    apply_artifact_overrides(rows, artifact_overrides)
     grouped = grouped_rows(rows, methods)
-    mismatches = audit_memory_rows(rows, audited)
+    mismatches = audit_memory_rows(rows, audited) if args.base_data is None else []
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     write_csv(rows, args.output_dir / "answer_stage_overhead_7b_numbered_data.csv")
@@ -574,9 +723,9 @@ def main() -> None:
     readme = [
         "# Numbered 7B inference-overhead figures",
         "",
-        f"The current paper section in SUMMARY.md defines the common method order across 8 benchmarks; ReAct and ETC are excluded, leaving 20 methods. Updated MemGPT/Letta agent-loop rows and the environment-aligned LoCoMo/MAB-LME MemoryBank rows are read from MEMORY_SUMMARY.md. Input tokens and latency are answer/inference-stage values only. Token plots use a logarithmic y-axis. Latencies above {LATENCY_CUTOFF_MS:,.0f} ms are clipped with break marks and their true values are annotated.",
+        f"The 20-method data baseline is loaded from {args.base_data if args.base_data is not None else args.summary}. Updated RAPTOR rows and the updated LoCoMo/MAB-LME RAT rows are read from the latest registered artifact Markdown files and their linked metrics JSONs. Input tokens and latency are answer/inference-stage values only. Token plots use a logarithmic y-axis. Latencies above {LATENCY_CUTOFF_MS:,.0f} ms are clipped with break marks and their true values are annotated.",
         "",
-        "RAG and Memory families are indicated by warm and cool background regions. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
+        "The four method families use these shared background colors: Naive RAG #FCE4D6, Advanced RAG #F8CBAD, Agentic RAG #E2F0D9, and Memory #DDEBF7. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
         "",
         f"MEMORY_SUMMARY.md audit mismatches: {len(mismatches)}.",
     ]
@@ -585,7 +734,12 @@ def main() -> None:
     (args.output_dir / "README.md").write_text("\n".join(readme) + "\n", encoding="utf-8")
 
     print(f"parsed {len(rows)} rows: {len(methods)} methods x {len(grouped)} benchmarks")
-    print(f"families: RAG={sum(families[m] == 'RAG' for m in methods)}, Memory={sum(families[m] == 'Memory' for m in methods)}")
+    print(f"artifact overrides: {len(artifact_overrides)} RAPTOR/RAT rows")
+    family_counts = ", ".join(
+        f"{family}={sum(families[m] == family for m in methods)}"
+        for family in FAMILY_BACKGROUNDS
+    )
+    print(f"families: {family_counts}")
     print(f"MEMORY_SUMMARY audit: {len(mismatches)} mismatches")
     for mismatch in mismatches:
         print(f"  {mismatch}")
