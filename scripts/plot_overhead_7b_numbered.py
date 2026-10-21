@@ -100,6 +100,7 @@ METHOD_FAMILIES = {
     "MemGPT": "Memory",
     "A-Mem": "Memory",
 }
+FAMILY_GAP = 0.45
 
 
 def grouped_method_order(methods: list[str]) -> list[str]:
@@ -110,6 +111,16 @@ def grouped_method_order(methods: list[str]) -> list[str]:
         for method in methods
         if METHOD_FAMILIES[method] == family
     ]
+
+
+def method_x_positions(methods: list[str]) -> list[float]:
+    positions: list[float] = []
+    added_gap = 0.0
+    for index, method in enumerate(methods):
+        if index and METHOD_FAMILIES[method] != METHOD_FAMILIES[methods[index - 1]]:
+            added_gap += FAMILY_GAP
+        positions.append(index + added_gap)
+    return positions
 
 
 def split_row(line: str) -> list[str]:
@@ -451,7 +462,13 @@ def spread_label_positions(targets: list[float], minimum_gap: float, lower: floa
     return positions
 
 
-def style_axis(axis, methods: list[str], families: dict[str, str], compact: bool) -> None:
+def style_axis(
+    axis,
+    methods: list[str],
+    families: dict[str, str],
+    positions: list[float],
+    compact: bool,
+) -> None:
     start = 0
     while start < len(methods):
         family = families[methods[start]]
@@ -459,16 +476,17 @@ def style_axis(axis, methods: list[str], families: dict[str, str], compact: bool
         while end < len(methods) and families[methods[end]] == family:
             end += 1
         axis.axvspan(
-            start - 0.5,
-            end - 0.5,
+            positions[start] - 0.5,
+            positions[end - 1] + 0.5,
             color=FAMILY_BACKGROUNDS[family],
             alpha=FAMILY_BACKGROUND_ALPHA[family],
             zorder=0,
         )
         if start > 0:
-            axis.axvline(start - 0.5, color="#8A8A8A", linewidth=0.8, zorder=1)
+            boundary = (positions[start - 1] + positions[start]) / 2
+            axis.axvline(boundary, color="#8A8A8A", linewidth=0.8, zorder=1)
         start = end
-    axis.set_xticks(range(len(methods)))
+    axis.set_xticks(positions)
     axis.set_xticklabels(
         [str(index + 1) for index in range(len(methods))],
         fontsize=28 if compact else 29,
@@ -485,9 +503,9 @@ def style_axis(axis, methods: list[str], families: dict[str, str], compact: bool
 
 
 def plot_metric(axis, rows: list[dict[str, object]], methods: list[str], families: dict[str, str], metric: str, compact: bool) -> None:
-    style_axis(axis, methods, families, compact)
+    positions = method_x_positions(methods)
+    style_axis(axis, methods, families, positions, compact)
     values = [float(row[metric]) for row in rows]
-    positions = list(range(len(methods)))
     colors = METHOD_COLORS[:len(methods)]
     if metric == "input_tokens_total":
         axis.set_yscale("log")
@@ -505,14 +523,18 @@ def plot_metric(axis, rows: list[dict[str, object]], methods: list[str], familie
     axis.set_yticks([0, 1000, 2000, 3000, 4000])
     axis.bar(positions, clipped, color=colors, edgecolor="#202020", linewidth=0.55, zorder=3)
     axis.set_ylabel("Latency (ms)", fontsize=34 if compact else 36)
-    clipped_items = [(position, value) for position, value in enumerate(values) if value > LATENCY_CUTOFF_MS]
+    clipped_items = [
+        (positions[index], value)
+        for index, value in enumerate(values)
+        if value > LATENCY_CUTOFF_MS
+    ]
     label_font = 16 if compact else 18
     label_y = 4680
     label_positions = spread_label_positions(
         [float(position) for position, _ in clipped_items],
         minimum_gap=1.75 if compact else 1.02,
-        lower=-0.25,
-        upper=len(methods) - 0.75,
+        lower=positions[0] - 0.25,
+        upper=positions[-1] + 0.25,
     )
     for (position, value), label_x in zip(clipped_items, label_positions):
         for shift in (-0.075, 0.075):
@@ -750,7 +772,7 @@ def main() -> None:
         "",
         f"The 20-method data baseline is loaded from {args.base_data if args.base_data is not None else args.summary}. Updated RAPTOR rows and the updated LoCoMo/MAB-LME RAT rows are read from the latest registered artifact Markdown files and their linked metrics JSONs. Input tokens and latency are answer/inference-stage values only. Token plots use a logarithmic y-axis. Latencies above {LATENCY_CUTOFF_MS:,.0f} ms are clipped with break marks and their true values are annotated.",
         "",
-        "The four method-family backgrounds directly use the colors and alpha values in LEGO-GraphRAG's Evaluation/generation.py: Naive RAG #B2B3B0 (alpha 0.1), Advanced RAG #FEE3CE (alpha 0.3), Agentic RAG #B7A368 (alpha 0.1), and Memory #E3E9D7 (alpha 0.3). paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
+        "The four method-family backgrounds directly use the colors and alpha values in LEGO-GraphRAG's Evaluation/generation.py: Naive RAG #B2B3B0 (alpha 0.1), Advanced RAG #FEE3CE (alpha 0.3), Agentic RAG #B7A368 (alpha 0.1), and Memory #E3E9D7 (alpha 0.3). A small horizontal gap separates adjacent family groups, with the divider centered in the gap. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
         "",
         f"MEMORY_SUMMARY.md audit mismatches: {len(mismatches)}.",
     ]
