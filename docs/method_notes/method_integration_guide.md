@@ -208,6 +208,18 @@ total latency
 method-specific counters
 ```
 
+## 接入复核中补充的检查项
+
+Memory-R2 接入暴露出几项通用清单此前没有明确写出的要求，后续方法也应逐项核对：
+
+1. **区分方法内部模型与最终回答模型的服务配置。** 分别记录 checkpoint 路径、served model 名称、base URL、端口、generation 参数和用途。确认 runner 把内部模型 client 注入方法，并且请求使用的 `model` 名称能被服务端接受。
+2. **确认元数据不只“存了”，也到达需要它的阶段。** 对 timestamp、speaker、session、source ID 等字段，逐段检查 loader → `Sample` → ingestion prompt → memory/index metadata → retrieval `Document` → 最终 answer prompt。trace 中有字段不等于 answer LLM 看到了字段。UPDATE/merge 操作还要确认不会丢掉旧来源。
+3. **为不同输入语境检查中间 prompt。** 对话 memory、文档 QA 等数据可能共用算法阶段，但抽取 prompt 的输入假设不同。至少检查一个真实 benchmark 样本，确认输出非空、来源 ID 有效、下一阶段有执行；记录保留上游原文的 prompt 和为新语境编写的 adapter prompt。
+4. **核对公开权重目录与启动方式。** 检查 tokenizer/config、权重索引、所有索引分片和文件可读性，记录基座模型与 checkpoint 来源；静态完整性检查后还需要一次服务端实际加载与短请求验证。明确模型目录、环境、GPU、端口、served name 和启动命令。
+5. **做限量真实 smoke 并记录资源用量。** 每个目标 benchmark 至少跑一个真实 sample 和 QA，检查 prepare/answer 阶段、零错误、结果与 trace 落盘；同时记录样本/turn/question/document 上限、耗时、LLM 调用数与 token。若 smoke 为缩短耗时限制文档数或对话长度，必须写入 resolved config 或 smoke 记录，不能将该结果描述为正式质量评测。
+6. **检查汇总字段是否被 runner 消费。** 方法返回的 prepare 调用数、token、latency 字段应使用框架约定的名称，并确认 benchmark 聚合结果确实包含这些值；只在 trace 里能看到专属字段不代表 summary metrics 已汇总。
+7. **记录 benchmark 特例及覆盖优先级。** 明确 dataset profile、method config、experiment override、CLI override 的生效顺序；特别核对长答案 benchmark 的 `max_tokens`、统一的 temperature/top-k、seed 是否在随机调用前设置，以及最终 resolved config 是否保存实际值。
+
 ## 评估
 
 生成和评估应解耦。

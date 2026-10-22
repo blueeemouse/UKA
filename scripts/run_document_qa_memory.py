@@ -203,6 +203,8 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--llm-model")
     parser.add_argument("--memory-llm-base-url")
     parser.add_argument("--memory-llm-model")
+    parser.add_argument("--manager-llm-base-url")
+    parser.add_argument("--manager-llm-model")
     parser.add_argument(
         "--neo4j-url",
         help="Override the Neo4j URL from the method YAML (useful for isolated builds).",
@@ -225,6 +227,11 @@ def _parse_args() -> argparse.Namespace:
         "--max-corpus-docs",
         type=int,
         help="Smoke-only cap on shared corpus chunks; omitted for the full corpus.",
+    )
+    parser.add_argument(
+        "--max-context-docs",
+        type=int,
+        help="Smoke-only cap on documents passed to a sample's prepare stage.",
     )
     parser.add_argument(
         "--scope",
@@ -283,6 +290,10 @@ def main() -> int:
         method_config["memory_llm_base_url"] = args.memory_llm_base_url
     if args.memory_llm_model and "memory_llm_model" in config_field_names:
         method_config["memory_llm_model"] = args.memory_llm_model
+    if args.manager_llm_base_url and "manager_base_url" in config_field_names:
+        method_config["manager_base_url"] = args.manager_llm_base_url
+    if args.manager_llm_model and "manager_model" in config_field_names:
+        method_config["manager_model"] = args.manager_llm_model
     if args.neo4j_url and "neo4j_url" in config_field_names:
         method_config["neo4j_url"] = args.neo4j_url
     if args.memory_snapshot_mode is not None and "memory_snapshot_mode" in config_field_names:
@@ -314,6 +325,13 @@ def main() -> int:
     dataset_name = str(experiment.get("dataset_name") or dataset_payload["name"])
     samples = list(_load_samples(dataset_payload))
     _ensure_unique_sample_ids(samples)
+    if args.max_context_docs is not None:
+        if args.max_context_docs <= 0:
+            raise ValueError("--max-context-docs must be positive")
+        samples = [
+            replace(sample, context_docs=list(sample.context_docs[: args.max_context_docs]))
+            for sample in samples
+        ]
     sample_end = args.sample_end if args.sample_end is not None else len(samples)
     if args.sample_start < 0 or sample_end < args.sample_start or sample_end > len(samples):
         raise ValueError(
@@ -331,6 +349,12 @@ def main() -> int:
         dataset_config,
         answer_stage=str(method_payload.get("answer_stage", "external")),
     )
+    if "answer_prompt_profile" in config_field_names:
+        method_config["answer_prompt_profile"] = (
+            str(dataset_config.get("answer_prompt_profile"))
+            if dataset_config.get("answer_prompt_profile")
+            else "document_qa"
+        )
     if scope in {"subset", "shared"} and dataset_loader not in {
         "graphrag_bench", "multihoprag", "msrs_story", "nq_open", "nq_rear"
     }:
@@ -455,6 +479,13 @@ def main() -> int:
         "config": config_cls(**method_config),
         "answer_llm": answer_llm,
     }
+    if getattr(method_cls, "requires_manager_llm", False):
+        method_kwargs["manager_llm"] = LocalVLLMClient(
+            model=str(method_config["manager_model"]),
+            base_url=str(method_config["manager_base_url"]),
+            api_key=str(llm_config.get("api_key") or "EMPTY"),
+            timeout=float(llm_config.get("timeout", 120.0)),
+        )
     if getattr(method_cls, "requires_shared_retriever", False):
         if embedder_payload is None:
             raise ValueError(

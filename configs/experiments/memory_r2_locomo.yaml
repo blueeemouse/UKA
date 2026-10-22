@@ -1,0 +1,12 @@
+name: memory_r2__locomo__memory-r2-7b
+description: Memory-R2 manager and final answer model both use the released Memory-R2 checkpoint on LoCoMo.
+method:
+  ref: configs/methods/memory_r2.yaml
+dataset:
+  ref: configs/datasets/locomo.yaml
+llm:
+  ref: configs/models/memory-r2-vllm.yaml
+metrics: []
+seed: 42
+include_categories: [1, 2, 3, 4]
+output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results

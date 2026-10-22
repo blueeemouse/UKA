@@ -1,0 +1,8 @@
+name: memory-r2-vllm
+description: Local vLLM serving the released Memory-R2 Qwen2.5-7B checkpoint on port 8015; used for both memory management and final answers in this experiment setup.
+client: ragbench.llm.local_vllm:LocalVLLMClient
+config:
+  model: /raid5/lhz/models/Memory-R2
+  base_url: http://localhost:8015/v1
+  api_key: EMPTY
+  timeout: 120.0
