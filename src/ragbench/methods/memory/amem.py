@@ -204,6 +204,9 @@ class _OpenAICompatibleJSONController:
         )
         self.prompt_tokens = 0
         self.completion_tokens = 0
+        self.call_count = 0
+        self.usage_call_count = 0
+        self.latency_ms = 0.0
 
     def get_completion(
         self,
@@ -211,6 +214,8 @@ class _OpenAICompatibleJSONController:
         response_format: dict[str, Any] | None = None,
         temperature: float = 0.7,
     ) -> str:
+        started = time.perf_counter()
+        self.call_count += 1
         request_kwargs: dict[str, Any] = {
             "model": self.model,
             "messages": [
@@ -225,18 +230,22 @@ class _OpenAICompatibleJSONController:
         if response_format:
             request_kwargs["response_format"] = response_format
         try:
-            response = self.client.chat.completions.create(**request_kwargs)
-        except Exception:
-            if response_format:
-                request_kwargs.pop("response_format", None)
+            try:
                 response = self.client.chat.completions.create(**request_kwargs)
-            else:
-                raise
-        usage = getattr(response, "usage", None)
-        if usage is not None:
-            self.prompt_tokens += int(getattr(usage, "prompt_tokens", 0) or 0)
-            self.completion_tokens += int(getattr(usage, "completion_tokens", 0) or 0)
-        return response.choices[0].message.content or "{}"
+            except Exception:
+                if response_format:
+                    request_kwargs.pop("response_format", None)
+                    response = self.client.chat.completions.create(**request_kwargs)
+                else:
+                    raise
+            usage = getattr(response, "usage", None)
+            if usage is not None:
+                self.usage_call_count += 1
+                self.prompt_tokens += int(getattr(usage, "prompt_tokens", 0) or 0)
+                self.completion_tokens += int(getattr(usage, "completion_tokens", 0) or 0)
+            return response.choices[0].message.content or "{}"
+        finally:
+            self.latency_ms += (time.perf_counter() - started) * 1000.0
 
 
 class AMemMemoryMethod(RAGMethod):

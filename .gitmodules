@@ -21,3 +21,6 @@
 [submodule "third_party/mem0-legacy"]
 	path = third_party/mem0-legacy
 	url = https://github.com/mem0ai/mem0.git
+[submodule "third_party/magma"]
+	path = third_party/magma
+	url = https://github.com/FredJiang0324/MAGMA.git

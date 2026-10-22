@@ -1,4 +1,4 @@
-"""Run A-MEM on LongMemEval from a lightweight experiment YAML.
+"""Run a conversation-memory method on LongMemEval or MAB-LME samples.
 
 Example:
     .venv-amem/bin/python scripts/run_amem_longmemeval.py \
@@ -29,6 +29,9 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from ragbench.data.loaders.longmemeval import load_longmemeval  # noqa: E402
+from ragbench.data.loaders.memoryagentbench_longmemeval_s import (  # noqa: E402
+    load_memoryagentbench_longmemeval_s,
+)
 from ragbench.llm.local_vllm import LocalVLLMClient  # noqa: E402
 from ragbench.methods.memory.amem import AMemConfig, AMemMemoryMethod  # noqa: E402
 from ragbench.pipelines.prepare_tracking import prepare_with_metadata  # noqa: E402
@@ -186,6 +189,14 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--sample-start", type=int, default=0)
     parser.add_argument("--sample-end", type=int, default=None)
     parser.add_argument(
+        "--max-turns", type=int, default=None,
+        help="Optional smoke-test cap on turns per sample.",
+    )
+    parser.add_argument(
+        "--max-questions", type=int, default=None,
+        help="Optional smoke-test cap on QA items answered across the run.",
+    )
+    parser.add_argument(
         "--prepare-only",
         action="store_true",
         help="Build/save memory state for selected conversations without answering QA items.",
@@ -298,7 +309,7 @@ def main() -> int:
         )
 
     method_config["memory_dir"] = str(
-        output_dir / "runtime" / "amem" / str(run_id)
+        output_dir / "runtime" / str(method_config.get("method_name") or "amem") / str(run_id)
     )
     save_traces = True
     progress = True
@@ -306,10 +317,17 @@ def main() -> int:
     np.random.seed(seed)
     torch_seed_info = _set_torch_seed(seed)
 
-    print(f"Loading LongMemEval samples from {dataset_config['path']}")
-    samples = load_longmemeval(
-        dataset_config["path"], n_samples=dataset_config.get("n_samples")
-    )
+    dataset_loader = str(dataset_payload.get("loader") or "")
+    if dataset_loader.endswith("memoryagentbench_longmemeval_s:load_memoryagentbench_longmemeval_s"):
+        print(f"Loading MemoryAgentBench LongMemEval-S samples from {dataset_config['path']}")
+        samples = load_memoryagentbench_longmemeval_s(
+            dataset_config["path"], n_samples=dataset_config.get("n_samples")
+        )
+    else:
+        print(f"Loading LongMemEval samples from {dataset_config['path']}")
+        samples = load_longmemeval(
+            dataset_config["path"], n_samples=dataset_config.get("n_samples")
+        )
     max_turns = dataset_config.get("max_turns")
     if max_turns is not None:
         max_turns = int(max_turns)
@@ -325,6 +343,11 @@ def main() -> int:
         )
     if args.sample_start or sample_end != len(samples):
         samples = samples[args.sample_start:sample_end]
+    if args.max_turns is not None:
+        if args.max_turns < 1:
+            raise ValueError("--max-turns must be positive")
+        for sample in samples:
+            sample.conversation_turns = sample.conversation_turns[: args.max_turns]
     print(f"Loaded {len(samples)} samples")
 
     print(
@@ -385,6 +408,7 @@ def main() -> int:
             output_dir=output_dir,
             run_id=str(run_id),
             include_categories=include_categories,
+            max_questions=args.max_questions,
             save_traces=save_traces,
             progress=progress,
         )
