@@ -20,6 +20,7 @@ from .mem0_legacy import Mem0LegacyConfig, Mem0LegacyMemoryMethod
 from .mem0_g import Mem0GConfig, Mem0GMemoryMethod
 from .memorybank import MemoryBankConfig, MemoryBankMemoryMethod
 from .memoryos import MemoryOSConfig, MemoryOSMemoryMethod
+from .magma import MAGMAConfig, MAGMADocumentQAConfig, MAGMADocumentQAMethod, MAGMAMemoryMethod
 from .zep import ZepConfig, ZepMemoryMethod
 from .zep_no_temporal_versioning import ZepNoTemporalVersioningConfig, ZepNoTemporalVersioningMethod
 
@@ -55,6 +56,10 @@ __all__ = [
     "MemoryBankMemoryMethod",
     "MemoryOSConfig",
     "MemoryOSMemoryMethod",
+    "MAGMAConfig",
+    "MAGMAMemoryMethod",
+    "MAGMADocumentQAConfig",
+    "MAGMADocumentQAMethod",
     "ZepConfig",
     "ZepMemoryMethod",
     "ZepNoTemporalVersioningConfig",
