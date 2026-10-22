@@ -21,14 +21,17 @@ LoGo-GRPO memory-manager checkpoint，而不是重新训练该方法；因此 ad
   --max-workers 4
 ```
 
-启动管理模型服务（vLLM；Memory-R2 管理器端口 8015，可放在 tmux 后台运行）：
+启动 Memory-R2 vLLM 服务（使用项目本地 `.venv-local-llm` 环境；GPU 和端口可按需覆盖）：
 
 ```bash
-tmux new-session -d -s memory-r2-manager \
-  'CUDA_VISIBLE_DEVICES=0 /raid5/lhz/venv/qwen35-vllm/bin/python -m vllm.entrypoints.openai.api_server --model /raid5/lhz/models/Memory-R2 --host 0.0.0.0 --port 8015 --gpu-memory-utilization 0.90 > /tmp/memory-r2-vllm-8015.log 2>&1'
+CUDA_VISIBLE_DEVICES=1 /home/lhz/code/LLM-KnowledgeArena/.venv-local-llm/bin/python \
+  -m vllm.entrypoints.openai.api_server \
+  --model /raid5/lhz/models/Memory-R2 \
+  --host 0.0.0.0 \
+  --port 8015
 ```
 
-`CUDA_VISIBLE_DEVICES` 应按当前 GPU 占用调整。命令省略 `--dtype`，由 vLLM 按默认 `auto` 选择模型 dtype；不覆盖 served model 名称，因此 vLLM 默认暴露的本地模型路径与 runner 的 `manager_model` 一致。启动后检查 `/v1/models`，并用一次短请求确认生成可用。模型目录完整性可先用 `model.safetensors.index.json` 核对四个分片和所有 tensor key；最终仍以 vLLM 成功加载为运行验证。
+同样的命令保存在 `scripts/start_memory_r2_vllm.sh` 供后续参考；可通过 `CUDA_VISIBLE_DEVICES` 和 `PORT` 环境变量覆盖默认 GPU 与端口。命令省略 `--dtype`，由 vLLM 按默认 `auto` 选择模型 dtype；不覆盖 served model 名称，因此 vLLM 默认暴露的本地模型路径与 runner 的 `manager_model` 一致。启动后检查 `/v1/models`，并用一次短请求确认生成可用。模型目录完整性可先用 `model.safetensors.index.json` 核对四个分片和所有 tensor key；最终仍以 vLLM 成功加载为运行验证。
 
 ## 方法机制
 
