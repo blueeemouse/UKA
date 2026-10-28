@@ -25,6 +25,47 @@ LLM, as in the A-MEM adapter.
 The adapter must use the upstream multi-stage retrieval algorithm rather than
 reducing MAGMA to an A-MEM-style linked-neighbor search.
 
+## Table 1 module profile (paper-design scope)
+
+For the paper-oriented taxonomy in
+`latex-ustc/tables/method_taxonomy.tex`, MAGMA is classified as an
+**Agentic Memory** method.  This profile follows the architecture claimed in
+MAGMA Section 3---in particular, its LLM-based slow-path structural
+consolidation---rather than treating the word ``agentic'' in the title as a
+classification by itself.
+
+| Table 1 field | MAGMA (paper-design profile) | Rationale |
+|---|---|---|
+| Category | Agentic Memory | The slow path gives an LLM the local event neighborhood and writes the latent causal/entity links it selects back into persistent memory. |
+| K1--Ext. | `Raw+Sem+Struct` | Raw interaction/event content is retained; event summaries and facts provide semantic content; entities, relations, timestamps, and temporal cues provide structured fields. |
+| K1--Org. | `Graph` | The persistent representation is a multi-relational event graph (semantic, temporal, causal, and entity views). The vector and keyword indices are access structures for the same graph, not a second chunk organization. |
+| K2--Maint. | `Cons` | Fast ingestion appends/indexes an event; asynchronous structural consolidation augments the existing graph with inferred causal/entity links. This is consolidation, not `RCH` or retention-based `FE`. A temporal backbone alone is not `TV`. |
+| Query processing | `Pr` | The raw user query is not rewritten, expanded, or decomposed. Intent classification is a retrieval-policy input, rather than a transformation of the query itself. |
+| Retrieval | `Lex+Emb+Str` | Keyword, vector, temporal/structural signals identify anchors; policy-guided traversal accesses the relation graph. |
+| Evidence processing | `Agg+Tr` | RRF aggregates anchor signals; the selected subgraph is topologically ordered and linearized with provenance for the answering prompt. |
+| Generation \& reasoning | `Ans` | The answer LLM consumes the linearized evidence context and generates the response. |
+| Control policy | `KM:Link+Evo` | The agentic decision is slow-path LLM inference over local persistent-memory links. Intent-conditioned retrieval weights are an algorithmic retrieval mechanism, not an agentic QA control policy. |
+
+Proposed compact Table 1 row, using the current Table 1 terminology:
+
+```tex
+& MAGMA & Raw+Sem+Struct & Graph & Cons & Pr &
+Lex+Emb+Str & Agg+Tr & Ans & KM:Link+Evo \\
+```
+
+### Runtime qualification
+
+The table above is deliberately a **paper-design** profile. The currently
+executed Arena adapter instead follows the upstream repository's default
+`MemoryBuilder.build_memory()` path (`add_event()` followed by batch rule-based
+link construction). It does not call the paper's `fast_path_ingestion()` /
+`slow_path_consolidation()` pair, and the latter's checked-in implementation
+does not actually send its constructed latent-edge prompt to an LLM. Thus this
+paper-oriented `Cons` and `KM:Link+Evo` row must not be read as evidence that
+the current benchmark runs exercised LLM structural consolidation. The
+runtime-aligned alternative would be `K2=--`, `Control=No`; it is retained
+here as an implementation qualification, not the requested paper taxonomy.
+
 ## Arena lifecycle
 
 Each benchmark `Sample` owns a separate graph and all state is cleared before
@@ -32,8 +73,10 @@ the next sample:
 
 1. `prepare_sample()` maps turns (or document chunks for `magma_docqa`) to
    event nodes and writes source attribution.
-2. It builds temporal, semantic, causal, entity, and, where available,
-   session links; then creates vector and keyword indexes.
+2. It builds the upstream graph and indexes. For conversation memory, the
+   graph retains MAGMA's session and temporal signals. For `magma_docqa`, the
+   adapter removes session-only signals and fallback-time artifacts after the
+   upstream build; see the DocQA policy below.
 3. `answer()` runs MAGMA retrieval, maps final EventNodes to Arena `Document`
    objects, and calls the answer LLM.
 4. `Trace` records the prompt, final retrieved documents, source attribution,
@@ -103,8 +146,11 @@ All formal experiment configs use `seed: 42`, but the seed is not sent to vLLM
 as a generation seed. Memory construction uses temperature `0` and
 `max_tokens: 1024`; answer generation uses temperature `0` and
 `max_tokens: 128`, except MSRS-Story, which uses `1024`. The optional
-`--disable-thinking` runner flag sends `enable_thinking: false` to a
-Qwen-compatible chat template. It is not a MAGMA requirement and is omitted
+`--disable-thinking` runner flag sends
+`chat_template_kwargs.enable_thinking=false`. The current Qwen2.5-7B-Instruct
+tokenizer template does not reference `enable_thinking`, so for this model the
+flag does not toggle a separate reasoning mode; smoke and formal runs use the
+same default chat template. The flag is not a MAGMA requirement and is omitted
 from formal commands.
 
 ## Snapshot policy
@@ -125,8 +171,9 @@ save/load behavior has also been validated separately with a small fixture.
 ## Formal run commands
 
 Run one command at a time with the canonical `.venv-amem` interpreter. These
-are full benchmark runs (not smoke limits); the experiment configs select port
-8010, seed, top-k, answer-token budget, output directory, and snapshot path.
+are full benchmark runs (not smoke limits); the experiment configs select the
+seed, top-k, answer-token budget, output directory, and snapshot path. The
+8006 batch below overrides both answer and memory LLM endpoints for that run.
 
 ```bash
 PY=/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python
@@ -140,6 +187,90 @@ $PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_h
 $PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_msrs_story.yaml
 $PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_nq_rear.yaml
 $PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_twowikimultihopqa.yaml
+```
+
+### Serial batch on port 8006
+
+Launched 2026-10-22 in tmux session `magma-8006-serial`. The following four
+full runs are chained serially; `&&` stops the batch if any run fails. Both
+LLM roles use `http://localhost:8006/v1`. Each experiment config saves a
+benchmark-specific snapshot under the configured `magma_snapshots/` directory.
+The tmux batch captures combined output in `/tmp/magma_formal_8006_serial.log`.
+The initial LoCoMo attempt was interrupted during first-sample memory building
+and restarted after correcting the runner's initialization label; the active
+rerun is `magma__locomo__qwen2.5-7b-instruct__seed42__top10__20261022-1332`.
+The log is append-only and therefore also contains the interrupted attempt.
+
+```bash
+PY=/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python
+BASE_URL=http://localhost:8006/v1
+
+$PY scripts/run_magma_locomo.py --config configs/experiments/magma_locomo.yaml --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" &&
+$PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_hotpotqa.yaml --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" &&
+$PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_nq_rear.yaml --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" &&
+$PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_msrs_story.yaml --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL"
+```
+
+### Second serial batch on port 8007
+
+Launched 2026-10-22 in tmux session `magma-8007-serial`, concurrently with
+the 8006 batch. Within this session the four full runs are serial and stop on
+the first failure. Both LLM roles use `http://localhost:8007/v1`; each config
+saves its own benchmark snapshot. Combined output is captured in
+`/tmp/magma_formal_8007_serial.log`.
+
+```bash
+PY=/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python
+BASE_URL=http://localhost:8007/v1
+
+$PY scripts/run_magma_mab_lme.py --config configs/experiments/magma_mab_lme.yaml --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" &&
+$PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_graphrag_bench_medical.yaml --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" &&
+$PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_graphrag_bench_novel.yaml --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" &&
+$PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_twowikimultihopqa.yaml --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL"
+```
+
+The shared LoCoMo and MAB-LME runners now print the configured method name
+when initializing it, rather than the stale hard-coded `A-MEM` label.
+
+### DocQA policy rerun on ports 8006/8007/8012
+
+Launched 2026-10-23 after the QA session/time policy change and post-change
+multi-sample smoke runs. Each port has one tmux session and runs its two full
+QA benchmarks serially (`&&`, stop on failure); the three ports run
+concurrently. Both answer and memory LLM roles use the local Qwen endpoint for
+that port. Outputs use distinct run IDs under
+`/raid5/zhiyangli/LLM-KnowledgeArena-Results`; policy-specific snapshots are
+under `magma_snapshots/docqa_policy_20261023/<benchmark>/`, avoiding reuse of
+the previous QA snapshots. The configured sample counts are used (1,000 for
+HotpotQA, NQ-REAR, GraphRAG Medical/Novel, and 2Wiki; 260 for MSRS-Story).
+
+| Port | tmux session | Serial order |
+|---|---|---|
+| 8006 | `magma-docqa-policy-8006-20261023` | HotpotQA → NQ-REAR |
+| 8007 | `magma-docqa-policy-8007-20261023` | MSRS-Story → GraphRAG-Bench Medical |
+| 8012 | `magma-docqa-policy-8012-20261023` | GraphRAG-Bench Novel → 2WikiMultiHopQA |
+
+The exact runner commands sent to the tmux sessions:
+
+```bash
+PY=/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python
+BASE_URL=http://localhost:8006/v1
+$PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_hotpotqa.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id magma_docqa__hotpotqa__qwen25-7b-instruct__qa-policy-20261023 --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" --memory-snapshot-mode save --memory-snapshot-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/docqa_policy_20261023/hotpotqa &&
+$PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_nq_rear.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id magma_docqa__nq_rear__qwen25-7b-instruct__qa-policy-20261023 --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" --memory-snapshot-mode save --memory-snapshot-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/docqa_policy_20261023/nq_rear
+```
+
+```bash
+PY=/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python
+BASE_URL=http://localhost:8007/v1
+$PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_msrs_story.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id magma_docqa__msrs_story__qwen25-7b-instruct__qa-policy-20261023 --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" --memory-snapshot-mode save --memory-snapshot-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/docqa_policy_20261023/msrs_story &&
+$PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_graphrag_bench_medical.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id magma_docqa__graphrag_bench_medical__qwen25-7b-instruct__qa-policy-20261023 --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" --memory-snapshot-mode save --memory-snapshot-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/docqa_policy_20261023/graphrag_bench_medical
+```
+
+```bash
+PY=/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python
+BASE_URL=http://localhost:8012/v1
+$PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_graphrag_bench_novel.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id magma_docqa__graphrag_bench_novel__qwen25-7b-instruct__qa-policy-20261023 --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" --memory-snapshot-mode save --memory-snapshot-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/docqa_policy_20261023/graphrag_bench_novel &&
+$PY scripts/run_document_qa_memory.py --config configs/experiments/magma_docqa_twowikimultihopqa.yaml --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id magma_docqa__twowikimultihopqa__qwen25-7b-instruct__qa-policy-20261023 --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" --memory-snapshot-mode save --memory-snapshot-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/docqa_policy_20261023/twowikimultihopqa
 ```
 
 Each run writes metrics, predictions, traces, prepare metadata, and the
@@ -205,8 +336,12 @@ keyword * w_keyword + entity * w_entity + temporal * w_temporal
 + 10 * vector_or_RRF_similarity * w_similarity
 ```
 
-The weights depend on detected query type.  Multi-hop questions use MAGMA's
-separate evidence selector: it first retains coverage for entities and inferred
+The weights depend on detected query type. For conversation memory, session
+matching contributes `+15` for an exact target session, `+5` for an adjacent
+session ID (distance at most one), and `-5` otherwise. `magma_docqa` removes
+session nodes and event `session_id` attributes before retrieval, so this
+session-based routing/reranking is not active for document QA. Multi-hop
+questions use MAGMA's separate evidence selector: it first retains coverage for entities and inferred
 fact types, then scores the remaining candidates and truncates to final
 `top_k`.  The first implementation keeps this upstream behavior; it does not
 replace it with an external neural reranker.  A later `magma_*_flat` ablation
@@ -239,6 +374,22 @@ in source attribution. Its answer prompt is the shared Arena document-QA
 prompt, not the upstream conversation prompt. The six QA runs are execution
 smokes only; no benchmark calibration or quality claim is implied.
 
+MAGMA's builder requires a session grouping while constructing events, so the
+adapter temporarily groups each source document under an internal
+`document_{index}` key. The upstream builder may look for a summary for these
+temporary groups (and log `No summary found for session document_*`); this is
+benign because QA supplies no session summaries. After building (and again
+after snapshot load), the adapter removes Session nodes and event
+`session_id` attributes; they therefore cannot route candidates, affect
+reranking, or supply session context to QA. The upstream empty-date fallback
+is `datetime.now()`. Because this can make unrelated documents appear
+temporally close, DocQA removes `TEMPORALLY_CLOSE` links, event timestamps,
+and parsed date metadata before retrieval and snapshot save. Original date
+text remains in the event content. The upstream input-order
+`PRECEDES`/`SUCCEEDS` and `CONTEXT_NEIGHBOR` links are retained for now; they
+encode corpus input order, not real-world chronology, and should be revisited
+if a benchmark's document order is not meaningful.
+
 ## Current implementation state
 
 The Arena adapter converts `Sample.conversation_turns` into MAGMA's
@@ -257,6 +408,64 @@ an implicit OpenAI encoder from overriding the configured all-MiniLM model.
 The adapter imports only MAGMA runtime modules, avoiding unrelated
 judge/evaluator imports without a `MAGMA_MINIMAL_LOCAL_RUNTIME` source mode.
 
+## Async causal-inference full-run batch (2026-10-27)
+
+The adapter now exposes upstream `TemporalResonanceGraphMemory.enable_async`.
+For these runs the experiment config sets `enable_async: true`; the adapter
+executes the official `MemoryBuilder.build_memory()` inside an asyncio loop,
+then awaits `wait_for_async_tasks()` before applying the DocQA policy and
+saving the snapshot. This exercises upstream `add_event()` scheduling and
+`_async_causal_inference()` / `_infer_causality()` calls, which add LLM-inferred
+causal links to the graph. It does not call `fast_path_ingestion()` or
+`slow_path_consolidation()`; those are separate upstream methods and remain
+outside this run path. `enable_async` stays false by default, so only runs
+whose experiment configs explicitly opt in use this behavior.
+
+The first full rerun selects HotpotQA and GraphRAG-Bench Medical for a serial
+batch of about one day. The previous non-async HotpotQA run took 53,217 s
+(14 h 47 min; 1,000 samples, 19,884 prepare LLM calls). The previous Medical
+run took 9,763 s (2 h 43 min; 1,000 questions, one 687-event shared graph,
+1,375 prepare calls). Async smoke measurements showed one causal inference
+per event; adding roughly 10,000 HotpotQA and 687 Medical causal calls gives
+an estimated total near 25 hours at the previous 8006 service throughput.
+This is a planning estimate; actual time depends on vLLM load and response
+length.
+
+Launched serially in tmux session `magma-async-full-8006-20261027` on
+2026-10-27. The pane is captured at
+`/tmp/magma_async_full_8006_20261027.log`; HotpotQA is first and
+GraphRAG-Bench Medical starts only after HotpotQA exits successfully.
+Startup verification: the first HotpotQA snapshot was saved with
+`events_added: 10`, `causal_inferences: 10`, and `links_created: 10`.
+
+The runs use the same fixed MAGMA environment as the previous formal batch:
+`/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python` (PyTorch
+2.4.1+cpu; the MiniLM encoder therefore runs on CPU in this environment).
+Both answer and memory LLMs use the Qwen2.5-7B-Instruct service on port 8006.
+Outputs and snapshots use new async-specific run IDs/directories so the
+previous non-async artifacts remain intact. The exact serial tmux command is:
+
+```bash
+PY=/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python
+BASE_URL=http://localhost:8006/v1
+RESULTS=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+
+"$PY" scripts/run_document_qa_memory.py \
+  --config configs/experiments/magma_docqa_hotpotqa_async_causal.yaml \
+  --output-dir "$RESULTS" \
+  --run-id magma_docqa__hotpotqa__qwen25-7b-instruct__async-causal-20261027 \
+  --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" \
+  --memory-snapshot-mode save \
+  --memory-snapshot-dir "$RESULTS/magma_snapshots/enable_async_20261027/hotpotqa" &&
+"$PY" scripts/run_document_qa_memory.py \
+  --config configs/experiments/magma_docqa_graphrag_bench_medical_async_causal.yaml \
+  --output-dir "$RESULTS" \
+  --run-id magma_docqa__graphrag_bench_medical__qwen25-7b-instruct__async-causal-20261027 \
+  --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" \
+  --memory-snapshot-mode save \
+  --memory-snapshot-dir "$RESULTS/magma_snapshots/enable_async_20261027/graphrag_bench_medical"
+```
+
 LoCoMo session summaries are forwarded as supplied.  If an input has no
 session summary, MAGMA's own builder does not create a session node for it;
 the adapter does not fabricate a summary.  Snapshots persist the official TRG
@@ -273,14 +482,60 @@ the OpenAI-compatible local Qwen controller and passes that same controller
 to `MemoryBuilder`, so upstream event extraction still uses the configured
 local LLM.
 
-Validation completed: `tests/unit/test_methods/test_magma.py` passes (6 tests).
-With Qwen2.5-7B-Instruct on port 8010, a bounded LoCoMo run built three events
-and answered the fixture's 199 questions without runtime exceptions; it used
-only three conversation turns, so the answers are not representative. Each of
-the six document-QA configs completed one-question/two-document smokes with
-`n_errors: 0`. These checks validate execution only; scores are not benchmark
-results. A MAGMA answer-trace `NameError` found during the HotpotQA smoke was
-fixed, and the retry completed. A separate snapshot save/load fixture restored
-the graph and source map and answered from restored memory. No full benchmark
-has been run yet.
+Validation completed: `tests/unit/test_methods/test_magma.py` passes (7 tests).
+With Qwen2.5-7B-Instruct, post-policy QA smokes ran on ports 8006/8007/8012:
+HotpotQA (3 samples, up to 4 documents/sample), GraphRAG Medical (3 questions,
+12-chunk shared corpus), and 2WikiMultiHopQA (3 samples, up to 5 documents per
+sample). All three completed with `n_errors: 0` and `prepare_errors: 0`; each
+saved the expected snapshot(s) under `/tmp/magma_smoke_20261023/`. In the
+ingest metadata, DocQA removed 6/63/10 `TEMPORALLY_CLOSE` edges respectively,
+cleared event timestamps, and preserved input-order/context links. These are
+execution checks only, not benchmark-quality results. The sentence-transformers
+`FutureWarning` about a renamed embedding-dimension accessor and LiteLLM's
+timed-out remote price-map lookup (followed by local-cache fallback) were
+non-fatal; local inference, accounting, and snapshot saving completed normally.
+A separate snapshot load smoke also completed successfully. The async-causal
+HotpotQA and GraphRAG-Bench Medical full runs completed on 2026-10-28; a second
+serial batch for NQ-Rear and 2WikiMultiHopQA is recorded below.
+
+## Async causal-inference second full-run batch (2026-10-28)
+
+The remaining high-cost DocQA benchmarks selected for this batch are NQ-Rear
+and 2WikiMultiHopQA. Historical MAGMA runs took 56,684 s (15.7 h) for NQ-Rear
+and 45,434 s (12.6 h) for 2Wiki. NQ-Rear builds one shared graph from 9,633
+documents, so enabling causal inference adds thousands of causal extraction
+calls; based on the first async batch, its expected runtime is roughly 20–24 h.
+2Wiki builds a separate 10-document graph for each of 1,000 questions; using
+the completed HotpotQA async run as the closest comparison, estimate 16–20 h.
+Together, these two serial runs are expected to take about 1.5–2 days. These
+are planning estimates, not measured async runtimes.
+
+They use the same fixed environment and local service as the first batch:
+`/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python` and Qwen2.5-7B on
+port 8006 for both answering and memory construction. Both configs set
+`enable_async: true`, `memory_snapshot_mode: save`, and use new run IDs and
+snapshot roots. The command launched in tmux session
+`magma-async-heavy-8006-20261028` is:
+
+```bash
+set -euo pipefail
+PY=/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python
+BASE_URL=http://localhost:8006/v1
+RESULTS=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+
+"$PY" scripts/run_document_qa_memory.py \
+  --config configs/experiments/magma_docqa_nq_rear_async_causal.yaml \
+  --output-dir "$RESULTS" \
+  --run-id magma_docqa__nq_rear__qwen25-7b-instruct__async-causal-20261028 \
+  --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" \
+  --memory-snapshot-mode save \
+  --memory-snapshot-dir "$RESULTS/magma_snapshots/enable_async_20261028/nq_rear" &&
+"$PY" scripts/run_document_qa_memory.py \
+  --config configs/experiments/magma_docqa_twowikimultihopqa_async_causal.yaml \
+  --output-dir "$RESULTS" \
+  --run-id magma_docqa__twowikimultihopqa__qwen25-7b-instruct__async-causal-20261028 \
+  --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" \
+  --memory-snapshot-mode save \
+  --memory-snapshot-dir "$RESULTS/magma_snapshots/enable_async_20261028/twowikimultihopqa"
+```
 
