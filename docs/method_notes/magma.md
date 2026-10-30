@@ -549,6 +549,20 @@ MAGMA `enable_async` option is enabled, and snapshots are saved separately at
 session `magma-async-locomo-mab-8006-20261030`, with combined output captured
 in `/tmp/magma_async_locomo_mab_8006_20261030.log`.
 
+For a single lookup, the saved graph snapshot directories for all eight
+async-causal full benchmarks are:
+
+| Benchmark | Snapshot directory |
+|---|---|
+| HotpotQA | `/raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261027/hotpotqa` |
+| GraphRAG-Bench Medical | `/raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261027/graphrag_bench_medical` |
+| NQ-Rear | `/raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261028/nq_rear` |
+| 2Wiki | `/raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261028/twowikimultihopqa` |
+| GraphRAG-Bench Novel | `/raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261030/graphrag_bench_novel` |
+| MSRS-Story | `/raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261030/msrs_story` |
+| LoCoMo | `/raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261030/locomo` |
+| MAB-LME | `/raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261030/mab_lme` |
+
 ```bash
 set -euo pipefail
 PY=/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python
