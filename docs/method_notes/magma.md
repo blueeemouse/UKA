@@ -503,12 +503,9 @@ serial batch for NQ-Rear and 2WikiMultiHopQA is recorded below.
 The remaining high-cost DocQA benchmarks selected for this batch are NQ-Rear
 and 2WikiMultiHopQA. Historical MAGMA runs took 56,684 s (15.7 h) for NQ-Rear
 and 45,434 s (12.6 h) for 2Wiki. NQ-Rear builds one shared graph from 9,633
-documents, so enabling causal inference adds thousands of causal extraction
-calls; based on the first async batch, its expected runtime is roughly 20–24 h.
-2Wiki builds a separate 10-document graph for each of 1,000 questions; using
-the completed HotpotQA async run as the closest comparison, estimate 16–20 h.
-Together, these two serial runs are expected to take about 1.5–2 days. These
-are planning estimates, not measured async runtimes.
+documents, while 2Wiki builds a separate 10-document graph for each question.
+The async-causal reruns completed on 2026-10-29: NQ-Rear took 80,629 s
+(22 h 24 min) and 2Wiki took 56,072 s (15 h 34 min), 136,701 s total.
 
 They use the same fixed environment and local service as the first batch:
 `/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python` and Qwen2.5-7B on
@@ -537,5 +534,44 @@ RESULTS=/raid5/zhiyangli/LLM-KnowledgeArena-Results
   --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" \
   --memory-snapshot-mode save \
   --memory-snapshot-dir "$RESULTS/magma_snapshots/enable_async_20261028/twowikimultihopqa"
+```
+
+## Async causal-inference third full-run batch (2026-10-30)
+
+The next serial DocQA batch is GraphRAG-Bench Novel followed by MSRS-Story.
+Their historical runs took 29,682 s (8.2 h; 1,000 questions, 3,264 shared
+documents) and 8,675 s (2.4 h; 260 questions, 1,138 shared documents),
+respectively. Applying the 1.18–1.42 runtime multiplier observed across the
+completed async QA reruns gives a planning estimate of about 12.5–15.5 h for
+the pair. Both use the same MAGMA DocQA configuration family and local Qwen
+service; MSRS retains its 1,024 answer-token budget.
+
+The fixed environment is
+`/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python`; both answer and
+memory LLM requests use `http://localhost:8006/v1`. Each config sets
+`enable_async: true` and snapshot mode `save`; the snapshots are stored under
+separate paths in `magma_snapshots/enable_async_20261030/`. The command is
+running serially in tmux session `magma-async-novel-msrs-8006-20261030`:
+
+```bash
+set -euo pipefail
+PY=/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python
+BASE_URL=http://localhost:8006/v1
+RESULTS=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+
+"$PY" scripts/run_document_qa_memory.py \
+  --config configs/experiments/magma_docqa_graphrag_bench_novel_async_causal.yaml \
+  --output-dir "$RESULTS" \
+  --run-id magma_docqa__graphrag_bench_novel__qwen25-7b-instruct__async-causal-20261030 \
+  --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" \
+  --memory-snapshot-mode save \
+  --memory-snapshot-dir "$RESULTS/magma_snapshots/enable_async_20261030/graphrag_bench_novel" &&
+"$PY" scripts/run_document_qa_memory.py \
+  --config configs/experiments/magma_docqa_msrs_story_async_causal.yaml \
+  --output-dir "$RESULTS" \
+  --run-id magma_docqa__msrs_story__qwen25-7b-instruct__async-causal-20261030 \
+  --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" \
+  --memory-snapshot-mode save \
+  --memory-snapshot-dir "$RESULTS/magma_snapshots/enable_async_20261030/msrs_story"
 ```
 
