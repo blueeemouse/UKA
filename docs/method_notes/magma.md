@@ -536,6 +536,37 @@ RESULTS=/raid5/zhiyangli/LLM-KnowledgeArena-Results
   --memory-snapshot-dir "$RESULTS/magma_snapshots/enable_async_20261028/twowikimultihopqa"
 ```
 
+## Async causal-inference final conversation-memory batch (2026-10-30)
+
+The final two full benchmarks are LoCoMo and MAB-LME, run serially after the
+DocQA batches. They use the fixed A-MEM environment
+`/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python`; both answer and
+memory LLM requests use Qwen at `http://localhost:8006/v1`. The upstream
+MAGMA `enable_async` option is enabled, and snapshots are saved separately at
+`magma_snapshots/enable_async_20261030/locomo` and
+`magma_snapshots/enable_async_20261030/mab_lme`. LoCoMo retains categories
+1–4; both benchmarks use seed 42 and top-k 10. The command is running in tmux
+session `magma-async-locomo-mab-8006-20261030`, with combined output captured
+in `/tmp/magma_async_locomo_mab_8006_20261030.log`.
+
+```bash
+set -euo pipefail
+PY=/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem/bin/python
+BASE_URL=http://localhost:8006/v1
+RESULTS=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+
+"$PY" scripts/run_magma_locomo.py \
+  --config configs/experiments/magma_locomo_async_causal.yaml \
+  --output-dir "$RESULTS" \
+  --run-id magma__locomo__qwen25-7b-instruct__async-causal-20261030 \
+  --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL" &&
+"$PY" scripts/run_magma_mab_lme.py \
+  --config configs/experiments/magma_mab_lme_async_causal.yaml \
+  --output-dir "$RESULTS" \
+  --run-id magma__mab_lme__qwen25-7b-instruct__async-causal-20261030 \
+  --llm-base-url "$BASE_URL" --memory-llm-base-url "$BASE_URL"
+```
+
 ## Async causal-inference third full-run batch (2026-10-30)
 
 The next serial DocQA batch is GraphRAG-Bench Novel followed by MSRS-Story.
