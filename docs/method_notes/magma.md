@@ -620,3 +620,36 @@ RESULTS=/raid5/zhiyangli/LLM-KnowledgeArena-Results
   --memory-snapshot-dir "$RESULTS/magma_snapshots/enable_async_20261030/msrs_story"
 ```
 
+## Simplified evaluation of async-causal conversation benchmarks (2026-10-31)
+
+LoCoMo and MAB-LME predictions are simplified and scored serially using the
+standard `scripts/eval_memory_predictions.sh` wrapper. Evaluation uses
+`/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-eval/bin/python`; this is the
+canonical evaluation environment, while `.venv-amem` is reserved for MAGMA
+runtime runs. The Qwen2.5-7B simplifier is served locally on port 8006. The
+evaluation process is CPU-only and runs with Hugging Face offline flags.
+LoCoMo is restricted to categories 1–4, matching the benchmark's reported
+scope; MAB-LME uses its default `longmemeval_s` category. Reports are written
+to `reports/<run_id>.memory_eval.{json,md}` and the serial tmux log is
+`/tmp/magma_async_simplify_8006_20261031.log`.
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+export CUDA_VISIBLE_DEVICES=''
+R=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+URL=http://127.0.0.1:8006/v1
+MODEL=/raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+
+bash scripts/eval_memory_predictions.sh \\
+  --benchmark locomo --categories 1,2,3,4 \\
+  --predictions "$R/predictions/magma__locomo__qwen25-7b-instruct__async-causal-20261030.jsonl" \\
+  --output-dir "$R" --simplify \\
+  --simplify-base-url "$URL" --simplify-model "$MODEL" &&
+bash scripts/eval_memory_predictions.sh \\
+  --benchmark mab_lme \\
+  --predictions "$R/predictions/magma__mab_lme__qwen25-7b-instruct__async-causal-20261030.jsonl" \\
+  --output-dir "$R" --simplify \\
+  --simplify-base-url "$URL" --simplify-model "$MODEL"
+```
+
