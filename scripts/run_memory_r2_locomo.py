@@ -94,6 +94,8 @@ def _args() -> argparse.Namespace:
     parser.add_argument("--llm-base-url")
     parser.add_argument("--manager-llm-model")
     parser.add_argument("--manager-llm-base-url")
+    parser.add_argument("--memory-snapshot-mode", choices=("off", "save", "load"), help="Explicit Memory-R2 snapshot lifecycle.")
+    parser.add_argument("--memory-snapshot-dir", help="Shared snapshot root for explicit Memory-R2 save/load reuse.")
     return parser.parse_args()
 
 
@@ -122,6 +124,10 @@ def main() -> int:
         method_config["manager_model"] = args.manager_llm_model
     if args.manager_llm_base_url:
         method_config["manager_base_url"] = args.manager_llm_base_url
+    if args.memory_snapshot_mode:
+        method_config["memory_snapshot_mode"] = args.memory_snapshot_mode
+    if args.memory_snapshot_dir:
+        method_config["memory_snapshot_dir"] = args.memory_snapshot_dir
 
     output_dir = Path(args.output_dir or experiment.get("output_dir") or ROOT / "results")
     seed = int(experiment.get("seed", 42))
@@ -131,6 +137,7 @@ def main() -> int:
         _short_model_name(llm_config.get("model")), seed,
         int(method_config.get("top_k", 10)),
     )
+    method_config["memory_dir"] = str(output_dir / "runtime" / str(method_config["method_name"]) / str(run_id))
     random.seed(seed)
     np.random.seed(seed)
     torch_seed_info = _set_torch_seed(seed)

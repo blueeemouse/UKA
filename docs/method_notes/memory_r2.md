@@ -10,7 +10,8 @@ LoGo-GRPO memory-manager checkpoint，而不是重新训练该方法；因此 ad
 - 上游权重：https://huggingface.co/ahmedehabb/Memory-R2
 - 基座：`Qwen/Qwen2.5-7B-Instruct`
 - 权重许可证与上游代码许可证：Apache-2.0
-- 本地权重目录：`/raid5/lhz/models/Memory-R2`
+- manager 权重目录：`/raid5/lhz/models/Memory-R2`
+- answer-agent 权重目录：`/raid5/lhz/models/Memory-R2-answer-agent`
 
 下载命令：
 
@@ -21,21 +22,28 @@ LoGo-GRPO memory-manager checkpoint，而不是重新训练该方法；因此 ad
   --max-workers 4
 ```
 
-启动 Memory-R2 vLLM 服务（使用项目本地 `.venv-local-llm` 环境；GPU 和端口可按需覆盖）：
+启动两个 vLLM 服务（使用项目本地 `.venv-local-llm` 环境）：
 
 ```bash
 CUDA_VISIBLE_DEVICES=1 /home/lhz/code/LLM-KnowledgeArena/.venv-local-llm/bin/python \
   -m vllm.entrypoints.openai.api_server \
+  --model /raid5/lhz/models/Memory-R2-answer-agent \
+  --host 0.0.0.0 \
+  --port 8009
+
+# Memory manager: port 8008
+CUDA_VISIBLE_DEVICES=7 /home/lhz/code/LLM-KnowledgeArena/.venv-local-llm/bin/python \
+  -m vllm.entrypoints.openai.api_server \
   --model /raid5/lhz/models/Memory-R2 \
   --host 0.0.0.0 \
-  --port 8015
+  --port 8008
 ```
 
-同样的命令保存在 `scripts/start_memory_r2_vllm.sh` 供后续参考；可通过 `CUDA_VISIBLE_DEVICES` 和 `PORT` 环境变量覆盖默认 GPU 与端口。命令省略 `--dtype`，由 vLLM 按默认 `auto` 选择模型 dtype；不覆盖 served model 名称，因此 vLLM 默认暴露的本地模型路径与 runner 的 `manager_model` 一致。启动后检查 `/v1/models`，并用一次短请求确认生成可用。模型目录完整性可先用 `model.safetensors.index.json` 核对四个分片和所有 tensor key；最终仍以 vLLM 成功加载为运行验证。
+命令省略 `--dtype`，由 vLLM 按默认 `auto` 选择模型 dtype。启动后检查两个 `/v1/models` endpoint，并用一次短请求确认生成可用。
 
 ## 方法机制
 
-上游将 Memory-R2 checkpoint 定位为外部记忆管理器，论文中最终答案由单独的 answer agent 生成。本项目按当前实验约定，将 manager client 和 answer client 都指向 8015 上的同一个 Memory-R2 checkpoint；两阶段仍是独立调用。这个答案模型选择是本项目的实验设置，不代表上游 benchmark 的 answer-agent 配置。
+上游将 Memory-R2 checkpoint 定位为外部记忆管理器，论文中最终答案由单独的 answer agent 生成。本项目按当前实验约定，manager client 指向 `8008`，answer client 指向 `8009`；两阶段是独立调用。
 
 每个 sample 依次经过两阶段：
 
@@ -44,7 +52,7 @@ conversation turns
   -> stage 1 extractor: atomic facts
   -> stage 2 manager: INSERT / UPDATE / DELETE
   -> sample-local memory store
-  -> semantic retrieval + answer LLM call (same checkpoint in current configs)
+  -> semantic retrieval + answer-agent LLM call
 ```
 
 ### 阶段 1：事实抽取
@@ -101,6 +109,116 @@ MSRS-Story 的最终回答预算应在其 experiment config 中覆盖为
 
 不同 sample 不共享 memory store，因此不会出现跨 conversation 泄漏。
 
+### Memory state cache
+
+Memory-R2 keeps a normalized embedding vector for every stored memory. INSERT
+encodes only the new memory, UPDATE re-encodes only the updated memory, and
+candidate/answer retrieval encodes only the incoming fact or question before a
+matrix dot product. This avoids re-encoding every retained memory for every
+new fact.
+
+Setting `memory_snapshot_mode: save` stores each sample's memory records and
+embedding matrix below the run-local `memory_dir`, or below an explicitly set
+`memory_snapshot_dir` for reuse across experiment runs. The snapshot key is a
+fingerprint of the normalized input and memory-affecting configuration.
+Setting `load` requires that exact state and skips manager calls; `save` always
+rebuilds then writes one; `off` disables persistence. Snapshots remain
+sample-local and therefore do not introduce cross-conversation memory sharing.
+
+### Formal cache-build queue (2026-11-01)
+
+The first formal queue builds, rather than loads, reusable snapshots. It runs
+serially to avoid competing for the answer-agent (port 8009) and manager
+(port 8008); the runner's MiniLM embedding model is restricted to GPU 7.
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+tmux new-session -d -s memory-r2-formal-build \
+  'bash scripts/run_memory_r2_formal_build_serial.sh'
+tmux attach -t memory-r2-formal-build
+```
+
+The exact queue, in order, is GraphRAG-Medical, MSRS-Story, and
+GraphRAG-Novel. It uses `.venv/bin/python`, `PYTHONUNBUFFERED=1`,
+`CUDA_VISIBLE_DEVICES=7` (unless overridden), seed 42, answer top-k 5, and
+explicit models/endpoints in every runner command. Console logs are written to
+`/raid5/zhiyangli/LLM-KnowledgeArena-Results/logs/`.
+
+First-build cache roots are:
+
+```text
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/cache/memory-r2/graphrag-medical
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/cache/memory-r2/msrs-story
+/raid5/zhiyangli/LLM-KnowledgeArena-Results/cache/memory-r2/graphrag-novel
+```
+
+For an explicit reuse run, retain the corresponding `--memory-snapshot-dir`
+and replace `--memory-snapshot-mode save` with `--memory-snapshot-mode load`.
+
+### Formal memory-benchmark queue (2026-11-02)
+
+The next queue runs LoCoMo then MAB-LME serially, with the same environment and
+explicit served-model parameters as the DocQA cache-build queue. The in-process
+MiniLM embedder uses GPU 7 (`CUDA_VISIBLE_DEVICES=7`), the manager is
+`http://localhost:8008/v1`, and the answer agent is `http://localhost:8009/v1`.
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+tmux new-session -d -s memory-r2-formal-memory-build \
+  'bash scripts/run_memory_r2_formal_memory_build_serial.sh'
+tmux attach -t memory-r2-formal-memory-build
+```
+
+It uses seed 42, answer `top_k=10`, `memory_snapshot_mode=save`, and writes
+logs below `/raid5/zhiyangli/LLM-KnowledgeArena-Results/logs/`. Its snapshot
+roots are `/raid5/zhiyangli/LLM-KnowledgeArena-Results/cache/memory-r2/locomo`
+and `/raid5/zhiyangli/LLM-KnowledgeArena-Results/cache/memory-r2/mab-lme`.
+
+### Table 1 模块画像
+
+以下映射采用结果论文 `latex-ustc/tables/method_taxonomy.tex` 的既有术语与
+分类边界，描述的是本项目当前 adapter 实际启用的功能，而不是上游方法所有可能
+的扩展能力。
+
+| Table 1 栏位 | Memory-R2 | 判定依据 |
+|---|---|---|
+| Category | Agentic Memory | manager checkpoint 根据新事实和既有记忆决定持久记忆操作。 |
+| K1--Ext. | `Sem` | Reasoner 将 turn/文档抽取为自包含的原子事实；`speaker`、`dia_id` 与时间是溯源字段，不单独构成 `Struct`。 |
+| K1--Org. | `Ch` | 记忆以独立、扁平的事实记录保存；未构建节点/边图或层级树。 |
+| K2--Maint. | `C/RCH` | Executor 对语义相关的既有记忆生成 `INSERT`、`UPDATE` 或冲突时的 `DELETE`；`UPDATE` 会合并来源和时间。没有独立的 retention-based forgetting/eviction，故不标 `FE`。 |
+| Query processing | `Pr` | 原问题直接用于 answer-stage 检索；没有改写、扩展或分解。 |
+| Retrieval | `Emb` | 对 query 和事实内容以 MiniLM embedding 做余弦相似度 top-k 检索。 |
+| Evidence processing | `Id` | 检索到的事实直接进入回答 prompt；相似度阈值和 top-k 属于候选获取预算，不构成独立 rerank、fusion 或 transformation。 |
+| Generation \& reasoning | `Ans` | answer LLM 基于已取回的事实生成最终回答。 |
+| Control policy | `KM:Write` | 训练得到的 LoGo-GRPO manager 在摄取时决定写入、更新或删除哪条持久记忆；这不是固定的 append-only 管线。 |
+
+可直接加入 Table 1 的紧凑行（Category 分组由表格外层 `\\multirow` 控制）：
+
+```tex
+& Memory-R2 & Sem & Ch & C/RCH & Pr & Emb & Id & Ans & KM:Write \\
+```
+
+### Context window 预检与错误处理
+
+Memory-R2 的 manager 和 answer 请求会使用本地 `manager_model` tokenizer 的 chat
+template 预先计数，要求 `input_tokens + max_tokens` 不超过配置的
+`context_window_tokens: 32768`。Extractor 按实际 token 预算拆分过长的 turn；长文本按
+token 切成连续片段逐段处理，不丢弃尾部。Executor 按事实批处理，并只传入这些事实检索到的
+候选 memories；单条事实的候选仍超限时，按相似度从低到高移除候选，事实文本本身不截断。
+回答阶段不自动截断 prompt；若输入加生成预算仍超限，会在请求发送前给出包含输入 token、
+输出预算和上下文窗口的明确错误。
+
+共享 `LocalVLLMClient` 不再重试 HTTP 4xx，因为这类请求错误重试不会修复输入；网络错误和
+服务端 5xx 仍保留有限重试。当前 DocQA 的 shared-corpus prepare 在任一 prepare 错误时
+会终止本次队列；memory benchmark 会把单条样本的 prepare 错误写入 metadata 并继续，因此
+最终必须核对 `prepare_errors == 0`，不能只看进程是否跑完。
+
+2026-10-22 的 GraphRAG medical 4-doc prepare smoke 在加入预检后成功：8 次 manager
+调用、18 条 memory、`error: null`。原始 8010 MAB-LME 5 条样本均 prepare 失败，原始
+GraphRAG medical 在 corpus prepare 失败；失败记录保留。之后确认 benchmark 输入单位应为
+memory 的单个 turn、DocQA 的单篇 document，因此废弃中途启动的旧粒度队列；正式重跑使用
+`ctxunit20261022` run id。
+
 ## 参数边界
 
 ### 参数与项目统一口径
@@ -109,8 +227,7 @@ MSRS-Story 的最终回答预算应在其 experiment config 中覆盖为
 
 | 参数 | Memory bench | DocQA | 含义/记录口径 |
 |---|---:|---:|---|
-| `chunk_turns` | 0 | 0 | 自动按 session 切块；不设置固定 turn 数 |
-| `max_chunks_per_session` | 4 | 4 | 每个 session 最多切成的 extractor/manager 块数 |
+| `chunk_turns` | 0 | 0 | 默认每个 turn 单独提取；仅 memory benchmark 可显式配置多个 turn 合并处理。DocQA 固定每篇 document 单独提取 |
 | `candidate_top_k` | 20 | 20 | manager 更新阶段最多提供的语义候选记忆数（内部参数） |
 | `operation_similarity_threshold` | 0.1 | 0.1 | 更新操作候选记忆的最低余弦相似度 |
 | `retrieval_similarity_threshold` | 0.0 | 0.0 | answer 检索的最低相似度；低于阈值的结果不返回 |
@@ -169,6 +286,123 @@ export PYTHONUNBUFFERED=1
 `--llm-base-url` 与 `--manager-llm-base-url`；答案与 manager checkpoint 也可用
 `--llm-model`、`--manager-llm-model` 覆盖。override 会写入 resolved config。运行前按 GPU
 占用设置 `CUDA_VISIBLE_DEVICES`，它同时决定本地 embedding 所见的 CUDA 设备。
+
+### 历史队列记录（已废弃，不可直接复用）
+
+以下 2026-10-22 的记录保留作审计；它假定单一 `Memory-R2` 服务，使用的
+8015/8010 endpoint 与当前分离的 answer-agent/manager 部署不兼容。请勿执行，正式
+命令以本文件的 “Formal cache-build queue (2026-11-01)” 及
+`scripts/run_memory_r2_formal_build_serial.sh` 为准。
+
+#### 旧队列：LoCoMo → HotpotQA → NQ-REAR → MSRS-Story
+
+2026-10-22 确认 `http://localhost:8015/v1/models` 提供 `/raid5/lhz/models/Memory-R2`。
+四项使用同一公开 checkpoint、各自正式 experiment YAML 和统一输出目录，串行执行；
+runner 的 `CUDA_VISIBLE_DEVICES=0` 将本地 embedding 放在 GPU0，模型服务继续使用 GPU1。
+队列脚本为 `scripts/run_memory_r2_locomo_hotpot_nq_msrs_serial.sh`，内容如下，完整输出
+记录到 `/tmp/memory-r2-formal-20261022.log`：
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT=/home/lhz/code/LLM-KnowledgeArena
+OUTPUT_DIR=/raid5/zhiyangli/LLM-KnowledgeArena-Results
+PYTHON="${ROOT}/.venv/bin/python"
+cd "${ROOT}"
+export PYTHONUNBUFFERED=1
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
+
+"${PYTHON}" -u scripts/run_memory_r2_locomo.py \
+  --config configs/experiments/memory_r2_locomo.yaml \
+  --output-dir "${OUTPUT_DIR}" \
+  --run-id memory_r2__locomo__memory-r2-7b__full__seed42__top10__ctxunit20261022
+"${PYTHON}" -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memory_r2_docqa_hotpotqa.yaml \
+  --output-dir "${OUTPUT_DIR}" \
+  --run-id memory_r2_docqa__hotpotqa__memory-r2-7b__n1000__seed42__top5__ctxunit20261022
+"${PYTHON}" -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memory_r2_docqa_nq_rear.yaml \
+  --output-dir "${OUTPUT_DIR}" \
+  --run-id memory_r2_docqa__nq_rear__memory-r2-7b__n1000__seed42__top5__ctxunit20261022
+"${PYTHON}" -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memory_r2_docqa_msrs_story.yaml \
+  --output-dir "${OUTPUT_DIR}" \
+  --run-id memory_r2_docqa__msrs_story__memory-r2-7b__full__seed42__top5__ctxunit20261022
+```
+
+在项目目录中创建 tmux session 并向 pane 发送队列命令：
+
+```bash
+tmux new-session -d -s memory-r2-formal-20261022 -c /home/lhz/code/LLM-KnowledgeArena
+tmux send-keys -t memory-r2-formal-20261022:0 \
+  'cd /home/lhz/code/LLM-KnowledgeArena && set -o pipefail && ./scripts/run_memory_r2_locomo_hotpot_nq_msrs_serial.sh 2>&1 | tee /tmp/memory-r2-formal-20261022.log; rc=$?; echo "SERIAL_QUEUE_EXIT=$rc"; echo "Session intentionally kept open"; exec bash' C-m
+```
+
+查看进度：`tmux attach -t memory-r2-formal-20261022` 或 `tail -F /tmp/memory-r2-formal-20261022.log`。
+
+#### 旧队列：MAB-LME → GraphRAG medical → GraphRAG novel → 2Wiki
+
+第二组使用 8010 上的同一 Memory-R2 checkpoint。`/v1/models` 已确认服务模型名为
+`/raid5/lhz/models/Memory-R2`。同端口内四项按下列顺序串行运行；它与使用 8015 的队列
+互相独立，可以并行。四项都通过 `--llm-base-url` 和 `--manager-llm-base-url` 覆盖到 8010，
+实际 endpoint 会进入 resolved config。完整输出写入 `/tmp/memory-r2-ctxunit-formal-8010-20261022.log`。
+
+脚本为 `scripts/run_memory_r2_mab_graphrag_2wiki_serial.sh`，四个正式命令依次为：
+
+```bash
+.venv/bin/python -u scripts/run_memory_r2_mab_lme.py \
+  --config configs/experiments/memory_r2_mab_lme.yaml \
+  --llm-base-url http://localhost:8010/v1 \
+  --manager-llm-base-url http://localhost:8010/v1 \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memory_r2__mab_lme__memory-r2-7b__full__seed42__top10__ctxunit20261022
+
+.venv/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memory_r2_docqa_graphrag_bench_medical.yaml \
+  --llm-base-url http://localhost:8010/v1 \
+  --manager-llm-base-url http://localhost:8010/v1 \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memory_r2_docqa__graphrag_bench_medical__memory-r2-7b__n1000__seed42__top5__ctxunit20261022
+
+.venv/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memory_r2_docqa_graphrag_bench_novel.yaml \
+  --llm-base-url http://localhost:8010/v1 \
+  --manager-llm-base-url http://localhost:8010/v1 \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memory_r2_docqa__graphrag_bench_novel__memory-r2-7b__n1000__seed42__top5__ctxunit20261022
+
+.venv/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memory_r2_docqa_twowikimultihopqa.yaml \
+  --llm-base-url http://localhost:8010/v1 \
+  --manager-llm-base-url http://localhost:8010/v1 \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memory_r2_docqa__twowikimultihopqa__memory-r2-7b__n1000__seed42__top5__ctxunit20261022
+```
+
+第二组在独立 tmux session 中运行：
+
+```bash
+tmux new-session -d -s memory-r2-formal-8010-20261022 -c /home/lhz/code/LLM-KnowledgeArena
+tmux send-keys -t memory-r2-formal-8010-20261022:0 \
+  'cd /home/lhz/code/LLM-KnowledgeArena && set -o pipefail && ./scripts/run_memory_r2_mab_graphrag_2wiki_serial.sh 2>&1 | tee /tmp/memory-r2-formal-8010-20261022.log; rc=$?; echo "SERIAL_QUEUE_EXIT=$rc"; echo "Session intentionally kept open"; exec bash' C-m
+```
+
+查看第二组：`tmux attach -t memory-r2-formal-8010-20261022` 或 `tail -F /tmp/memory-r2-formal-8010-20261022.log`。
+
+2026-10-24 状态调整：因 8010 的原队列在转入 Novel 时被 watcher 中断，且 Novel 已分配给 8007，2Wiki 改为在 8010 独立运行，不再等待 Novel 串行结束。实际启动命令：
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+export PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=0
+.venv/bin/python -u scripts/run_document_qa_memory.py \
+  --config configs/experiments/memory_r2_docqa_twowikimultihopqa.yaml \
+  --llm-base-url http://localhost:8010/v1 \
+  --manager-llm-base-url http://localhost:8010/v1 \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --run-id memory_r2_docqa__twowikimultihopqa__memory-r2-7b__n1000__seed42__top5__ctxfix20261024-8010
+```
+
+当前 tmux session：`memory-r2-twowiki-8010-20261024`；日志：`/tmp/memory-r2-twowiki-8010-20261024.log`。
 
 ## 上游源码与 submodule
 

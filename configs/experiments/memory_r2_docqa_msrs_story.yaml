@@ -3,6 +3,8 @@ method:
   ref: configs/methods/memory_r2_docqa.yaml
   overrides:
     answer_max_tokens: 1024
+    memory_snapshot_mode: save
+    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/cache/memory-r2/msrs-story
 dataset: {ref: configs/datasets/msrs_story.yaml}
 llm: {ref: configs/models/memory-r2-vllm.yaml}
 seed: 42
