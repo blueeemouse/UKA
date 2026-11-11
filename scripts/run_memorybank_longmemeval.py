@@ -14,6 +14,7 @@ import random
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ from ragbench.data.loaders.longmemeval import load_longmemeval
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.methods.memory.memorybank import MemoryBankConfig, MemoryBankMemoryMethod
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
+from ragbench.pipelines.prepare_tracking import prepare_with_metadata
 
 
 def _load_yaml(path: str | Path) -> dict[str, Any]:
@@ -205,6 +207,11 @@ def _parse_args() -> argparse.Namespace:
         default=None,
         help="Directory containing reusable MemoryBank prepare artifacts.",
     )
+    parser.add_argument(
+        "--prepare-only",
+        action="store_true",
+        help="Build sample memories and record prepare metrics without answering QA.",
+    )
     return parser.parse_args()
 
 
@@ -302,15 +309,60 @@ def main() -> int:
     )
 
     print(f"Running benchmark: run_id={run_id}")
-    metrics = run_memory_benchmark(
-        method,
-        samples,
-        output_dir=output_dir,
-        run_id=str(run_id),
-        include_categories=include_categories,
-        save_traces=save_traces,
-        progress=progress,
-    )
+    if args.prepare_only:
+        metadata_dir = output_dir / "metadata"
+        metrics_dir = output_dir / "metrics"
+        metadata_dir.mkdir(parents=True, exist_ok=True)
+        metrics_dir.mkdir(parents=True, exist_ok=True)
+        metadata_path = metadata_dir / f"{run_id}.jsonl"
+        prepare_records = prepare_errors = 0
+        prepare_latency_total_ms = prepare_llm_latency_total_ms = 0.0
+        prepare_prompt_tokens_total = prepare_completion_tokens_total = 0
+        prepare_total_tokens = prepare_llm_call_count_total = 0
+        token_usage_available = True
+        started = time.perf_counter()
+        with metadata_path.open("w", encoding="utf-8") as metadata_file:
+            for sample in samples:
+                ingest_record, prepare_error = prepare_with_metadata(method, sample, scope="sample")
+                metadata_file.write(json.dumps(ingest_record, ensure_ascii=False, default=str) + "\n")
+                prepare_records += 1
+                prepare_errors += int(prepare_error is not None)
+                prepare_latency_total_ms += float(ingest_record.get("prepare_latency_ms", 0.0) or 0.0)
+                prepare_prompt_tokens_total += int(ingest_record.get("prepare_llm_prompt_tokens", 0) or 0)
+                prepare_completion_tokens_total += int(ingest_record.get("prepare_llm_completion_tokens", 0) or 0)
+                prepare_total_tokens += int(ingest_record.get("prepare_llm_total_tokens", 0) or 0)
+                prepare_llm_latency_total_ms += float(ingest_record.get("prepare_llm_latency_ms", 0.0) or 0.0)
+                prepare_llm_call_count_total += int(ingest_record.get("prepare_llm_call_count", 0) or 0)
+                token_usage_available &= bool(ingest_record.get("prepare_token_usage_available", False))
+                cleanup = getattr(method, "cleanup_sample", None)
+                if cleanup is not None:
+                    cleanup(sample)
+        metrics = {
+            "run_id": str(run_id), "prepare_only": True, "n_samples": len(samples),
+            "prepare_records": prepare_records, "prepare_errors": prepare_errors,
+            "prepare_token_usage_available": token_usage_available and prepare_records > 0,
+            "prepare_latency_total_ms": prepare_latency_total_ms,
+            "prepare_latency_avg_ms": prepare_latency_total_ms / prepare_records if prepare_records else None,
+            "prepare_prompt_tokens_total": prepare_prompt_tokens_total,
+            "prepare_completion_tokens_total": prepare_completion_tokens_total,
+            "prepare_total_tokens": prepare_total_tokens,
+            "prepare_llm_call_count_total": prepare_llm_call_count_total,
+            "prepare_llm_latency_total_ms": prepare_llm_latency_total_ms,
+            "wall_clock_s": time.perf_counter() - started,
+            "metadata_path": str(metadata_path),
+        }
+        metrics_path = metrics_dir / f"{run_id}.json"
+        metrics_path.write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    else:
+        metrics = run_memory_benchmark(
+            method,
+            samples,
+            output_dir=output_dir,
+            run_id=str(run_id),
+            include_categories=include_categories,
+            save_traces=save_traces,
+            progress=progress,
+        )
     _write_resolved_config(
         output_dir,
         str(run_id),

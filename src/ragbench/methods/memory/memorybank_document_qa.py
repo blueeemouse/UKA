@@ -94,14 +94,30 @@ class MemoryBankDocumentQAMethod(MemoryBankMemoryMethod):
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": user_content})
-        response = self._memory_llm_client.chat.completions.create(
-            model=self.config.memory_llm_model,
-            messages=messages,
-            temperature=self.config.memory_llm_temperature,
-            max_tokens=self.config.summary_max_tokens,
-            timeout=60,
-            extra_body=self.config.memory_llm_extra_body or None,
-        )
+        started = time.perf_counter()
+        self._prepare_llm_call_count += 1
+        try:
+            response = self._memory_llm_client.chat.completions.create(
+                model=self.config.memory_llm_model,
+                messages=messages,
+                temperature=self.config.memory_llm_temperature,
+                max_tokens=self.config.summary_max_tokens,
+                timeout=60,
+                extra_body=self.config.memory_llm_extra_body or None,
+            )
+        except Exception:
+            self._prepare_llm_usage_available = False
+            raise
+        finally:
+            self._prepare_llm_latency_ms += (time.perf_counter() - started) * 1000.0
+        usage = getattr(response, "usage", None)
+        if usage is None:
+            self._prepare_llm_usage_available = False
+        else:
+            self._prepare_llm_prompt_tokens += int(getattr(usage, "prompt_tokens", 0) or 0)
+            self._prepare_llm_completion_tokens += int(
+                getattr(usage, "completion_tokens", 0) or 0
+            )
         try:
             return str(response.choices[0].message.content).strip()
         except Exception:
@@ -117,6 +133,7 @@ class MemoryBankDocumentQAMethod(MemoryBankMemoryMethod):
 
     def prepare_sample(self, sample: Sample) -> None:
         t0 = time.perf_counter()
+        self._reset_prepare_llm_usage()
         tokenizer = self._ingest_tokenizer()
         memory_docs: list[str] = []
         source_ids: list[list[str]] = []
@@ -185,7 +202,7 @@ class MemoryBankDocumentQAMethod(MemoryBankMemoryMethod):
             "summary_failure_count": len(summary_failures),
             "summary_failures": summary_failures,
             "memory_candidate_policy": "original_document_and_factual_summary_compete_in_top_k",
-            "prepare_token_usage_available": False,
+            **self._prepare_llm_usage_metadata(),
             "ingest_document_token_budget": self.config.ingest_document_token_budget,
             "ingest_truncated_document_count": len(truncations),
             "ingest_truncations": truncations,
