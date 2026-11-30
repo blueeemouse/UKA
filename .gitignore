@@ -12,6 +12,7 @@ dist/
 
 # Virtual envs
 .venv/
+/.venv
 .venv-*/
 .venv-*
 venv/
@@ -53,15 +54,8 @@ data/indices/**
 !data/corpus/.gitkeep
 !data/indices/.gitkeep
 
-# Results — predictions/traces/logs are large; keep metrics & reports
-results/predictions/**
-results/traces/**
-results/logs/**
-!results/predictions/.gitkeep
-!results/traces/.gitkeep
-!results/logs/.gitkeep
-results/*.db
-results/*.db-journal
+# Experiment outputs are kept outside the source repository.
+/results/
 
 # Model checkpoints
 *.ckpt
@@ -80,6 +74,11 @@ envs/*/include/
 *.tmp
 .cache/
 .omo/
+/.qoder/settings.local.json
+/MEMORY_SUMMARY.tmp.md
+/MEMORYOS_QA_RERUN_20260921.md
+/openapi_letta.json
+/third_party/ama/
 workspaces/
 
 /RAG_Survey_and_Evaluation_Design.md

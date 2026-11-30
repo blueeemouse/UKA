@@ -7,7 +7,8 @@
 	url = https://github.com/getzep/graphiti.git
 [submodule "third_party/letta"]
 	path = third_party/letta
-	url = https://github.com/letta-ai/letta.git
+	url = https://github.com/blueeemouse/letta.git
+	branch = llm-knowledgearena-context-guard
 [submodule "third_party/mem0-g"]
 	path = third_party/mem0-g
 	url = https://github.com/blueeemouse/mem0.git
@@ -23,4 +24,5 @@
 	url = https://github.com/mem0ai/mem0.git
 [submodule "third_party/magma"]
 	path = third_party/magma
-	url = https://github.com/FredJiang0324/MAGMA.git
+	url = https://github.com/blueeemouse/MAGMA.git
+	branch = llm-knowledgearena-runtime
