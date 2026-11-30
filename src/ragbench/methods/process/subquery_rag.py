@@ -115,8 +115,8 @@ class SubQueryRAG(RAGMethod):
         chunks = self._chunk(sample.context_docs)
         self.retriever.index_documents(chunks)
 
-    def _decompose(self, question: str) -> tuple[list[str], str]:
-        """Use LLM to decompose *question* into sub-queries. Returns (sub_queries, raw_llm_output)."""
+    def _decompose(self, question: str) -> tuple[list[str], str, int, int]:
+        """Return sub-queries, raw output, and the decomposition call's usage."""
         prompt = DECOMPOSE_TEMPLATE.format(question=question)
         resp = self.llm.complete(
             prompt,
@@ -125,7 +125,7 @@ class SubQueryRAG(RAGMethod):
             temperature=self.config.decompose_temperature,
         )
         subs = _parse_subqueries(resp.text, question)
-        return subs, resp.text
+        return subs, resp.text, resp.prompt_tokens, resp.completion_tokens
 
     def _merge_docs(self, per_query_results: list[list[Document]], top_k: int) -> list[Document]:
         """Merge results from multiple sub-queries. Deduplicate by doc_id, keep max score."""
@@ -148,7 +148,12 @@ class SubQueryRAG(RAGMethod):
     def answer(self, query: Query) -> tuple[Answer, Trace]:
         t0 = time.perf_counter()
 
-        sub_queries, decompose_raw = self._decompose(query.question)
+        (
+            sub_queries,
+            decompose_raw,
+            decompose_prompt_tokens,
+            decompose_completion_tokens,
+        ) = self._decompose(query.question)
 
         per_query_results: list[list[Document]] = []
         for sq in sub_queries:
@@ -181,14 +186,24 @@ class SubQueryRAG(RAGMethod):
             prompt=prompt,
             raw_completion=resp.text,
             token_usage={
-                "prompt_tokens": resp.prompt_tokens,
-                "completion_tokens": resp.completion_tokens,
+                "prompt_tokens": decompose_prompt_tokens + resp.prompt_tokens,
+                "completion_tokens": (
+                    decompose_completion_tokens + resp.completion_tokens
+                ),
             },
             latency_ms=total_ms,
             extra={
                 "llm_latency_ms": llm_ms,
                 "sub_queries": sub_queries,
                 "decompose_raw": decompose_raw,
+                "decompose_token_usage": {
+                    "prompt_tokens": decompose_prompt_tokens,
+                    "completion_tokens": decompose_completion_tokens,
+                },
+                "answer_token_usage": {
+                    "prompt_tokens": resp.prompt_tokens,
+                    "completion_tokens": resp.completion_tokens,
+                },
                 "per_subquery_doc_counts": [len(r) for r in per_query_results],
             },
         )
