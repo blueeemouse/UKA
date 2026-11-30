@@ -367,6 +367,85 @@ metadata for retrieved notes.
 
 ## Current scope
 
+### TCR variants: per-question direct counts and A-MEM prompt
+
+The per-question direct variant uses the original A-MEM trace field
+`extra.n_context_memories` as the dense retrieval count for the matching
+question. Build the mapping before inference with
+`scripts/build_amem_context_count_map.py`. The checked-in-source traces used
+for the current 7B main-table A-MEM runs produce these shared result files:
+
+| Benchmark | Source A-MEM trace | Mapping file | Entries |
+| --- | --- | --- | ---: |
+| LoCoMo | `amem__locomo__qwen2.5-7b-instruct__seed42__top10__20260721-0411.jsonl` | `/raid5/zhiyangli/LLM-KnowledgeArena-Results/metadata/amem_context_counts_locomo.json` | 1,540 |
+| MAB-LME | `amem__mab_lme__qwen2.5-7b-instruct__seed42__top10__20260811-1123.jsonl` | `/raid5/zhiyangli/LLM-KnowledgeArena-Results/metadata/amem_context_counts_mab_lme.json` | 300 |
+
+Mapping keys are `sample_id::qid`, since MAB-LME qids repeat across samples.
+At inference the wrapper looks up the count for each Query and fails on a
+missing key; it does not silently fall back to a fixed limit. The generated
+workspace copies are `results/metadata/amem_context_counts_{locomo,mab_lme}.json`.
+The maps were copied to the shared paths above for experiment use.
+
+The experiment configs are
+`amem_no_link_temporal_per_query_snapshot_load_{locomo,mab_lme}.yaml` and
+`amem_temporal_amem_prompt_snapshot_load_{locomo,mab_lme}.yaml`. The latter
+keeps linked A-MEM retrieval and temporal note annotations while using the
+original A-MEM answer prompt. Both variants load the existing temporal
+snapshots and use separate run names.
+
+#### Full 7B results and artifacts (2026-11-21)
+
+All four runs used Qwen2.5-7B-Instruct on port 8005, `.venv-amem`, the
+existing temporal snapshots, and serial execution. Simplification used
+Qwen2.5-7B-Instruct on the same endpoint via `.venv-eval` and
+`eval_memory_predictions.sh --simplify`. Scores below are simplified lexical
+metrics in percent; LoCoMo categories 1-4 and all 300 MAB-LME questions were
+included.
+
+| Variant | Benchmark | n | EM | F1 | ROUGE-L F1 | Run ID |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| TCR + A-Mem prompt | LoCoMo | 1,540 | 14.94 | 33.65 | 33.78 | `tcr_amem_prompt__locomo__qwen25-7b__llm8005__seed42__top10__20261121` |
+| TCR per-query direct | LoCoMo | 1,540 | 16.36 | 40.36 | 40.49 | `tcr_per_query__locomo__qwen25-7b__llm8005__seed42__top10__20261121` |
+| TCR + A-Mem prompt | MAB-LME | 300 | 17.67 | 34.45 | 33.01 | `tcr_amem_prompt__mab_lme__qwen25-7b__llm8005__seed42__top10__20261121` |
+| TCR per-query direct | MAB-LME | 300 | 22.33 | 39.12 | 38.76 | `tcr_per_query__mab_lme__qwen25-7b__llm8005__seed42__top10__20261121` |
+
+LoCoMo category F1 (1/2/3/4) was 30.51/22.24/13.70/41.33 for TCR + A-Mem
+prompt and 30.62/39.89/21.17/46.00 for TCR per-query direct.
+
+The metrics artifacts also record query-time cost. “Input tok./q.” is the
+inference prompt-token total divided by the number of questions; “total
+tok./q.” includes prompt and completion tokens. Latency is the mean per-query
+inference latency. Prepare used `memory_snapshot_mode=load`, so the prepare
+latency below is snapshot-load overhead and prepare LLM token counts are zero;
+it excludes the original snapshot construction cost.
+
+| Variant | Benchmark | Input tok./q. | Total tok./q. | Mean latency (ms/q) | Snapshot-load prepare latency (s total) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| TCR + A-Mem prompt | LoCoMo | 5,439.0 | 5,455.9 | 642.4 | 5.11 |
+| TCR per-query direct | LoCoMo | 5,008.6 | 5,063.5 | 1,040.3 | 4.79 |
+| TCR + A-Mem prompt | MAB-LME | 12,635.7 | 12,657.5 | 1,385.6 | 5.23 |
+| TCR per-query direct | MAB-LME | 10,883.1 | 10,948.8 | 1,776.8 | 5.36 |
+
+For each run ID, the matching artifacts are under
+`/raid5/zhiyangli/LLM-KnowledgeArena-Results/{predictions,traces,metrics,reports,logs}/`:
+`<run_id>.jsonl` in predictions and traces, `<run_id>.json` in metrics,
+`<run_id>.memory_eval.json` and `<run_id>.memory_eval.md` in reports, and
+`<run_id>.config.json` in logs. The resolved configs record the selected
+method config, snapshot path, answer endpoint, and run ID. All four runs
+completed with full question coverage and zero answer or prepare errors.
+
+The simplification command pattern was:
+
+```bash
+CUDA_VISIBLE_DEVICES='' TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 \
+bash scripts/eval_memory_predictions.sh \
+  --benchmark <locomo|mab_lme> \
+  --predictions /raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/<run_id>.jsonl \
+  --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results \
+  --simplify --simplify-base-url http://127.0.0.1:8005/v1 \
+  --simplify-model /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+```
+
 This instance intentionally does not implement temporal fact versioning,
 invalidation, temporal filtering, or temporal reranking. Those would be
 separate follow-up additions. The current experiment isolates the effect of

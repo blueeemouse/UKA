@@ -253,3 +253,19 @@ TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-raptor/bin/pyth
 
 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv-raptor/bin/python -u scripts/run_raptor_memory.py --config configs/experiments/raptor_mab_lme.yaml --llm-base-url http://127.0.0.1:8011/v1 --embed-model /raid5/zhiyangli/model/all-MiniLM-L6-v2 --embed-base-url http://127.0.0.1:8019/v1 --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id raptor__mab_lme__qwen25-7b__llm8011__embed8019__seed42__top0__20260914
 ```
+
+
+## 2026-11-20：HotpotQA Qwen3.5-27B 答案风格诊断
+
+对 2026-10-19 的 Qwen2.5-7B 与 Qwen3.5-27B RAPTOR HotpotQA 重跑逐题核对后，1000 个 qid 的检索上下文和 prompt messages 均完全一致。两边均为 temperature 0、max_tokens=128；27B 请求另设 enable_thinking=false。因此，答案中更常见的解释句不能归因于 prompt wording/context 的变化，证据更支持它是 reader/model response style 的差异。
+
+| Reader | 平均答案词数（空格分词） | 含句末标点答案 | EM | Token-F1 |
+|---|---:|---:|---:|---:|
+| Qwen2.5-7B | 2.32 | 116/1000 | 45.80% | 60.97% |
+| Qwen3.5-27B | 4.72 | 702/1000 | 26.10% | 55.63% |
+
+较长、完整句式会使部分本来可理解的答案与 HotpotQA 短 gold answer 在 EM/token-F1 上失配；但输出中也存在错误答案或无依据拒答，不能把全部 lexical 降幅归因于表达风格。此比较同时改变了模型家族和规模（Qwen2.5-7B 对 Qwen3.5-27B），所以只能记录为模型/推理配置相关的风格观察，不能单独识别参数规模的因果效应。
+
+逐题证据：
+- 7B predictions/traces：/raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/raptor__hotpotqa__qwen25-7b__n1000__unknown_all_portserial__7010-7013__20261019.jsonl；/raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/raptor__hotpotqa__qwen25-7b__n1000__unknown_all_portserial__7010-7013__20261019.jsonl。
+- 27B predictions/traces：/raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/raptor__hotpotqa__qwen35-27b__n1000__unknown_all_serial__8013__20261019.jsonl；/raid5/zhiyangli/LLM-KnowledgeArena-Results/traces/raptor__hotpotqa__qwen35-27b__n1000__unknown_all_serial__8013__20261019.jsonl。

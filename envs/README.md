@@ -104,6 +104,17 @@ runner 可以使用项目 `.venv`，但必须安装 `transformers` 和读取 par
 
 用于 LOCOMO / LongMemEval 这类 memory benchmark，以及第一阶段计划接入的 Mem0 方法。
 
+### MAGMA
+
+MAGMA 固定使用 `.venv-amem`，它是到
+`/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-amem` 的 repository symlink；不要创建
+或使用未记录的 `.venv-magma`。该环境已包含 MAGMA 所需的 NetworkX、FAISS、
+SentenceTransformers、SciPy/scikit-learn 和 OpenAI client。所有 MAGMA runner 使用：
+
+```bash
+.venv-amem/bin/python scripts/run_magma_locomo.py --config configs/experiments/magma_locomo.yaml
+```
+
 框架代码仍通过本项目安装，Mem0 源码按项目 README 的第三方方法约定放到 `third_party/mem0` 作为 git submodule。这样可以锁定具体 commit；如果后续需要修改 Mem0 源码，也可以切到 fork 或维护自己的 submodule commit。
 
 第一阶段参考 `/home/lhz/code/Memory-in-the-LLM-Era/code/Method/mem0/main.py`：它使用 `mem0.Memory.from_config`、FAISS vector store 和可选 Neo4j graph store，没有使用 `mem0ai[nlp]` / spaCy / BM25 hybrid 能力。因此先安装基础 Mem0 源码环境，不启用 `[nlp]` extra。

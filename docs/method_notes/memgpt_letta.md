@@ -226,11 +226,52 @@ memory，不通过 `/messages`，所以这些 context 不进入 FIFO，也不进
 保留 agentic loop，但正式工具面只开放 `archival_memory_search` 和 `send_message`，并隔离前题的 message
 buffer；因此当前 benchmark 的 context 检索实际上是 archival-only，而不是 recall + archival。
 
-这与 MemoryData 的 `letta_mode='insert'` 一致：输入阶段直接插入 archival，查询阶段再调用 Letta
-`send_message`。它不是对论文 DMR/连续对话 Recall 路径的完整复现，而是为了适配预先给定 context、独立
-QA 和可接受的运行成本所做的明确取舍。若未来研究 Recall 对历史消息的能力，需要另设 `chat`/agentic
-ingestion 路径，让每条输入经过 `/messages`，并单独评估 FIFO、消息检索、成本及上下文管理；不把当前
-archival-only 结果解释为 Recall 评测。
+这与两个参考实现的直接写入路径相似，但入口和粒度不同：
+
+- **Memory-in-the-LLM-Era**（`code/Method/memgpt/letta_workflow.py`）在创建 agent 后、QA 前，按
+  session 将日期和发言人拼成一段文本，再直接 `POST /v1/agents/{agent_id}/archival-memory`；不经
+  `/messages`，所以 prepare 不调用 agent LLM。
+- **MemoryData** 的默认 `config/hybrid_letta.yaml` 指定 `letta_mode: insert`、
+  `agent_chunk_size: 2048`。`utils/agent.py` 中 `insert` 分支在 memorizing 时调用
+  `passage_manager.insert_passage(...)` 直接插入 passage；`letta_mode: chat` 才会把输入发给
+  `client.send_message(...)` 让 agent 处理。因此上述默认配置的 prepare 同样不调用 agent LLM。
+- **本项目**按约 2048-token chunk 直接调用 `POST /v1/agents/{agent_id}/archival-memory`，并附加
+  tags/provenance。此 endpoint 是 Letta REST API 的 passage 创建入口；它与 agent loop 中模型调用的
+  `archival_memory_insert` tool 是不同入口，当前 prepare 用前者，不用后者。
+
+因此当前 prepare 的 `prepare_llm_call_count`、prompt/completion/total token 都应为 0 或不适用；不需要
+为直接 passage insert 估算 LLM token。仍可记录 prepare latency、插入数量和 embedding 服务开销（若可取到）。
+Letta 为 passage 建立向量索引时可能调用 embedding 模型，但 embedding token/计算不属于 LLM 生成 token。
+
+#### Archival passage 的持久化、embedding 与检索
+
+在当前 Letta 0.16.8 配置下，archival memory 不是 adapter 进程中的 list/dict，也不是 JSON 文件：它由
+Letta 服务端持久化为 `ArchivalPassage` 记录。当前服务使用 PostgreSQL，embedding 列使用 pgvector；记录包含
+passage 文本、embedding、embedding 配置和 tags。`POST /v1/agents/{id}/archival-memory` 经
+`insert_archival_memory_async` 做单条 passage token 上限检查后，调用 `PassageManager.insert_passage`；后者
+请求 agent 配置的 embedding endpoint 生成向量，再写入 SQL。若 archive 配置 Turbopuffer，代码还会尝试
+把相同 passage/embedding 双写到 Turbopuffer；本地 PostgreSQL/pgvector 是当前运行配置的主存储路径。
+
+当前 `memgpt_letta.yaml` 明确指定 embedding 模型 `/raid5/zhiyangli/model/all-MiniLM-L6-v2`、
+OpenAI-compatible endpoint `http://localhost:7999/v1`、维度 384。也就是说，embedding 由 Letta 服务端
+请求本地服务完成，adapter 不直接算向量。QA 时 agent 调用 `archival_memory_search`，Letta 服务端通过
+共享的 `search_agent_archival_memory_async` 生成 query embedding 并检索 passage；REST 搜索 endpoint 与
+agent tool 共用此检索路径。默认是语义/向量相似度搜索，可加 tags、时间范围过滤；不是简单的字符包含搜索。
+
+**大输入单元的风险：** Letta 的 `PassageManager.insert_passage` 当前直接设置 `text_chunks = [text]`，
+不会在 passage manager 内部再按 embedding 模型长度切分；源码还有 TODO 提醒检查 embedding 模型 token 上限。
+因此如果上游把很长的 session/文档作为一个 passage，完整文本仍会存入 passage 记录，但 embedding 请求可能
+超过 embedding endpoint 的输入上限而报错，或由具体 embedding 服务截断/拒绝。Letta 这层代码不能保证
+“完整 passage 都进入了向量”。当前 adapter 的 `ingestion_granularity: chunk` 与约 2048-token 切分正是
+为了把检索单元控制在合适大小；若以后改成 session/document 粒度，应先确认 embedding 模型的最大输入长度，
+并在 adapter 侧切分，或显式验证 endpoint 的长文本行为。不要把 Letta 对 passage 写入的 8192 token 上限
+误当成 embedding 模型的上下文长度：两者是不同限制。
+
+这不是对论文 DMR/连续对话 Recall 路径的完整复现，而是为了适配预先给定 context、独立 QA 和可接受的
+运行成本所做的明确取舍。若未来研究 Recall 对历史消息的能力，需要另设 `chat`/`agentic_ingest` 路径，
+让每条输入经过 `/messages`，并单独评估 FIFO、消息检索、摄入成本及上下文管理；不把当前 archival-only
+结果解释为 Recall 评测。当前仓库实现过小规模 `agentic_ingest` smoke（10 chunks 的 GraphRAG-Bench
+Novel，以及 MAB-LME context 的前 2 chunks），但正式 benchmark 未采用该模式。
 
 对当前 benchmark 而言，Recall 语料的边际价值也有限：评测 context 已经是预先给定的文档，直接写入
 archival 更符合其数据形态；若再让每个输入经过 `/messages` 以构建 Recall，还会为每个 chunk 增加

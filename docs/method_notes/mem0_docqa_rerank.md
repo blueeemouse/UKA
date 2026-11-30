@@ -92,3 +92,16 @@ Mem0 在此配置使用 HuggingFace `all-MiniLM-L6-v2` 本地 embedder，而非 
 | GraphRAG-Bench Novel | -0.13 pp | -68,170 (-23.7%) | +47.8 ms (+16.4%) |
 | HotpotQA | -1.86 pp | -63,062 (-23.6%) | +17.8 ms (+15.1%) |
 | 2WikiMultihopQA-dev | -1.21 pp | -63,530 (-23.9%) | +8.1 ms (+6.2%) |
+
+## Direct top-3 truncation control
+
+该对照不需要新增方法类：使用现有 `Mem0DocumentQAMethod`，把 `top_k` 设为 3，即按 Mem0 原始 dense 相似度顺序直接取前三条，不做 cross-encoder rerank。它与 rerank-3 的保留数量一致，且可复用同一批 prepare snapshots。独立的 run identity 为 `mem0_docqa_truncate`，snapshot 的 `storage_method_name` 保持 `mem0_docqa`。
+
+六个可直接加载 snapshot 的配置：
+
+- NQ-REAR：`configs/experiments/mem0_docqa_truncate_nq_rear_qwen25_7b_snapshot_load_8008.yaml`
+- MSRS-Story：`configs/experiments/mem0_docqa_truncate_msrs_story_qwen25_7b_snapshot_load_8008.yaml`
+- GraphRAG-Bench Medical：`configs/experiments/mem0_docqa_truncate_graphrag_bench_medical_qwen25_7b_snapshot_load_8008.yaml`
+- GraphRAG-Bench Novel：`configs/experiments/mem0_docqa_truncate_graphrag_bench_novel_qwen25_7b_snapshot_load_8008.yaml`
+- HotpotQA：`configs/experiments/mem0_docqa_truncate_hotpotqa_qwen25_7b_snapshot_load_8010.yaml`
+- 2WikiMultihopQA-dev：`configs/experiments/mem0_docqa_truncate_twowikimultihopqa_qwen25_7b_snapshot_load_8010.yaml`

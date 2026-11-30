@@ -14,6 +14,12 @@ The LoCoMo build experiment uses `state_mode: build` and writes one Mem0 FAISS/h
 
 The completed LoCoMo run used Qwen2.5-7B-Instruct at 8008; the MAB-LME run uses the same model at `http://localhost:8010/v1`. With `CUDA_VISIBLE_DEVICES=4`, both the local MiniLM query embedder and `reranker_device: cuda:0` resolve to physical GPU4. Trace retains total latency and answer LLM token usage, and adds per-speaker candidate/final counts plus rerank latency.
 
+## Direct truncation control
+
+No new method class is needed for the control. The RSR conversation rerank run searches each speaker's dense top-10 and retains six after reranking. Its direct-truncation counterpart uses the existing `Mem0MemoryMethod` with `top_k: 6`; dense search returns the same six highest-similarity items in their original order. It uses `method_name: mem0_rerank_truncate` for separate run artifacts and `storage_method_name: mem0_rerank` to load the existing snapshots.
+
+Ready-to-run configs are `configs/experiments/mem0_rerank_truncate_locomo_qwen25_7b_snapshot_load_8008.yaml` and `configs/experiments/mem0_rerank_truncate_mab_lme_qwen25_7b_snapshot_load_8010.yaml`. They reuse `/raid5/zhiyangli/LLM-KnowledgeArena-Results/mem0_rerank_snapshots/locomo/qwen25-7b-instruct` and `/raid5/zhiyangli/LLM-KnowledgeArena-Results/mem0_rerank_snapshots/mab_lme/qwen25-7b-instruct`, respectively. The prepare stage is not repeated.
+
 ## 已完成结果（Qwen2.5-7B-Instruct）
 
 LoCoMo 与 MAB-LME 的 EM/F1 均采用简化评估（lexical normalization、关闭 semantic matching）作为主指标。`Inference prompt tokens` 是发送给 answer LLM 的输入 token 总数，括号中为每题平均值；`Avg. inference latency` 是每题端到端延迟（retrieval + rerank + answer），不含离线 snapshot 构建。

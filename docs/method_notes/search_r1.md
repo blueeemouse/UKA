@@ -63,7 +63,7 @@ PeterJinGo/SearchR1-nq_hotpotqa_train-qwen2.5-7b-it-em-grpo-v0.3
 
 ## 3. Model-facing protocol
 
-当前 prompt 不是自行设计的 Search-R1 新 prompt，而是根据官方
+默认 prompt 不是自行设计的 Search-R1 新 prompt，而是根据官方
 [`infer.py`](https://github.com/PeterGriffinJin/Search-R1/blob/main/infer.py)
 中的 prompt 原文迁移到本项目：
 
@@ -81,8 +81,8 @@ Question: {question}
 
 ### Memory / QA prompt audit
 
-Search-R1 在 memory bench 和 document-QA bench 使用同一个官方 prompt；两者的
-差别在检索对象，而不是 model-facing protocol：
+Search-R1 默认沿用官方 prompt；MSRS-Story 实验配置单独覆盖为 long-form prompt。
+检索对象包括：
 
 ```text
 memory bench: conversation turns
@@ -92,11 +92,13 @@ document-QA: benchmark reference documents
 这个 prompt 没有显式要求“只回答短语”、没有独立的 final-answer token limit，
 也没有调用外部 answer LLM。`without detailed illustrations` 和 `Beijing` 示例
 会带来一定的简洁倾向，但它们属于官方 Search-R1 protocol，而不是本项目新增的
-MSRS 短答案约束。当前 baseline 保留原 prompt，不把 MSRS 的 long-form external
-answer prompt 注入 Search-R1；否则会改变训练后的 model-facing distribution。
-
-如果以后需要专门研究 MSRS long-form instruction 对 Search-R1 的影响，应作为
-独立 prompt ablation，而不是覆盖默认 Search-R1 baseline。
+MSRS 短答案约束。历史主表 MSRS run 使用上述官方短答案倾向 prompt；其指标和预测保留原样。
+当前 MSRS 配置改用 long-form prompt：保留 <think>、<search>、<information>、
+<answer> 协议，将短答案示例替换为完整覆盖相关细节和关系的要求，与 StepSearch
+的 MSRS 回答指令对齐。Search-R1 仍自行生成答案，不引入独立 reader。生成预算
+2048 不变；正式配置 observation 预算仍为 500，obs2048 诊断配置仍为 2048。
+2026-11-05 的 long-form CPU-embedding run 已完成并作为主表结果；同日 GPU6 embedding
+run 仅用于 latency 对照，不替换主表结果。历史 run 和 artifacts 均保留。
 
 模型可见的标签保持为：
 
@@ -174,9 +176,9 @@ trained policy turn 的终止动作。QA runner 只会把 MSRS 的 answer profil
 和 ReasonRAG 在 method YAML 中声明 `answer_stage: integrated`，因此会
 保留自己的 model-facing protocol。
 
-MSRS-Story 的 `msrs_story_long_form` profile 属于 document-QA memory variant；
-即使 Search-R1 在该 benchmark 上运行，也不会覆盖 Search-R1 的 prompt 或注入
-独立的 `answer_max_tokens`。
+MSRS-Story 的通用 `msrs_story_long_form` external-answer profile 不覆盖
+Search-R1 的 integrated answer stage。Search-R1 的 MSRS long-form prompt 由实验
+YAML 的 `prompt_template` 显式覆盖，不注入独立的 `answer_max_tokens`。
 
 ## 6. 参数说明
 
@@ -564,11 +566,27 @@ CUDA_VISIBLE_DEVICES='' TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED
 bash scripts/run_search_r1_serial_msrs_hotpot.sh
 ```
 
+### MSRS-Story long-answer prompt rerun (2026-11-05)
+
+The prompt was updated in `configs/experiments/search_r1_docqa_msrs_story.yaml`
+to request a complete answer with relevant details and relationships. The run
+retains the previous formal settings: 260 samples, seed 42, Search-R1 v0.3 on
+port 8007, MiniLM retrieval with `top_k=3`, and `max_generation_tokens=2048`.
+As in the prior run, `CUDA_VISIBLE_DEVICES=''` keeps the local MiniLM embedder
+on CPU while NQ-REAR prepare is using GPU 7. The new run uses a distinct ID so
+the prior artifacts are preserved.
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+tmux new-session -d -s search-r1-msrs-prompt-20261105 \
+  'cd /home/lhz/code/LLM-KnowledgeArena && CUDA_VISIBLE_DEVICES="" TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/search_r1_docqa_msrs_story.yaml --llm-base-url http://127.0.0.1:8007/v1 --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id search_r1__msrs_story__qwen25-7b-it-v0.3__prompt-longform__gen2048__n260__seed42__top3__20261105 2>&1 | tee /raid5/zhiyangli/LLM-KnowledgeArena-Results/logs/search_r1__msrs_story__qwen25-7b-it-v0.3__prompt-longform__gen2048__n260__seed42__top3__20261105.console.log'
+```
+
 ### Observation-length diagnostic serial run
 
 根据各 benchmark 的 document/chunk 长度与实际 trace 截断率，追加以下四个
 `obs2048` 诊断 run：MAB-LME、GraphRAG-Bench Medical、GraphRAG-Bench Novel、
-MSRS-Story。它们保持 checkpoint、MiniLM、`top_k=3`、prompt、temperature 和
+MSRS-Story。历史诊断相对于当时的基准保持 checkpoint、MiniLM、`top_k=3`、prompt、temperature 和
 其它 agent-loop 参数不变，只把整体 serialized observation 上限从 500 改为
 2048；已有 500-token 主结果不覆盖。NQ-REAR 不在本轮重跑，因为其 9,633 个
 shared passages 平均仅 142.6 tokens，原配置足够。
@@ -593,6 +611,39 @@ configs/experiments/search_r1_docqa_graphrag_bench_medical_obs2048.yaml
 configs/experiments/search_r1_docqa_graphrag_bench_novel_obs2048.yaml
 configs/experiments/search_r1_docqa_msrs_story_obs2048.yaml
 ```
+
+### MSRS-Story GPU embedding comparison (2026-11-05)
+
+This run repeats the completed long-form prompt run with the same 260 test
+questions, seed 42, Search-R1 v0.3 service on port 8007, MiniLM model, `top_k=3`,
+and `max_generation_tokens=2048`. The only intended change is the runner-side
+embedding device: `CUDA_VISIBLE_DEVICES=6` exposes physical GPU 6 to the runner.
+The model endpoint remains the same separate vLLM service. Results and logs use
+a distinct run ID and do not overwrite the CPU run.
+
+GPU 6 was already heavily loaded when this run was prepared (about 95% utilization
+and 2.5 GiB free), so record its shared load when comparing latency; this is a
+CPU-versus-GPU run comparison under the available GPU conditions, not an isolated
+device microbenchmark.
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+tmux new-session -d -s search-r1-msrs-gpu6-20261105 \
+  'cd /home/lhz/code/LLM-KnowledgeArena && CUDA_VISIBLE_DEVICES=6 TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 .venv/bin/python -u scripts/run_document_qa_memory.py --config configs/experiments/search_r1_docqa_msrs_story.yaml --llm-base-url http://127.0.0.1:8007/v1 --output-dir /raid5/zhiyangli/LLM-KnowledgeArena-Results --run-id search_r1__msrs_story__qwen25-7b-it-v0.3__prompt-longform__gpu6-embed__gen2048__n260__seed42__top3__20261105 2>&1 | tee /raid5/zhiyangli/LLM-KnowledgeArena-Results/logs/search_r1__msrs_story__qwen25-7b-it-v0.3__prompt-longform__gpu6-embed__gen2048__n260__seed42__top3__20261105.console.log'
+```
+
+Monitor with `tmux capture-pane -p -t search-r1-msrs-gpu6-20261105:0 -S -40`
+and inspect the `metrics/` and `logs/` files under the result directory after
+completion.
+
+Completed: 260/260 questions, `n_errors=0`. Compared with the CPU embedding run
+above, GPU6 reduced wall clock from 1410.53 s to 1376.90 s (33.63 s, 2.4%),
+prepare latency from 11.146 s to 1.808 s (9.338 s), and summed inference latency
+from 1398.82 s to 1374.05 s (24.770 s, 1.8%). Quality was effectively unchanged
+(F1 0.21950 vs 0.21934; ROUGE-L 0.13568 vs 0.13560). GPU6 was shared with a
+high-utilization vLLM process during the run, so the total-latency difference is
+indicative only; it does not isolate embedding device effects from GPU contention
+or normal remote generation variance.
 
 ### GraphRAG-Bench obs500 main-comparison rerun
 

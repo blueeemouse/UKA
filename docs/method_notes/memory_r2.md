@@ -174,6 +174,46 @@ logs below `/raid5/zhiyangli/LLM-KnowledgeArena-Results/logs/`. Its snapshot
 roots are `/raid5/zhiyangli/LLM-KnowledgeArena-Results/cache/memory-r2/locomo`
 and `/raid5/zhiyangli/LLM-KnowledgeArena-Results/cache/memory-r2/mab-lme`.
 
+### Remaining formal DocQA queue (2026-11-03)
+
+The first answer-agent cache-build pass completed GraphRAG-Medical, MSRS-Story,
+and GraphRAG-Novel. The remaining DocQA runs are HotpotQA, NQ-REAR, and
+2WikiMultiHopQA. They use the same `.venv/bin/python`, seed 42, DocQA `top_k=5`,
+GPU 7 for the in-process MiniLM embedder, manager `/raid5/lhz/models/Memory-R2`
+on port 8008, and answer agent `/raid5/lhz/models/Memory-R2-answer-agent` on
+port 8009. Each run builds and saves its own cross-run memory snapshot.
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+tmux new-session -d -s memory-r2-remaining-docqa \
+  'bash scripts/run_memory_r2_remaining_docqa_serial.sh'
+```
+
+The queue order is HotpotQA, NQ-REAR, then 2WikiMultiHopQA. Console logs are
+written to `/raid5/zhiyangli/LLM-KnowledgeArena-Results/logs/`; snapshot roots
+are `/raid5/zhiyangli/LLM-KnowledgeArena-Results/cache/memory-r2/hotpotqa`,
+`.../nq-rear`, and `.../twowikimultihopqa`.
+
+### Simplified evaluation for completed memory benchmarks (2026-11-03)
+
+For the completed LoCoMo and MAB-LME runs, use the established
+`eval_memory_predictions.py --simplify --no-semantic` path. It sends only
+post-hoc answer-simplification requests to Qwen2.5-7B-Instruct at port 8009;
+it does not alter predictions, memory snapshots, or the formal answer-agent
+configuration.
+
+```bash
+cd /home/lhz/code/LLM-KnowledgeArena
+tmux new-session -d -s memory-r2-simplified-eval \
+  'bash scripts/eval_memory_r2_simplified_serial.sh'
+tmux attach -t memory-r2-simplified-eval
+```
+
+The script uses `.venv-eval/bin/python`, the model path
+`/raid5/zhiyangli/model/Qwen2.5-7B-Instruct`, endpoint
+`http://localhost:8009/v1`, `NLTK_DATA=/raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data`, and writes reports and console logs below
+`/raid5/zhiyangli/LLM-KnowledgeArena-Results/`.
+
 ### Table 1 模块画像
 
 以下映射采用结果论文 `latex-ustc/tables/method_taxonomy.tex` 的既有术语与

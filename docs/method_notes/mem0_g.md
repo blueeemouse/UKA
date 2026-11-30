@@ -1,5 +1,11 @@
 # Mem0G (mem0 + 图记忆) 方法笔记
 
+## Prepare-only token 与 latency 统计
+
+LoCoMo、MAB-LME 的 conversation runner 支持 `--prepare-only`：只执行 memory prepare 并记录开销，不回答 QA。该参数默认关闭，因此既有命令的复现流程不变；MAB-LME 并行 runner 也会把该参数传给两个 worker。
+
+样本 metadata 和 aggregate metrics 使用通用 prepare token、latency 字段。Mem0-G 另有 vector-memory 与 graph-memory 两路 LLM 的分项统计，aggregate prepare totals 包含两路用量。
+
 ## 7B Neo4j 修复后 rerun（当前汇报结果）
 
 这是当前使用的 Qwen2.5-7B-Instruct 结果，不是旧的 Kuzu/Neo4j 初测。两个 benchmark 使用不同的

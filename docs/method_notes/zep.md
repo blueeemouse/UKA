@@ -806,3 +806,26 @@ provided` 等拒答，或者选择上下文中不对应问题的实体。典型�
 这不是 Zep graph-reuse 或 embedding 复用失败。后续若要做诊断，可在不改变正式实验设置
 的前提下，单独统计拒答率、答案长度、实体命中率，并与 long-form recall 分开报告；不应
 直接修改正式 prompt 来消除该模型差异。
+
+### 2026-11-12：LoCoMo prepare-only 开销补测
+
+为补齐 prepare 阶段开销，本轮对 LoCoMo 的 10 个 conversation 运行 graph-only ingest，未执行
+QA/search/answer。Run ID 为
+`zep__locomo__qwen25-7b__prepare-only__20261112`，使用 Qwen2.5-7B-Instruct API `8005`、
+GPU 5 上的 `all-MiniLM-L6-v2` embedding API `8021`，以及独立 Neo4j 容器
+`neo4j-zep-locomo-prepare-20261112`（Bolt `7743`）。
+
+Neo4j graph 数据和日志分别保存在以下 bind-mounted 目录。补测结束后容器已停止以释放内存；
+容器及数据目录保留，需要复用时可用 `docker start neo4j-zep-locomo-prepare-20261112` 重启。
+
+```text
+Graph data:  /raid5/lhz/neo4j/zep/locomo/qwen25-7b-prepare-only-20261112/data
+Graph logs:  /raid5/lhz/neo4j/zep/locomo/qwen25-7b-prepare-only-20261112/logs
+Metrics:     /raid5/zhiyangli/LLM-KnowledgeArena-Results/zep_prepare_only_20261112/locomo/metrics/zep__locomo__qwen25-7b__prepare-only__20261112.json
+Metadata:    /raid5/zhiyangli/LLM-KnowledgeArena-Results/zep_prepare_only_20261112/locomo/metadata/zep__locomo__qwen25-7b__prepare-only__20261112.jsonl
+Resolved config: /raid5/zhiyangli/LLM-KnowledgeArena-Results/zep_prepare_only_20261112/locomo/logs/zep__locomo__qwen25-7b__prepare-only__20261112.config.json
+Console log: /tmp/zep_prepare_only_locomo_20261112.log
+```
+
+Prepare token usage was available for all 10 samples: input `49,385,097`, output `1,934,200`,
+total `51,319,297`; cumulative prepare latency was `24,022,422.8 ms`. No QA inference was run.

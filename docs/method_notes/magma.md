@@ -653,3 +653,105 @@ bash scripts/eval_memory_predictions.sh \\
   --simplify-base-url "$URL" --simplify-model "$MODEL"
 ```
 
+## Qwen3.5-27B answer runs reusing async Qwen2.5-7B snapshots (2026-11-19)
+
+The eight full benchmark runs reuse the async-causal 7B MAGMA snapshots listed
+above and use the Qwen3.5-27B answer service (`qwen35-27b`, port 8013). All
+eight experiment configs explicitly retain `enable_async: true` and set
+`memory_snapshot_mode: load`. Thus async causal inference is present in the
+reused 7B-built graphs; the 27B run loads those graphs and does not rebuild
+them or issue new memory-construction calls. The MiniLM query encoder uses the
+documented CPU-only `.venv-amem` PyTorch build. The launcher sets
+`CUDA_VISIBLE_DEVICES=0` so local embedding is constrained to GPU 0 if this
+environment is later changed to a CUDA-enabled build.
+
+HotpotQA has snapshots for 999 of its 1,000 samples. The missing sample is
+`5ac119335542992a796dede4`; its 7B prepare record failed with
+`AttributeError("'int' object has no attribute 'lower'")`. Its 7B prediction
+is empty and is already scored EM=0/F1=0. The 27B snapshot-load run will retain
+that sample as a prepare error with zero score; no snapshot rebuild is needed.
+All other snapshot counts match their input graph scope: NQ-Rear, Medical,
+Novel, and MSRS-Story each use one shared-corpus snapshot; 2Wiki uses 1,000;
+LoCoMo uses 10; MAB-LME uses 5.
+
+The experiment configs are:
+
+| Benchmark | Config |
+|---|---|
+| HotpotQA | `configs/experiments/magma_docqa_hotpotqa_qwen35_27b_reuse7b_async.yaml` |
+| NQ-Rear | `configs/experiments/magma_docqa_nq_rear_qwen35_27b_reuse7b_async.yaml` |
+| 2WikiMultiHopQA | `configs/experiments/magma_docqa_twowikimultihopqa_qwen35_27b_reuse7b_async.yaml` |
+| GraphRAG-Bench Medical | `configs/experiments/magma_docqa_graphrag_bench_medical_qwen35_27b_reuse7b_async.yaml` |
+| GraphRAG-Bench Novel | `configs/experiments/magma_docqa_graphrag_bench_novel_qwen35_27b_reuse7b_async.yaml` |
+| MSRS-Story | `configs/experiments/magma_docqa_msrs_story_qwen35_27b_reuse7b_async.yaml` |
+| LoCoMo | `configs/experiments/magma_locomo_qwen35_27b_reuse7b_async.yaml` |
+| MAB-LME | `configs/experiments/magma_mab_lme_qwen35_27b_reuse7b_async.yaml` |
+
+On 2026-11-19, the serial batch was launched in tmux session
+`magma-qwen35-27b-reuse7b-async-20261119`. The combined log is
+`/tmp/magma_qwen35_27b_reuse7b_async_20261119.log`. HotpotQA is first; the
+remaining seven runs start only after it exits successfully. The exact
+launcher and tmux command are:
+
+```bash
+tmux new-session -d \\
+  -s magma-qwen35-27b-reuse7b-async-20261119 \\
+  'cd /home/lhz/code/LLM-KnowledgeArena && \\
+   bash scripts/run_magma_qwen35_27b_reuse7b_async.sh \\
+   > /tmp/magma_qwen35_27b_reuse7b_async_20261119.log 2>&1'
+```
+
+The launcher is `scripts/run_magma_qwen35_27b_reuse7b_async.sh`; it runs the
+six DocQA benchmarks, then LoCoMo and MAB-LME, using distinct 2026-11-19 run
+IDs. The Qwen3.5-27B endpoint responded on port 8013. All eight prediction
+runs completed on 2026-11-19. The `progress` pane remains open on the final
+log output. Six DocQA runs have in-run EM/F1 metrics; LoCoMo and MAB-LME
+prediction generation completed with zero snapshot-prepare errors, and both
+have since completed simplified memory evaluation.
+
+| Benchmark | Samples | Prepare errors | EM | F1 |
+|---|---:|---:|---:|---:|
+| HotpotQA | 1,000 | 1 | 0.365 | 0.4710 |
+| NQ-Rear | 1,000 | 0 | 0.375 | 0.4822 |
+| 2WikiMultiHopQA | 1,000 | 0 | 0.359 | 0.3961 |
+| GraphRAG-Bench Medical | 1,000 | 0 | 0.000 | 0.1527 |
+| GraphRAG-Bench Novel | 1,000 | 0 | 0.015 | 0.1803 |
+| MSRS-Story | 260 | 0 | 0.000 | 0.2368 |
+| LoCoMo | 10 conversations / 1,540 questions | 0 | 0.1929 | 0.4202 |
+| MAB-LME | 5 conversations / 300 questions | 0 | 0.1767 | 0.2578 |
+
+HotpotQA's single error is the known missing 7B snapshot/sample described
+above; it remains in the 1,000-sample evaluation with an empty prediction
+and zero score.
+
+### Simplified evaluation of Qwen3.5-27B LoCoMo and MAB-LME predictions
+
+The standard `scripts/eval_memory_predictions.sh` wrapper is used with
+`/raid5/zhiyangli/model/Qwen2.5-7B-Instruct` served from port 8005. Evaluation
+is CPU-only with Hugging Face offline flags. LoCoMo is restricted to
+categories 1–4, and MAB-LME uses its default `longmemeval_s` category. The
+serial evaluation ran in tmux session
+`magma-qwen35-27b-simplify-8005-20261119`; the combined log is
+`/tmp/magma_qwen35_27b_reuse7b_simplify_8005_20261119.log`.
+It completed successfully. Simplified lexical EM/F1 were 19.29/42.02 for
+LoCoMo and 17.67/25.78 for MAB-LME. Reports are
+`reports/magma__locomo__qwen35-27b__reuse-7b-async-20261119.memory_eval.{json,md}`
+and
+`reports/magma__mab_lme__qwen35-27b__reuse-7b-async-20261119.memory_eval.{json,md}`.
+
+```bash
+bash scripts/eval_magma_qwen35_27b_reuse7b_simplify_8005.sh
+```
+
+A `progress` window was opened in the same tmux session to follow the combined
+log:
+
+```bash
+tmux new-window -t magma-qwen35-27b-reuse7b-async-20261119 \\
+  -n progress \\
+  'tail -F /tmp/magma_qwen35_27b_reuse7b_async_20261119.log'
+```
+
+At 2026-11-19 07:56 UTC, HotpotQA had reached 585/1,000 samples; the tmux
+client was attached to the `progress` window.
+
