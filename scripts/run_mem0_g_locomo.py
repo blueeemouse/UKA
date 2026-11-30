@@ -182,6 +182,11 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--llm-base-url", default=None, help="Override final answer LLM base URL.")
     parser.add_argument("--llm-api-key", default=None, help="Override final answer LLM API key.")
     parser.add_argument("--memory-llm-base-url", default=None, help="Override Mem0 internal LLM base URL.")
+    parser.add_argument(
+        "--prepare-only",
+        action="store_true",
+        help="Prepare conversation memories and record overhead without running QA.",
+    )
     graph_state = parser.add_mutually_exclusive_group()
     graph_state.add_argument(
         "--save-graph-state",
@@ -337,6 +342,7 @@ def main() -> int:
         include_categories=include_categories,
         save_traces=save_traces,
         progress=progress,
+        prepare_only=args.prepare_only,
     )
     if args.save_graph_state:
         graph_state_path = Path(args.save_graph_state).resolve()

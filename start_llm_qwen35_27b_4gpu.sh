@@ -4,7 +4,7 @@ set -euo pipefail
 source /home/lhz/code/LLM-KnowledgeArena/.venv-qwen35-vllm/bin/activate
 
 MODEL_DIR=/raid5/zhiyangli/model/Qwen3.5-27B
-GPU_IDS="${GPU_IDS:-3,5,6,7}"
+GPU_IDS="${GPU_IDS:-1,2,3,4}"
 PORT="${PORT:-8013}"
 CUDA_HOME="${CUDA_HOME:-/home/lhz/code/LLM-KnowledgeArena/.venv-qwen35-vllm/lib/python3.11/site-packages/nvidia/cu13}"
 export CUDA_HOME

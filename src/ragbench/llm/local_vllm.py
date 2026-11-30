@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from .base import LLMClient, LLMResponse
 
@@ -36,7 +36,17 @@ class LocalVLLMClient(LLMClient):
             timeout=timeout,
         )
 
-    @retry(stop=stop_after_attempt(3), wait=wait_exponential(min=1, max=8))
+    @staticmethod
+    def _is_retryable(exc: BaseException) -> bool:
+        """Retry transient transport/server failures, never permanent HTTP 4xx errors."""
+        status = getattr(exc, "status_code", None)
+        return status is None or int(status) >= 500
+
+    @retry(
+        retry=retry_if_exception(_is_retryable),
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(min=1, max=8),
+    )
     def complete(
         self,
         prompt: str,

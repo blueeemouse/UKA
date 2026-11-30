@@ -23,6 +23,7 @@ import concurrent.futures
 import hashlib
 import json
 import math
+import os
 import re
 import time
 import urllib.request
@@ -491,10 +492,14 @@ def _load_cached_results(
 
 def _request_json(url: str, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    api_key = os.environ.get("LLM_JUDGE_API_KEY")
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
     request = urllib.request.Request(
         url,
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers=headers,
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -886,9 +891,9 @@ def _graphrag_binary_prompt(row: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def _unified_reference_mode(benchmark: str) -> str:
-    # MSRS references are complementary summaries of the same story.  For the
-    # QA/memory benchmarks, multiple references are alternative acceptable
-    # answers (aliases or equivalent formulations).
+    # MSRS references are jointly supplied human summaries of the same story.
+    # The unified judge treats them as collective evidence of salient content;
+    # other QA/memory benchmarks use alternative acceptable answers.
     return "complementary" if benchmark == "msrs_story" else "alternative candidates"
 
 

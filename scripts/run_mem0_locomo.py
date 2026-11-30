@@ -174,12 +174,14 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--config", required=True, help="Experiment YAML path.")
     parser.add_argument("--data-path", default=None, help="Override LOCOMO raw JSON path.")
     parser.add_argument("--n-samples", type=int, default=None, help="Override sample count.")
+    parser.add_argument("--max-questions", type=int, default=None, help="Limit answered QA items (useful for smoke runs).")
     parser.add_argument("--output-dir", default=None, help="Override output directory.")
     parser.add_argument("--run-id", default=None, help="Override run id.")
     parser.add_argument("--llm-model", default=None, help="Override final answer LLM model.")
     parser.add_argument("--llm-base-url", default=None, help="Override final answer LLM base URL.")
     parser.add_argument("--llm-api-key", default=None, help="Override final answer LLM API key.")
     parser.add_argument("--memory-llm-base-url", default=None, help="Override Mem0 internal LLM base URL.")
+    parser.add_argument("--prepare-only", action="store_true", help="Prepare memory and record overhead without running QA.")
     return parser.parse_args()
 
 
@@ -269,8 +271,10 @@ def main() -> int:
         output_dir=output_dir,
         run_id=str(run_id),
         include_categories=include_categories,
+        max_questions=args.max_questions,
         save_traces=save_traces,
         progress=progress,
+        prepare_only=args.prepare_only,
     )
     _write_resolved_config(
         output_dir,

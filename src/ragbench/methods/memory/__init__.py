@@ -14,12 +14,17 @@ from .amem_temporal import (
     AMemNoLinkTemporalDocumentQAConfig,
     AMemNoLinkTemporalDocumentQAMethod,
     AMemNoLinkTemporalMethod,
+    AMemNoLinkTemporalPerQueryConfig,
+    AMemNoLinkTemporalPerQueryMethod,
+    AMemTemporalAmemPromptConfig,
+    AMemTemporalAmemPromptMethod,
 )
 from .mem0 import Mem0Config, Mem0MemoryMethod
 from .mem0_legacy import Mem0LegacyConfig, Mem0LegacyMemoryMethod
 from .mem0_g import Mem0GConfig, Mem0GMemoryMethod
 from .memorybank import MemoryBankConfig, MemoryBankMemoryMethod
 from .memoryos import MemoryOSConfig, MemoryOSMemoryMethod
+from .memory_r2 import MemoryR2Config, MemoryR2MemoryMethod
 from .magma import MAGMAConfig, MAGMADocumentQAConfig, MAGMADocumentQAMethod, MAGMAMemoryMethod
 from .zep import ZepConfig, ZepMemoryMethod
 from .zep_no_temporal_versioning import ZepNoTemporalVersioningConfig, ZepNoTemporalVersioningMethod
@@ -40,6 +45,10 @@ __all__ = [
     "AMemMemoryMethod",
     "AMemNoLinkTemporalConfig",
     "AMemNoLinkTemporalMethod",
+    "AMemNoLinkTemporalPerQueryConfig",
+    "AMemNoLinkTemporalPerQueryMethod",
+    "AMemTemporalAmemPromptConfig",
+    "AMemTemporalAmemPromptMethod",
     "AMemNoLinkTemporalDocumentQAConfig",
     "AMemNoLinkTemporalDocumentQAMethod",
     "AMemTemporalConfig",
@@ -56,6 +65,8 @@ __all__ = [
     "MemoryBankMemoryMethod",
     "MemoryOSConfig",
     "MemoryOSMemoryMethod",
+    "MemoryR2Config",
+    "MemoryR2MemoryMethod",
     "MAGMAConfig",
     "MAGMAMemoryMethod",
     "MAGMADocumentQAConfig",

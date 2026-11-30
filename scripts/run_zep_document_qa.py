@@ -63,6 +63,11 @@ def main():
     ap.add_argument("--tokenizer-model", help="Local tokenizer path used for ingestion/extraction budgeting.")
     ap.add_argument("--llm-base-url")
     ap.add_argument("--disable-thinking", action="store_true", help="Disable Qwen3.5 thinking for answer calls.")
+    ap.add_argument(
+        "--prepare-only",
+        action="store_true",
+        help="Ingest documents and record prepare stats, then skip all QA search and answer calls.",
+    )
     ap.add_argument("--embedding-base-url")
     ap.add_argument("--neo4j-uri", help="Override the Neo4j Bolt URI for this run.")
     ap.add_argument(
@@ -267,6 +272,7 @@ def main():
         fact_only_renderer = None
         selected_runner = async_run_document_qa
     print(f"Loaded {len(samples)} {exp['dataset_name']} samples; running {run_id}")
+    cfg["prepare_only"] = bool(args.prepare_only)
     if scope in {"subset", "shared"}:
         if not samples:
             raise ValueError("Cannot run a subset-scoped benchmark with zero samples")
@@ -300,6 +306,7 @@ def main():
                 run_id,
                 corpus_scope=scope,
                 context_renderer=fact_only_renderer,
+                prepare_only=args.prepare_only,
             )
         )
     else:

@@ -7,6 +7,7 @@ sample-local ``prepare_sample`` / ``answer`` lifecycle.
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import hashlib
 import json
@@ -51,6 +52,7 @@ class MAGMAConfig:
     use_enhanced_answer_prompt: bool = True
     memory_snapshot_mode: str = "off"  # off | save | load
     memory_snapshot_dir: str | None = None
+    enable_async: bool = False
 
 
 class MAGMAMemoryMethod(RAGMethod):
@@ -103,6 +105,7 @@ class MAGMAMemoryMethod(RAGMethod):
             embedding_model="minilm",
             llm_backend=None,
             persist_dir=self.config.memory_dir,
+            enable_async=self.config.enable_async,
         )
         controller = _OpenAICompatibleJSONController(
             model=self.config.memory_llm_model,
@@ -268,12 +271,18 @@ class MAGMAMemoryMethod(RAGMethod):
         self.runtime.load(str(path))
         self._node_source_map = {str(k): [str(v) for v in values] for k, values in metadata.get("node_source_map", {}).items()}
         self._keyword_index = {str(k): set(values) for k, values in metadata.get("keyword_index", {}).items()}
+        adapter_policy = self._apply_runtime_adapter_policy()
         self._current_sample_id = sample.sample_id or sample.qid
         self.query_engine = self._import_modules()["query"].QueryEngine(self.runtime, self._keyword_index)
         self._last_prepare_stats = {"prepare_latency_ms": 0.0, "memory_add_count": 0,
             "n_memories": len(self._node_source_map), "memory_llm_prompt_tokens": 0,
             "memory_llm_completion_tokens": 0, "memory_llm_total_tokens": 0,
-            "memory_snapshot_mode": "load", "memory_snapshot_path": str(path)}
+            "memory_snapshot_mode": "load", "memory_snapshot_path": str(path),
+            **adapter_policy}
+
+    def _apply_runtime_adapter_policy(self) -> dict[str, Any]:
+        """Apply method-specific runtime adaptations after build or snapshot load."""
+        return {}
 
     def prepare_sample(self, sample: Sample) -> None:
         mode = "off" if self.config.memory_snapshot_mode is False else str(self.config.memory_snapshot_mode).lower()
@@ -288,8 +297,24 @@ class MAGMAMemoryMethod(RAGMethod):
         magma_sample, turn_sources = self._to_magma_sample(sample)
         self.runtime = self._create_runtime()
         builder = self._create_builder(turn_sources)
-        build_stats = builder.build_memory(magma_sample)
+        if self.config.enable_async:
+            async def build_and_drain_async_tasks() -> dict[str, Any]:
+                stats = builder.build_memory(magma_sample)
+                await self.runtime.wait_for_async_tasks()
+                return stats
+
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                build_stats = asyncio.run(build_and_drain_async_tasks())
+            else:
+                raise RuntimeError(
+                    "MAGMA enable_async requires prepare_sample() to run outside an active event loop"
+                )
+        else:
+            build_stats = builder.build_memory(magma_sample)
         self._map_built_nodes_to_sources()
+        adapter_policy = self._apply_runtime_adapter_policy()
         modules = self._import_modules()
         self._keyword_index = builder.node_index
         self.query_engine = modules["query"].QueryEngine(self.runtime, self._keyword_index)
@@ -312,6 +337,10 @@ class MAGMAMemoryMethod(RAGMethod):
             "prepare_llm_completion_tokens": completion_tokens,
             "prepare_llm_total_tokens": prompt_tokens + completion_tokens,
             "link_stats": build_stats.get("link_breakdown", {}),
+            "enable_async": bool(self.config.enable_async),
+            "causal_inferences": int(getattr(self.runtime, "stats", {}).get("causal_inferences", 0)),
+            "async_tasks_remaining": len(getattr(self.runtime, "async_tasks", [])),
+            **adapter_policy,
         }
         if mode == "save":
             self._save_snapshot(sample)
@@ -366,10 +395,72 @@ class MAGMADocumentQAMethod(MAGMAMemoryMethod):
     def __init__(self, config: MAGMADocumentQAConfig, answer_llm: LLMClient):
         super().__init__(config, answer_llm)
 
+    def _apply_runtime_adapter_policy(self) -> dict[str, Any]:
+        """Remove chat-session and synthetic wall-clock semantics from DocQA.
+
+        MAGMA needs session groupings while building its graph, so the adapter
+        supplies one per source document. They are build-time structure only:
+        QA documents are not chat sessions, and this document-QA protocol does
+        not define event timestamps for MAGMA's temporal-memory mechanisms.
+        """
+        graph_db = getattr(self.runtime, "graph_db", None)
+        nodes = getattr(graph_db, "nodes", {})
+        links = getattr(graph_db, "links", {})
+        if not isinstance(nodes, dict):
+            return {"docqa_adapter_policy": {"session_signals_removed": 0, "synthetic_temporal_signals_removed": 0}}
+
+        removed_session_nodes = 0
+        delete_node = getattr(graph_db, "delete_node", None)
+        if callable(delete_node):
+            for node_id, node in list(nodes.items()):
+                node_type = str(getattr(node, "node_type", "")).upper()
+                if "SESSION" in node_type:
+                    delete_node(node_id)
+                    removed_session_nodes += 1
+
+        removed_temporal_links = 0
+        delete_link = getattr(graph_db, "delete_link", None)
+        if isinstance(links, dict) and callable(delete_link):
+            for link_id, link in list(links.items()):
+                properties = getattr(link, "properties", {}) or {}
+                if properties.get("sub_type") == "TEMPORALLY_CLOSE":
+                    delete_link(link_id)
+                    removed_temporal_links += 1
+
+        cleared_timestamps = 0
+        for node_id, node in list(nodes.items()):
+            attributes = getattr(node, "attributes", None)
+            if not isinstance(attributes, dict) or "dia_id" not in attributes:
+                continue
+            attributes.pop("session_id", None)
+            # Date mentions remain in the original node text. Parsed date
+            # metadata is discarded because relative dates may have been
+            # resolved against now().
+            attributes.pop("dates_mentioned", None)
+            if getattr(node, "timestamp", None) is not None:
+                updater = getattr(graph_db, "update_node", None)
+                if callable(updater):
+                    updater(node_id, {"attributes": attributes, "timestamp": None})
+                else:
+                    node.timestamp = None
+                cleared_timestamps += 1
+
+        return {
+            "docqa_adapter_policy": {
+                "session_nodes_removed": removed_session_nodes,
+                "temporal_proximity_links_removed": removed_temporal_links,
+                "event_timestamps_cleared": cleared_timestamps,
+                "sequence_and_context_links_preserved": True,
+            }
+        }
+
     def prepare_sample(self, sample: Sample) -> None:
         # A document is represented as a neutral source turn for the upstream
         # builder; no speaker or source date is invented. Missing dates are
         # deliberately passed through as empty for MAGMA's native fallback.
+        # MAGMA needs a grouping key during graph construction. This ID is
+        # build-time structure only; _apply_runtime_adapter_policy removes
+        # session nodes/attributes before any QA retrieval or reranking.
         turns = [
             {
                 "speaker": "Document",

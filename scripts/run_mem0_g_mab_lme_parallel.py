@@ -94,6 +94,11 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--python", dest="python_bin", default=str(ROOT / ".venv-mem0_g/bin/python"))
     parser.add_argument("--timeout", type=int, default=None)
     parser.add_argument("--graph-state-path", required=True)
+    parser.add_argument(
+        "--prepare-only",
+        action="store_true",
+        help="Prepare each sample and record overhead without running QA.",
+    )
     return parser.parse_args()
 
 
@@ -107,7 +112,7 @@ def _worker_command(
     graph_state_path: Path,
     port: int,
 ) -> list[str]:
-    return [
+    command = [
         args.python_bin,
         "-u",
         str(ROOT / "scripts/run_mem0_g_longmemeval.py"),
@@ -126,6 +131,9 @@ def _worker_command(
         "--save-graph-state",
         str(graph_state_path),
     ]
+    if args.prepare_only:
+        command.append("--prepare-only")
+    return command
 
 
 def _run_worker(
@@ -205,6 +213,7 @@ def _merge_results(
     run_id: str,
     workers: list[dict[str, Any]],
     graph_state_path: Path,
+    prepare_only: bool = False,
 ) -> None:
     predictions: list[dict[str, Any]] = []
     traces: list[dict[str, Any]] = []
@@ -260,6 +269,8 @@ def _merge_results(
         "n_shards": len(workers),
         "wall_clock_s": None,
     }
+    if prepare_only:
+        aggregate["prepare_only"] = True
     for key in sum_keys:
         aggregate[key] = sum(float(row.get(key, 0) or 0) for row in metric_rows)
     aggregate["n_samples"] = int(aggregate["n_samples"])
@@ -360,8 +371,6 @@ def main() -> int:
     shard_sizes = _parse_int_list(args.shard_sizes, name="shard-sizes")
     if len(ports) != len(shard_sizes):
         raise ValueError("ports and shard-sizes must have the same length")
-    if 8011 in ports:
-        raise ValueError("Port 8011 is unavailable")
     records = _load_records(Path(args.data_path).resolve())
     if args.sample_ids:
         requested_ids = [item.strip() for item in args.sample_ids.split(",") if item.strip()]
@@ -412,6 +421,7 @@ def main() -> int:
         run_id=run_id,
         workers=workers,
         graph_state_path=Path(args.graph_state_path).resolve(),
+        prepare_only=args.prepare_only,
     )
     print(f"Completed {run_id}: {len(records)} samples across {len(workers)} workers")
     return 0

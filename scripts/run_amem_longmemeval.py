@@ -355,7 +355,7 @@ def main() -> int:
     )
     answer_llm = LocalVLLMClient(**llm_config)
 
-    print("Initializing A-MEM method")
+    print(f"Initializing {method_config.get('method_name') or method_cls.__name__} method")
     method = method_cls(config=config_cls(**method_config), answer_llm=answer_llm)
 
     print(f"Running benchmark: run_id={run_id}")

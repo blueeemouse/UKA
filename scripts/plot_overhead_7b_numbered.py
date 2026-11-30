@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plot the current 20-method, 8-benchmark 7B inference overhead tables.
+"""Plot the current 22-method, 8-benchmark 7B inference overhead tables.
 
 The current paper tables in SUMMARY.md define the method set, order, families,
 and answer-stage overhead. MEMORY_SUMMARY.md is read independently to audit the
@@ -27,7 +27,7 @@ from matplotlib.ticker import LogFormatterMathtext, LogLocator
 
 CURRENT_BEGIN = "<!-- CURRENT_RAG_TABLES_BEGIN -->"
 CURRENT_END = "<!-- CURRENT_RAG_TABLES_END -->"
-LATENCY_CUTOFF_MS = 4000.0
+LATENCY_CUTOFF_MS = 6000.0
 EXCLUDED_METHODS = {"ReAct", "ETC"}
 MEMGPT_AGENT_LOOP_BENCHMARKS = {
     "HotpotQA",
@@ -62,54 +62,180 @@ METHOD_COLORS = [
     "#A6CEE3", "#FDBF6F", "#CAB2D6", "#FFFF99", "#FB9A99", "#B2DF8A", "#FFCC99",
     "#E6E6E6", "#B3CDE3", "#CCEBC5", "#DECBE4", "#FED9A6", "#FBB4AE", "#B3E2CD",
     "#FDCDAC", "#CBD5E8", "#F4CAE4", "#E6F5C9", "#FFF2AE", "#F1E2CC",
+    "#D7C9E8", "#C7E9D4",
 ]
-# Light, shared background colors for the four method groups. Keep these hex
-# values synchronized with any companion figures (e.g., the radar plot).
+# Pale tints of the category-radar fill colors, in the same order. The RAG
+# backgrounds use a 25% tint to keep the two RAG classes distinct; Memory
+# backgrounds use a lighter tint. Blending radar fills over white preserves
+# their hue while softening all four backgrounds.
 FAMILY_BACKGROUNDS = {
-    "Naive RAG": "#B2B3B0",
-    "Advanced RAG": "#FEE3CE",
-    "Agentic RAG": "#B7A368",
-    "Memory": "#E3E9D7",
+    "Non-Agentic RAG": "#EDF5FB",
+    "Agentic RAG": "#EBF7F5",
+    "Non-Agentic Memory": "#FEFBF7",
+    "Agentic Memory": "#FCF9FD",
 }
 FAMILY_BACKGROUND_ALPHA = {
-    "Naive RAG": 0.1,
-    "Advanced RAG": 0.3,
-    "Agentic RAG": 0.1,
-    "Memory": 0.3,
+    "Non-Agentic RAG": 1.0,
+    "Agentic RAG": 1.0,
+    "Non-Agentic Memory": 1.0,
+    "Agentic Memory": 1.0,
 }
-FAMILY_ORDER = ("Naive RAG", "Advanced RAG", "Agentic RAG", "Memory")
+FAMILY_ORDER = (
+    "Non-Agentic RAG",
+    "Agentic RAG",
+    "Non-Agentic Memory",
+    "Agentic Memory",
+)
 METHOD_FAMILIES = {
-    "Naive RAG": "Naive RAG",
-    "Adaptive-RAG": "Advanced RAG",
-    "SubQuery RAG": "Advanced RAG",
-    "RAPTOR": "Advanced RAG",
-    "Rerank RAG": "Advanced RAG",
-    "GraphRAG": "Advanced RAG",
+    "Naive RAG": "Non-Agentic RAG",
+    "SubQuery RAG": "Non-Agentic RAG",
+    "Rerank RAG": "Non-Agentic RAG",
+    "GraphRAG": "Non-Agentic RAG",
+    "RAPTOR": "Non-Agentic RAG",
+    "InstructRAG-ICL": "Non-Agentic RAG",
+    "RAT": "Non-Agentic RAG",
+    "Adaptive-RAG": "Agentic RAG",
     "ReasonRAG": "Agentic RAG",
     "DRAG": "Agentic RAG",
-    "InstructRAG-ICL": "Agentic RAG",
     "Search-R1": "Agentic RAG",
-    "RAT": "Agentic RAG",
     "StepSearch": "Agentic RAG",
-    "Mem0": "Memory",
-    "Mem0_g": "Memory",
-    "MemoChat": "Memory",
-    "Zep": "Memory",
-    "MemoryBank": "Memory",
-    "MemoryOS": "Memory",
-    "MemGPT": "Memory",
-    "A-Mem": "Memory",
+    "MemoChat": "Non-Agentic Memory",
+    "Zep": "Non-Agentic Memory",
+    "MemoryBank": "Non-Agentic Memory",
+    "MemoryOS": "Non-Agentic Memory",
+    "Mem0": "Agentic Memory",
+    "Mem0_g": "Agentic Memory",
+    "MemGPT": "Agentic Memory",
+    "A-Mem": "Agentic Memory",
+    "MAGMA": "Agentic Memory",
+    "Memory-R2": "Agentic Memory",
+}
+# Match the method order used by the 7B block in Table 2, not the order of
+# rows in the historical overhead CSV.
+METHOD_ORDER_BY_FAMILY = {
+    "Non-Agentic RAG": (
+        "Naive RAG", "SubQuery RAG", "Rerank RAG", "GraphRAG", "RAPTOR",
+        "InstructRAG-ICL", "RAT",
+    ),
+    "Agentic RAG": (
+        "Adaptive-RAG", "ReasonRAG", "DRAG", "Search-R1", "StepSearch",
+    ),
+    "Non-Agentic Memory": ("MemoChat", "Zep", "MemoryBank", "MemoryOS"),
+    "Agentic Memory": ("Mem0", "Mem0_g", "MemGPT", "A-Mem", "MAGMA", "Memory-R2"),
 }
 FAMILY_GAP = 0.35
 
+# Appendix table `prepare_token_overhead.tex`, values converted from millions
+# of prepare-stage input tokens to counts. Mem0^g is intentionally omitted:
+# its prepare-stage LLM token usage is not available.
+PREPARE_INPUT_TOKENS_M = {
+    "GraphRAG": {
+        "HotpotQA": 25.16, "NQ-REAR": 32.71,
+        "GraphRAG-Bench Medical": 4.47, "GraphRAG-Bench Novel": 21.41,
+        "2WikiMultihopQA": 23.28, "MSRS-Story": 16.11,
+        "LoCoMo": 7.59, "MAB-LME": 36.69,
+    },
+    "RAPTOR": {
+        "HotpotQA": 1.40, "NQ-REAR": 1.70,
+        "GraphRAG-Bench Medical": 0.32, "GraphRAG-Bench Novel": 1.78,
+        "2WikiMultihopQA": 0.66, "MSRS-Story": 1.34,
+        "LoCoMo": 0.45, "MAB-LME": 2.31,
+    },
+    "MemoChat": {
+        "HotpotQA": 2.27, "NQ-REAR": 2.20,
+        "GraphRAG-Bench Medical": 0.60, "GraphRAG-Bench Novel": 3.12,
+        "2WikiMultihopQA": 2.10, "MSRS-Story": 2.84,
+        "LoCoMo": 0.74, "MAB-LME": 3.88,
+    },
+    "Zep": {
+        "HotpotQA": 124.87, "NQ-REAR": 173.68,
+        "GraphRAG-Bench Medical": 18.93, "GraphRAG-Bench Novel": 89.73,
+        "2WikiMultihopQA": 106.00, "MSRS-Story": 49.45,
+        "LoCoMo": 49.39, "MAB-LME": 121.34,
+    },
+    "MemoryBank": {
+        "HotpotQA": 2.27, "NQ-REAR": 2.15,
+        "GraphRAG-Bench Medical": 0.32, "GraphRAG-Bench Novel": 1.64,
+        "2WikiMultihopQA": 2.28, "MSRS-Story": 1.07,
+        "LoCoMo": 0.43, "MAB-LME": 3.46,
+    },
+    "MemoryOS": {
+        "HotpotQA": 6.51, "NQ-REAR": 7.28,
+        "GraphRAG-Bench Medical": 0.97, "GraphRAG-Bench Novel": 5.09,
+        "2WikiMultihopQA": 6.28, "MSRS-Story": 2.61,
+        "LoCoMo": 5.01, "MAB-LME": 13.62,
+    },
+    "Mem0": {
+        "HotpotQA": 87.94, "NQ-REAR": 90.34,
+        "GraphRAG-Bench Medical": 6.57, "GraphRAG-Bench Novel": 31.81,
+        "2WikiMultihopQA": 88.92, "MSRS-Story": 11.51,
+        "LoCoMo": 52.99, "MAB-LME": 61.68,
+    },
+    "Mem0_g": {
+        "HotpotQA": 44.19, "NQ-REAR": 56.81,
+        "GraphRAG-Bench Medical": 7.16, "GraphRAG-Bench Novel": 26.28,
+        "2WikiMultihopQA": 42.64, "MSRS-Story": 10.33,
+        "LoCoMo": 25.63, "MAB-LME": 44.17,
+    },
+    "A-Mem": {
+        "HotpotQA": 17.06, "NQ-REAR": 22.45,
+        "GraphRAG-Bench Medical": 2.77, "GraphRAG-Bench Novel": 13.48,
+        "2WikiMultihopQA": 16.19, "MSRS-Story": 7.92,
+        "LoCoMo": 7.03, "MAB-LME": 19.71,
+    },
+    "MAGMA": {
+        "HotpotQA": 11.79, "NQ-REAR": 11.81,
+        "GraphRAG-Bench Medical": 1.14, "GraphRAG-Bench Novel": 5.80,
+        "2WikiMultihopQA": 11.22, "MSRS-Story": 3.07,
+        "LoCoMo": 4.59, "MAB-LME": 8.65,
+    },
+    "Memory-R2": {
+        "HotpotQA": 46.52, "NQ-REAR": 48.11,
+        "GraphRAG-Bench Medical": 4.25, "GraphRAG-Bench Novel": 19.84,
+        "2WikiMultihopQA": 44.42, "MSRS-Story": 7.52,
+        "LoCoMo": 34.75, "MAB-LME": 49.74,
+    },
+}
+
+# Current 7B run metrics corresponding to the MAGMA and Memory-R2 entries in
+# Table 2. These are registered in the benchmark artifact ledgers and are
+# read-only sources; LoCoMo/MAB-LME use the current formal answer-agent runs.
+ADDED_METHOD_METRICS = {
+    "MAGMA": {
+        "HotpotQA": "metrics/magma_docqa__hotpotqa__qwen25-7b-instruct__async-causal-20261027.json",
+        "NQ-REAR": "metrics/magma_docqa__nq_rear__qwen25-7b-instruct__async-causal-20261028.json",
+        "GraphRAG-Bench Medical": "metrics/magma_docqa__graphrag_bench_medical__qwen25-7b-instruct__async-causal-20261027.json",
+        "GraphRAG-Bench Novel": "metrics/magma_docqa__graphrag_bench_novel__qwen25-7b-instruct__async-causal-20261030.json",
+        "2WikiMultihopQA": "metrics/magma_docqa__twowikimultihopqa__qwen25-7b-instruct__async-causal-20261028.json",
+        "MSRS-Story": "metrics/magma_docqa__msrs_story__qwen25-7b-instruct__async-causal-20261030.json",
+        "LoCoMo": "metrics/magma__locomo__qwen25-7b-instruct__async-causal-20261030.json",
+        "MAB-LME": "metrics/magma__mab_lme__qwen25-7b-instruct__async-causal-20261030.json",
+    },
+    "Memory-R2": {
+        "HotpotQA": "metrics/memory_r2_docqa__hotpotqa__answer-agent__n1000__seed42__top5__formal_cachebuild_v1.json",
+        "NQ-REAR": "metrics/memory_r2_docqa__nq-rear__answer-agent__n1000__seed42__top5__formal_cachebuild_v1.json",
+        "GraphRAG-Bench Medical": "metrics/memory_r2_docqa__graphrag-medical__answer-agent__n1000__seed42__top5__formal_cachebuild_v1.json",
+        "GraphRAG-Bench Novel": "metrics/memory_r2_docqa__graphrag-novel__answer-agent__n1000__seed42__top5__formal_cachebuild_v1.json",
+        "2WikiMultihopQA": "metrics/memory_r2_docqa__twowikimultihopqa__answer-agent__n1000__seed42__top5__formal_cachebuild_v1.json",
+        "MSRS-Story": "metrics/memory_r2_docqa__msrs-story__answer-agent__n1000__seed42__top5__formal_cachebuild_v1.json",
+        "LoCoMo": "metrics/memory_r2__locomo__answer-agent__full__seed42__top10__formal_cachebuild_v1.json",
+        "MAB-LME": "metrics/memory_r2__mab_lme__answer-agent__full__seed42__top10__formal_cachebuild_v1.json",
+    },
+}
+
+
+def prepare_input_tokens(method: str, benchmark: str) -> int:
+    return round(PREPARE_INPUT_TOKENS_M.get(method, {}).get(benchmark, 0.0) * 1_000_000)
+
 
 def grouped_method_order(methods: list[str]) -> list[str]:
-    """Keep table order within each family while placing families contiguously."""
+    """Order methods by Table 2 family and within-family sequence."""
+    present = set(methods)
     return [
         method
         for family in FAMILY_ORDER
-        for method in methods
-        if METHOD_FAMILIES[method] == family
+        for method in METHOD_ORDER_BY_FAMILY[family]
+        if method in present
     ]
 
 
@@ -239,8 +365,9 @@ def parse_current_summary(path: Path) -> tuple[list[dict[str, object]], list[str
             raise ValueError(f"Accuracy/cost method order differs in {benchmark}")
 
     assert reference_order is not None
-    if len(reference_order) != len(METHOD_COLORS):
-        raise ValueError(f"Expected {len(METHOD_COLORS)} methods, found {len(reference_order)}")
+    baseline_method_count = len(METHOD_COLORS) - len(ADDED_METHOD_METRICS)
+    if len(reference_order) != baseline_method_count:
+        raise ValueError(f"Expected {baseline_method_count} baseline methods, found {len(reference_order)}")
     return all_rows, reference_order, method_families
 
 
@@ -416,9 +543,55 @@ def apply_artifact_overrides(
         row["source"] = source
 
 
+def append_added_method_rows(rows: list[dict[str, object]], results_root: Path) -> list[str]:
+    """Append MAGMA and Memory-R2 overhead from their registered current metrics."""
+    existing = {(str(row["benchmark"]), str(row["method"])) for row in rows}
+    sources: list[str] = []
+    for method, benchmarks in ADDED_METHOD_METRICS.items():
+        for benchmark, relative_path in benchmarks.items():
+            key = (benchmark, method)
+            if key in existing:
+                current = next(
+                    row for row in rows
+                    if (str(row["benchmark"]), str(row["method"])) == key
+                )
+                sources.append(
+                    f"{method}/{benchmark}: retained from baseline ({current.get('source', 'existing CSV')})"
+                )
+                continue
+            metrics_path = results_root / relative_path
+            metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+            tokens = metrics.get("inference_prompt_tokens_total")
+            latency = metrics.get("inference_latency_avg_ms")
+            if tokens is None or latency is None:
+                raise ValueError(f"Missing answer-stage input tokens/latency in {metrics_path}")
+            rows.append({
+                "benchmark": benchmark,
+                "model": "7B-based",
+                "method": method,
+                "method_number": 0,
+                "family": METHOD_FAMILIES[method],
+                "input_tokens_total": int(tokens),
+                "avg_latency_ms": float(latency),
+                "source": relative_path,
+            })
+            existing.add(key)
+            sources.append(f"{method}/{benchmark}: {relative_path}")
+    return sources
+
+
 def method_legend(methods: list[str], *, row_major: bool = False, ncol: int = 7) -> list[Patch]:
+    display_names = {
+        "InstructRAG-ICL": "InstructRAG",
+        "Mem0_g": r"Mem0$^{g}$",
+    }
     handles = [
-        Patch(facecolor=METHOD_COLORS[index], edgecolor="#222222", linewidth=0.6, label=f"No.{index + 1}: {method}")
+        Patch(
+            facecolor=METHOD_COLORS[index],
+            edgecolor="#222222",
+            linewidth=0.6,
+            label=f"No.{index + 1}: {display_names.get(method, method)}",
+        )
         for index, method in enumerate(methods)
     ]
     if not row_major:
@@ -468,6 +641,7 @@ def style_axis(
     families: dict[str, str],
     positions: list[float],
     compact: bool,
+    background_top: float = 1.0,
 ) -> None:
     start = 0
     while start < len(methods):
@@ -490,6 +664,8 @@ def style_axis(
             right_edge,
             color=FAMILY_BACKGROUNDS[family],
             alpha=FAMILY_BACKGROUND_ALPHA[family],
+            ymin=0,
+            ymax=background_top,
             zorder=0,
         )
         start = end
@@ -511,23 +687,52 @@ def style_axis(
 
 def plot_metric(axis, rows: list[dict[str, object]], methods: list[str], families: dict[str, str], metric: str, compact: bool) -> None:
     positions = method_x_positions(methods)
-    style_axis(axis, methods, families, positions, compact)
+    latency_ylim = 10400
+    if metric == "avg_latency_ms":
+        background_top = LATENCY_CUTOFF_MS / latency_ylim
+    else:
+        # Leave headroom above the 1e9 major tick so its large label is not
+        # clipped at the panel edge; the background still ends at that tick.
+        token_ymin, token_ymax, token_top_tick = 1e4, 2e9, 1e9
+        background_top = (math.log10(token_top_tick) - math.log10(token_ymin)) / (
+            math.log10(token_ymax) - math.log10(token_ymin)
+        )
+    style_axis(axis, methods, families, positions, compact, background_top)
     values = [float(row[metric]) for row in rows]
     colors = METHOD_COLORS[:len(methods)]
     if metric == "input_tokens_total":
         axis.set_yscale("log")
-        axis.set_ylim(1e4, 2e8)
+        axis.set_ylim(token_ymin, token_ymax)
         axis.yaxis.set_major_locator(LogLocator(base=10, numticks=6))
         axis.yaxis.set_major_formatter(LogFormatterMathtext(base=10))
-        axis.bar(positions, values, color=colors, edgecolor="#202020", linewidth=0.55, zorder=3)
+        prepare_values = [int(row["prepare_input_tokens"]) for row in rows]
+        axis.bar(
+            positions,
+            prepare_values,
+            color=colors,
+            edgecolor="#202020",
+            linewidth=0.55,
+            hatch="/",
+            zorder=3,
+        )
+        axis.bar(
+            positions,
+            values,
+            bottom=prepare_values,
+            color=colors,
+            edgecolor="#202020",
+            linewidth=0.55,
+            zorder=4,
+        )
         axis.set_ylabel("Input tokens", fontsize=34 if compact else 36)
         return
 
     clipped = [min(value, LATENCY_CUTOFF_MS) for value in values]
-    # Keep the bars clipped at 4,000 ms, while reserving a clean annotation
+    # Keep the bars clipped at 6,000 ms, while reserving a clean annotation
     # band above them for the true values of clipped bars.
-    axis.set_ylim(0, 5150)
-    axis.set_yticks([0, 1000, 2000, 3000, 4000])
+    axis.set_ylim(0, latency_ylim)
+    axis.set_yticks([0, 2000, 4000, 6000])
+    axis.tick_params(axis="y", labelsize=36 if compact else 38)
     axis.bar(positions, clipped, color=colors, edgecolor="#202020", linewidth=0.55, zorder=3)
     axis.set_ylabel("Latency (ms)", fontsize=34 if compact else 36)
     clipped_items = [
@@ -535,39 +740,70 @@ def plot_metric(axis, rows: list[dict[str, object]], methods: list[str], familie
         for index, value in enumerate(values)
         if value > LATENCY_CUTOFF_MS
     ]
-    label_font = 16 if compact else 18
-    label_y = 4680
-    label_positions = spread_label_positions(
-        [float(position) for position, _ in clipped_items],
-        minimum_gap=1.75 if compact else 1.02,
-        lower=positions[0] - 0.25,
-        upper=positions[-1] + 0.25,
-    )
-    for (position, value), label_x in zip(clipped_items, label_positions):
-        for shift in (-0.075, 0.075):
-            x_coords = [position + shift - 0.045, position + shift + 0.045]
-            y_coords = [LATENCY_CUTOFF_MS * 0.985, LATENCY_CUTOFF_MS * 1.015]
-            axis.plot(x_coords, y_coords, color="white", linewidth=3.0, zorder=5, solid_capstyle="round")
-            axis.plot(x_coords, y_coords, color="#222222", linewidth=1.2, zorder=6, solid_capstyle="round")
+    label_font = 30 if compact else 32
+    label_y_lanes = (6750, 7850, 8950)
+    label_texts = []
+    for position, value in clipped_items:
+        label_texts.append(
+            axis.text(
+                position,
+                label_y_lanes[0],
+                format_latency_compact(value),
+                ha="center",
+                va="bottom",
+                fontsize=label_font,
+                fontweight="normal",
+                fontstyle="italic",
+                color="#202020",
+                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.78, "pad": 0.15},
+                clip_on=True,
+                zorder=7,
+            )
+        )
+
+    # Pack labels into the fewest horizontal rows possible, using their actual
+    # rendered widths so labels share a row whenever they do not collide.
+    if label_texts:
+        axis.figure.canvas.draw()
+        renderer = axis.figure.canvas.get_renderer()
+        lane_right_edges = [-math.inf] * len(label_y_lanes)
+        label_lanes = []
+        for label in label_texts:
+            bbox = label.get_window_extent(renderer=renderer)
+            lane = next(
+                (index for index, right_edge in enumerate(lane_right_edges)
+                 if bbox.x0 >= right_edge + 28),
+                min(range(len(lane_right_edges)), key=lane_right_edges.__getitem__),
+            )
+            lane_right_edges[lane] = bbox.x1
+            label_lanes.append(lane)
+
+    for (position, _), label, lane in zip(clipped_items, label_texts, label_lanes if label_texts else []):
+        label_y = label_y_lanes[lane]
+        label.set_position((position, label_y))
+        # A broad sawtooth break is easier to recognize than two short slashes.
+        break_x = [
+            position - 0.44,
+            position - 0.22,
+            position,
+            position + 0.22,
+            position + 0.44,
+        ]
+        break_y = [
+            LATENCY_CUTOFF_MS - 130,
+            LATENCY_CUTOFF_MS + 130,
+            LATENCY_CUTOFF_MS - 130,
+            LATENCY_CUTOFF_MS + 130,
+            LATENCY_CUTOFF_MS - 130,
+        ]
+        axis.plot(break_x, break_y, color="white", linewidth=7.0, zorder=5, solid_capstyle="butt")
+        axis.plot(break_x, break_y, color="#222222", linewidth=2.6, zorder=6, solid_capstyle="butt")
         axis.plot(
-            [position, label_x],
-            [LATENCY_CUTOFF_MS + 105, label_y - 75],
+            [position, position],
+            [LATENCY_CUTOFF_MS + 115, label_y - 80],
             color="#666666",
             linewidth=0.65,
             zorder=6,
-        )
-        axis.text(
-            label_x,
-            label_y,
-            format_latency_compact(value),
-            ha="center",
-            va="bottom",
-            fontsize=label_font,
-            fontweight="bold",
-            color="#202020",
-            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.78, "pad": 0.15},
-            clip_on=True,
-            zorder=7,
         )
 
 
@@ -672,15 +908,43 @@ def draw_standalone_legend(methods: list[str]):
     # Match the panel canvas width and its plotting margins.  The legend frame
     # therefore has the same left/right boundaries as the bar-chart axes when
     # both files are included at the same LaTeX width.
-    figure = plt.figure(figsize=(14, 1.75))
+    figure = plt.figure(figsize=(14, 2.05))
     legend_axis = figure.add_axes([0.035, 0.10, 0.955, 0.80])
     legend_axis.set_axis_off()
+    legend_handles = method_legend(methods)
+    legend_handles.append(
+        Patch(
+            facecolor="#FFFFFF",
+            edgecolor="#333333",
+            linewidth=0.7,
+            label="Online tokens",
+        )
+    )
+    legend_handles.append(
+        Patch(
+            facecolor="#FFFFFF",
+            edgecolor="#333333",
+            linewidth=0.7,
+            hatch="/////",
+            label="Offline tokens",
+        )
+    )
+    # Include both token-stage keys in the row-major permutation: 24 entries
+    # become four rows of six, with method numbers in reading order.
+    ncol = 6
+    nrow = math.ceil(len(legend_handles) / ncol)
+    legend_handles = [
+        legend_handles[row * ncol + column]
+        for column in range(ncol)
+        for row in range(nrow)
+        if row * ncol + column < len(legend_handles)
+    ]
     legend_axis.legend(
-        handles=method_legend(methods, row_major=True, ncol=7),
+        handles=legend_handles,
         loc="center",
         bbox_to_anchor=(0, 0, 1, 1),
         mode="expand",
-        ncol=7,
+        ncol=ncol,
         prop={"size": 13.0},
         frameon=True,
         fancybox=False,
@@ -699,7 +963,11 @@ def slug(value: str) -> str:
 
 
 def write_csv(rows: list[dict[str, object]], path: Path) -> None:
-    fields = ["benchmark", "model", "method_number", "method", "family", "input_tokens_total", "avg_latency_ms", "source"]
+    fields = [
+        "benchmark", "model", "method_number", "method", "family",
+        "input_tokens_total", "prepare_input_tokens", "total_input_tokens",
+        "avg_latency_ms", "source",
+    ]
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
@@ -731,10 +999,17 @@ def main() -> None:
     parser.add_argument("--memory-summary", type=Path, default=Path("/raid5/zhiyangli/LLM-KnowledgeArena-Results/MEMORY_SUMMARY.md"))
     parser.add_argument("--results-root", type=Path, default=Path("/raid5/zhiyangli/LLM-KnowledgeArena-Results"))
     parser.add_argument("--base-data", type=Path, default=None, help="Use an existing plotted CSV as the data baseline.")
+    parser.add_argument(
+        "--no-artifact-overrides",
+        action="store_true",
+        help="Do not re-read artifact metrics; useful for style-only redraws from a previously audited CSV.",
+    )
     parser.add_argument("--output-dir", type=Path, default=Path("/raid5/zhiyangli/LLM-KnowledgeArena-Results/figures/for_paper/overhead_7b_numbered_20260922"))
     args = parser.parse_args()
 
-    artifact_overrides = parse_latest_artifact_overrides(args.results_root)
+    artifact_overrides = (
+        {} if args.no_artifact_overrides else parse_latest_artifact_overrides(args.results_root)
+    )
     if args.base_data is not None:
         rows, methods, families = load_base_csv(args.base_data)
         audited = {}
@@ -742,11 +1017,20 @@ def main() -> None:
         rows, methods, families = parse_current_summary(args.summary)
         audited = parse_memory_audit(args.memory_summary)
         apply_latest_memory_updates(rows, audited)
+    added_method_sources = append_added_method_rows(rows, args.results_root)
+    methods = list(dict.fromkeys([*methods, "MAGMA", "Memory-R2"]))
+    families.update({method: METHOD_FAMILIES[method] for method in ("MAGMA", "Memory-R2")})
     apply_artifact_overrides(rows, artifact_overrides)
     methods = grouped_method_order(methods)
     method_numbers = {method: index + 1 for index, method in enumerate(methods)}
     for row in rows:
         row["method_number"] = method_numbers[str(row["method"])]
+        row["prepare_input_tokens"] = prepare_input_tokens(
+            str(row["method"]), str(row["benchmark"])
+        )
+        row["total_input_tokens"] = int(row["input_tokens_total"]) + int(
+            row["prepare_input_tokens"]
+        )
     grouped = grouped_rows(rows, methods)
     mismatches = audit_memory_rows(rows, audited) if args.base_data is None else []
 
@@ -777,9 +1061,12 @@ def main() -> None:
     readme = [
         "# Numbered 7B inference-overhead figures",
         "",
-        f"The 20-method data baseline is loaded from {args.base_data if args.base_data is not None else args.summary}. Updated RAPTOR rows and the updated LoCoMo/MAB-LME RAT rows are read from the latest registered artifact Markdown files and their linked metrics JSONs. Input tokens and latency are answer/inference-stage values only. Token plots use a logarithmic y-axis. Latencies above {LATENCY_CUTOFF_MS:,.0f} ms are clipped with break marks and their true values are annotated.",
+        f"The 20-method data baseline is loaded from {args.base_data if args.base_data is not None else args.summary}. MAGMA and Memory-R2 are appended from their current 7B metrics listed in the benchmark artifact registries; their answer-stage prompt tokens and average latency come from those metrics JSONs. Updated RAPTOR rows and the updated LoCoMo/MAB-LME RAT rows are read from the latest registered artifact Markdown files and their linked metrics JSONs. Token bars stack offline prepare-stage input tokens at the bottom and online inference input tokens above them, using prepare-stage values from latex-ustc/tables/prepare_token_overhead.tex; appendix values are rounded to 0.01M, including Mem0^g. Latencies above {LATENCY_CUTOFF_MS:,.0f} ms are clipped with break marks and their true values are annotated.",
         "",
-        "The four method-family backgrounds directly use the colors and alpha values in LEGO-GraphRAG's Evaluation/generation.py: Naive RAG #B2B3B0 (alpha 0.1), Advanced RAG #FEE3CE (alpha 0.3), Agentic RAG #B7A368 (alpha 0.1), and Memory #E3E9D7 (alpha 0.3). A wider horizontal gap separates adjacent family groups; the left and right halves of each gap inherit the neighboring family background colors, with no divider line or white seam. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
+        "Methods are grouped and numbered in Table 2 order: Non-Agentic RAG (#EDF5FB), Agentic RAG (#EBF7F5), Non-Agentic Memory (#FEFBF7), and Agentic Memory (#FCF9FD). The RAG backgrounds are 25%-tint and the LMEM backgrounds 8%-tint versions of the category-radar fill colors (#B7D5EE, #ADE0D5, #F4C899, #D7B9E7), respectively. A horizontal gap separates adjacent groups; each half of the gap inherits the neighboring group background, with no divider line or white seam. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
+        "",
+        "Added method metric sources:",
+        *[f"- {source}" for source in added_method_sources],
         "",
         f"MEMORY_SUMMARY.md audit mismatches: {len(mismatches)}.",
     ]

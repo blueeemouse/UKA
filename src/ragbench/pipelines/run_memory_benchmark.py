@@ -78,12 +78,14 @@ def run_memory_benchmark(
     max_questions: int | None = None,
     save_traces: bool = True,
     progress: bool = True,
+    fail_on_prepare_error: bool = False,
+    prepare_only: bool = False,
 ) -> dict[str, Any]:
     """Run ``method`` on memory benchmark samples.
 
     Each input sample is expected to represent one conversation/user history.
     The method is prepared once per sample and then asked to answer every QA in
-    ``sample.qa_items``. This runner intentionally avoids benchmark quality
+    ``sample.qa_items`` unless ``prepare_only`` is set. This runner intentionally avoids benchmark quality
     metrics; full memory benchmark metrics such as lexical F1, LLM judge, ROUGE,
     METEOR, and semantic similarity should be computed from saved
     predictions/traces in a post-processing step.
@@ -144,8 +146,16 @@ def run_memory_benchmark(
             prepare_llm_total_tokens += int(ingest_record.get("prepare_llm_total_tokens", 0) or 0)
             if prepare_error is not None:
                 prepare_errors += 1
+                metadata_file.flush()
+                if fail_on_prepare_error:
+                    raise RuntimeError(
+                        f"prepare failed for sample {sample_id!r} in run {run_id!r}: "
+                        f"{prepare_error}"
+                    )
 
             qa_items = sample.qa_items
+            if prepare_only:
+                qa_items = []
             if include_categories is not None:
                 qa_items = [
                     qa for qa in qa_items if str(qa.get("category")) in include_categories
@@ -231,6 +241,7 @@ def run_memory_benchmark(
         "run_id": run_id,
         "n_samples": len(samples_list),
         "n_questions": n_seen,
+        "prepare_only": prepare_only,
         "category_counts": category_counts,
         "wall_clock_s": wall_s,
         "prepare_records": prepare_records,

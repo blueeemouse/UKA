@@ -515,7 +515,27 @@ def main() -> int:
             "prepare_only": True,
             "n_samples": len(samples),
             "prepare_records": 1,
-            "prepare_latency_ms": ingest_record["prepare_latency_ms"],
+            "prepare_errors": int(prepare_error is not None),
+            "prepare_token_usage_available": bool(
+                ingest_record.get("prepare_token_usage_available", False)
+            ),
+            "prepare_latency_total_ms": ingest_record["prepare_latency_ms"],
+            "prepare_latency_avg_ms": ingest_record["prepare_latency_ms"],
+            "prepare_llm_call_count_total": int(
+                ingest_record.get("prepare_llm_call_count", 0) or 0
+            ),
+            "prepare_llm_latency_total_ms": float(
+                ingest_record.get("prepare_llm_latency_ms", 0.0) or 0.0
+            ),
+            "prepare_prompt_tokens_total": int(
+                ingest_record.get("prepare_llm_prompt_tokens", 0) or 0
+            ),
+            "prepare_completion_tokens_total": int(
+                ingest_record.get("prepare_llm_completion_tokens", 0) or 0
+            ),
+            "prepare_total_tokens": int(
+                ingest_record.get("prepare_llm_total_tokens", 0) or 0
+            ),
             "metadata_path": str(metadata_path),
             "memory_state_dir": ingest_record.get("memory_state_dir"),
         }
@@ -537,6 +557,9 @@ def main() -> int:
         prepare_prompt_tokens_total = 0
         prepare_completion_tokens_total = 0
         prepare_total_tokens = 0
+        prepare_token_usage_available = True
+        prepare_llm_call_count_total = 0
+        prepare_llm_latency_total_ms = 0.0
         started_at = time.perf_counter()
         with metadata_path.open("w", encoding="utf-8") as metadata_file:
             for sample in samples:
@@ -548,6 +571,15 @@ def main() -> int:
                 prepare_prompt_tokens_total += int(ingest_record.get("prepare_llm_prompt_tokens", 0) or 0)
                 prepare_completion_tokens_total += int(ingest_record.get("prepare_llm_completion_tokens", 0) or 0)
                 prepare_total_tokens += int(ingest_record.get("prepare_llm_total_tokens", 0) or 0)
+                prepare_token_usage_available &= bool(
+                    ingest_record.get("prepare_token_usage_available", False)
+                )
+                prepare_llm_call_count_total += int(
+                    ingest_record.get("prepare_llm_call_count", 0) or 0
+                )
+                prepare_llm_latency_total_ms += float(
+                    ingest_record.get("prepare_llm_latency_ms", 0.0) or 0.0
+                )
                 cleanup = getattr(method, "cleanup_sample", None)
                 if cleanup is not None:
                     with suppress(Exception):
@@ -559,6 +591,9 @@ def main() -> int:
             "n_samples": len(samples),
             "prepare_records": prepare_records,
             "prepare_errors": prepare_errors,
+            "prepare_token_usage_available": (
+                prepare_token_usage_available and prepare_records > 0
+            ),
             "prepare_latency_total_ms": prepare_latency_total_ms,
             "prepare_latency_avg_ms": (
                 prepare_latency_total_ms / prepare_records if prepare_records else None
@@ -566,6 +601,8 @@ def main() -> int:
             "prepare_prompt_tokens_total": prepare_prompt_tokens_total,
             "prepare_completion_tokens_total": prepare_completion_tokens_total,
             "prepare_total_tokens": prepare_total_tokens,
+            "prepare_llm_call_count_total": prepare_llm_call_count_total,
+            "prepare_llm_latency_total_ms": prepare_llm_latency_total_ms,
             "wall_clock_s": time.perf_counter() - started_at,
             "metadata_path": str(metadata_path),
         }

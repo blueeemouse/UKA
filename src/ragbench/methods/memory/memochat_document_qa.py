@@ -301,7 +301,11 @@ class MemoChatDocumentQAMethod(MemoChatMemoryMethod):
 
     def answer(self, query: Query) -> tuple[Answer, Trace]:
         t0 = time.perf_counter()
+        memory_prompt_tokens_before = self._memory_prompt_tokens
+        memory_completion_tokens_before = self._memory_completion_tokens
         selected, docs, _context, source_id_groups, search_ms, retrieval_mode = self._retrieve_context(query.question)
+        selection_prompt_tokens = self._memory_prompt_tokens - memory_prompt_tokens_before
+        selection_completion_tokens = self._memory_completion_tokens - memory_completion_tokens_before
         prompt, sent_docs, answer_budget_audit = fit_document_qa_answer_prompt(
             docs,
             question=query.question,
@@ -326,11 +330,16 @@ class MemoChatDocumentQAMethod(MemoChatMemoryMethod):
             ],
             prompt=prompt,
             raw_completion=response.text,
-            token_usage={"prompt_tokens": response.prompt_tokens, "completion_tokens": response.completion_tokens},
+            token_usage={
+                "prompt_tokens": response.prompt_tokens + selection_prompt_tokens,
+                "completion_tokens": response.completion_tokens + selection_completion_tokens,
+            },
             latency_ms=(time.perf_counter() - t0) * 1000.0,
             extra={
                 "input_mode": "document_qa",
                 "retrieval_mode": retrieval_mode,
+                "topic_selection_prompt_tokens": selection_prompt_tokens,
+                "topic_selection_completion_tokens": selection_completion_tokens,
                 "n_retrieved": len(selected),
                 "n_context_docs": len(docs),
                 "n_context_docs_sent": len(sent_docs),

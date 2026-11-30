@@ -83,6 +83,7 @@ async def process_document_qa_sample(
     load_existing_graph: bool = False,
     loaded_group_ids: set[str] | None = None,
     context_renderer: Any | None = None,
+    prepare_only: bool = False,
 ):
     from graphiti_core.nodes import EpisodeType
 
@@ -172,6 +173,11 @@ async def process_document_qa_sample(
         **ingest_stats,
     }
 
+    # Keep prepare-only runs on the identical ingestion path, then stop before
+    # search and answer generation. The default path below remains unchanged.
+    if prepare_only:
+        return {"prompt_tokens": 0, "completion_tokens": 0}, 0.0, 0.0, 0.0, ingest_record
+
     search_t0 = time.perf_counter()
     search_config = build_search_config(retrieval_top_k, include_communities=False)
     results = await graphiti.search_(sample.question, config=search_config, group_ids=[sample_id])
@@ -246,8 +252,10 @@ async def async_run_document_qa(
     run_id: str,
     *,
     context_renderer: Any | None = None,
+    prepare_only: bool = False,
 ):
     from openai import AsyncOpenAI
+    prepare_only = prepare_only or bool(method_config.get("prepare_only", False))
     output_dir.mkdir(parents=True, exist_ok=True)
     for name in ("predictions", "traces", "metrics", "metadata"):
         (output_dir / name).mkdir(exist_ok=True)
@@ -315,12 +323,14 @@ async def async_run_document_qa(
                     load_existing_graph=loaded_state is not None,
                     loaded_group_ids=loaded_group_ids,
                     context_renderer=context_renderer,
+                    prepare_only=prepare_only or bool(method_config.get("prepare_only", False)),
                 )
                 prompt_tokens += usage["prompt_tokens"]; completion_tokens += usage["completion_tokens"]
                 mf.write(json.dumps(ingest_record, ensure_ascii=False) + "\n")
                 mf.flush()
-                em_scores.append(em); f1_scores.append(f1)
-                answer_latencies.append(answer_ms)
+                if not prepare_only:
+                    em_scores.append(em); f1_scores.append(f1)
+                    answer_latencies.append(answer_ms)
                 print("done")
             except Exception as exc:
                 errors += 1; print(f"ERROR: {exc}")
@@ -359,6 +369,7 @@ async def async_run_document_qa(
         "n_samples": len(samples),
         "n_questions": len(samples),
         "n_errors": errors,
+        "prepare_only": prepare_only,
         "wall_clock_s": time.perf_counter() - t0,
         "prepare_records": len(ingest_records),
         "prepare_errors": sum(int(item.get("add_episode_failure_count", 0) or 0) for item in ingest_records),
@@ -382,7 +393,7 @@ async def async_run_document_qa(
         "inference_total_tokens": prompt_tokens + completion_tokens,
         "graph_group_ids": [sample.sample_id or sample.qid for sample in samples],
         "graph_reused": loaded_state is not None,
-        "qa": aggregate(em_scores, f1_scores),
+        "qa": aggregate(em_scores, f1_scores) if not prepare_only else None,
     }
     (output_dir/"metrics"/f"{run_id}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     return metrics
@@ -397,6 +408,7 @@ async def async_run_document_qa_global(
     *,
     corpus_scope: str = "subset",
     context_renderer: Any | None = None,
+    prepare_only: bool = False,
 ):
     """Run Zep with one Graphiti corpus for all questions in a subset.
 
@@ -410,6 +422,8 @@ async def async_run_document_qa_global(
     from openai import AsyncOpenAI
     from ragbench.metrics.em_f1 import aggregate, best_score
     from ragbench.pipelines.run_document_qa_global import _long_form_metrics
+
+    prepare_only = prepare_only or bool(method_config.get("prepare_only", False))
 
     output_dir.mkdir(parents=True, exist_ok=True)
     for name in ("predictions", "traces", "metrics", "metadata"):
@@ -542,6 +556,43 @@ async def async_run_document_qa_global(
     (output_dir / "metadata" / f"{run_id}.jsonl").write_text(
         json.dumps(ingest_record, ensure_ascii=False) + "\n", encoding="utf-8"
     )
+    if prepare_only:
+        await graphiti.close()
+        metrics = {
+            "run_id": run_id,
+            "n_samples": len(samples),
+            "n_questions": len(samples),
+            "n_errors": 0,
+            "prepare_only": True,
+            "corpus_scope": corpus_scope,
+            "corpus_sample_id": corpus_id,
+            "n_corpus_documents": len(corpus_sample.context_docs),
+            "n_ingest_failures": len(add_failures),
+            "wall_clock_s": ingest_s,
+            "prepare_records": 1,
+            "prepare_errors": len(add_failures),
+            "prepare_token_usage_available": bool(ingest_stats.get("prepare_token_usage_available", False)),
+            "prepare_latency_total_ms": ingest_stats["prepare_latency_ms"],
+            "prepare_latency_avg_ms": ingest_stats["prepare_latency_ms"],
+            "prepare_llm_call_count_total": ingest_stats["prepare_llm_call_count"],
+            "prepare_llm_latency_total_ms": ingest_stats["prepare_llm_latency_ms"],
+            "prepare_prompt_tokens_total": ingest_stats["prepare_llm_prompt_tokens"],
+            "prepare_completion_tokens_total": ingest_stats["prepare_llm_completion_tokens"],
+            "prepare_total_tokens": ingest_stats["prepare_llm_total_tokens"],
+            "inference_latency_total_ms": 0.0,
+            "inference_latency_avg_ms": None,
+            "inference_prompt_tokens_total": 0,
+            "inference_completion_tokens_total": 0,
+            "inference_total_tokens": 0,
+            "graph_group_ids": [group_id],
+            "graph_reused": loaded_state is not None,
+            "qa": None,
+        }
+        (output_dir / "metrics" / f"{run_id}.json").write_text(
+            json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        return metrics
+
     em_scores: list[float] = []
     f1_scores: list[float] = []
     rows: list[dict[str, Any]] = []
@@ -678,6 +729,7 @@ async def async_run_document_qa_global(
         "n_samples": len(samples),
         "n_questions": len(samples),
         "n_errors": errors,
+        "prepare_only": False,
         "corpus_scope": corpus_scope,
         "corpus_sample_id": corpus_id,
         "n_corpus_documents": len(corpus_sample.context_docs),

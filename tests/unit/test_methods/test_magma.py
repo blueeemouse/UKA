@@ -163,15 +163,64 @@ def test_magma_docqa_adapts_context_docs_and_preserves_ids(tmp_path):
     _configure_fake_runtime(method, runtime, modules)
     sample = Sample(qid="q1", question="Where did Alice visit?", answers=["Paris"], context_docs=[
         Document(doc_id="wiki-17", title="Alice", text="Alice visited Paris."),
+        Document(doc_id="wiki-18", title="Alice trip", text="Alice also visited Rome."),
     ])
 
     method.prepare_sample(sample)
 
     native = _Builder.calls[0]
     session = next(iter(native.conversation.sessions.values()))
+    assert list(native.conversation.sessions) == ["document_0", "document_1"]
     assert session.date_time == ""
-    assert method._node_source_map == {"node-0": ["wiki-17"]}
+    assert method._node_source_map == {"node-0": ["wiki-17"], "node-1": ["wiki-18"]}
+    assert all("session_id" not in node.attributes for node in runtime.nodes)
+    assert all(node.timestamp is None for node in runtime.nodes)
     assert method.config.top_k == 5
+
+
+def test_magma_docqa_removes_session_and_fallback_time_signals_only():
+    event = SimpleNamespace(
+        node_id="event-1",
+        node_type="EVENT",
+        timestamp=datetime(2026, 1, 1),
+        attributes={"session_id": "document_0", "dia_id": "wiki-17", "dates_mentioned": [{"original": "yesterday"}]},
+    )
+    session = SimpleNamespace(node_id="session-1", node_type="SESSION", attributes={"session_id": "document_0"})
+    links = {
+        "belongs": SimpleNamespace(properties={"sub_type": "BELONGS_TO_SESSION"}),
+        "close": SimpleNamespace(properties={"sub_type": "TEMPORALLY_CLOSE"}),
+        "before": SimpleNamespace(properties={"sub_type": "PRECEDES"}),
+        "context": SimpleNamespace(properties={"sub_type": "CONTEXT_NEIGHBOR"}),
+    }
+
+    class _Graph:
+        def __init__(self):
+            self.nodes = {"event-1": event, "session-1": session}
+            self.links = dict(links)
+
+        def delete_node(self, node_id):
+            self.nodes.pop(node_id, None)
+            self.links.pop("belongs", None)
+
+        def delete_link(self, link_id):
+            self.links.pop(link_id, None)
+
+        def update_node(self, node_id, updates):
+            for key, value in updates.items():
+                setattr(self.nodes[node_id], key, value)
+
+    method = MAGMADocumentQAMethod(MAGMADocumentQAConfig(memory_dir="/tmp/magma-docqa-policy-test"), _AnswerLLM())
+    method.runtime = SimpleNamespace(graph_db=_Graph())
+
+    policy = method._apply_runtime_adapter_policy()
+
+    assert "session-1" not in method.runtime.graph_db.nodes
+    assert "session_id" not in event.attributes
+    assert "dates_mentioned" not in event.attributes
+    assert event.timestamp is None
+    assert set(method.runtime.graph_db.links) == {"before", "context"}
+    assert policy["docqa_adapter_policy"]["temporal_proximity_links_removed"] == 1
+    assert policy["docqa_adapter_policy"]["sequence_and_context_links_preserved"] is True
 
 
 def test_magma_snapshot_load_reuses_graph_without_reingestion(tmp_path):

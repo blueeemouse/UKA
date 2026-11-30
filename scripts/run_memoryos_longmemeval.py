@@ -44,6 +44,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--memory-llm-model", default=None, help="Override memory LLM model.")
     parser.add_argument("--memory-llm-base-url", default=None, help="Override memory LLM base URL.")
     parser.add_argument("--disable-thinking", action="store_true", help="Disable Qwen3.5 thinking for answer and memory calls.")
+    parser.add_argument("--prepare-only", action="store_true", help="Prepare memory and record overhead without running QA.")
     return parser.parse_args()
 
 
@@ -103,7 +104,7 @@ def main() -> int:
     print(f"Loaded {len(samples)} samples")
     answer_llm = LocalVLLMClient(**llm_config)
     method = MemoryOSMemoryMethod(config=MemoryOSConfig(**method_config), answer_llm=answer_llm)
-    metrics = run_memory_benchmark(method, samples, output_dir=output_dir, run_id=str(run_id), include_categories=include_categories, save_traces=True, progress=True)
+    metrics = run_memory_benchmark(method, samples, output_dir=output_dir, run_id=str(run_id), include_categories=include_categories, save_traces=True, progress=True, prepare_only=args.prepare_only)
     _write_resolved_config(output_dir, str(run_id), experiment=experiment, run_config={"config_path": str(experiment_path), "output_dir": str(output_dir), "save_traces": True, "progress": True, "seed": seed, "torch_seed": torch_seed_info, "include_categories": sorted(include_categories) if include_categories else None, "invocation": _run_invocation(), "git": {"root": _git_info(ROOT)}}, method_config=method_config, dataset_config=dataset_config, llm_config=llm_config, embedder_config=embedder_config)
     print(metrics)
     return 0

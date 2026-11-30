@@ -213,6 +213,14 @@ class AMemNoLinkTemporalConfig(AMemNoLinkReadConfig):
 
 
 @dataclass
+class AMemNoLinkTemporalPerQueryConfig(AMemNoLinkTemporalConfig):
+    """TCR direct reader using per-question A-MEM expanded candidate counts."""
+
+    method_name: str = "amem_no_link_temporal_per_query"
+    candidate_counts_path: str | None = None
+
+
+@dataclass
 class AMemNoLinkTemporalDocumentQAConfig(AMemNoLinkReadDocumentQAConfig):
     """Document-QA configuration with the same temporal sidecar layer.
 
@@ -243,6 +251,14 @@ class AMemTemporalConfig(AMemSnapshotConfig):
     temporal_extraction_max_tokens: int = 256
     temporal_extraction_retries: int = 1
     temporal_extraction_prompt: str = TEMPORAL_EXTRACTION_PROMPT
+
+
+@dataclass
+class AMemTemporalAmemPromptConfig(AMemTemporalConfig):
+    """Linked TCR reader with temporal annotations and the original A-MEM prompt."""
+
+    method_name: str = "amem_temporal_amem_prompt"
+    prompt_template: str = "Based on the context: {memories}, write an answer in the form of a short phrase for the following question. Answer with exact words from the context whenever possible.\nQuestion: {question}\nShort answer:"
 
 
 @dataclass
@@ -495,6 +511,48 @@ class AMemNoLinkTemporalMethod(_TemporalAMemMixin, AMemNoLinkReadMethod):
     name = "amem_no_link_temporal"
 
 
+class AMemNoLinkTemporalPerQueryMethod(AMemNoLinkTemporalMethod):
+    """Direct TCR whose per-question candidate count comes from A-MEM traces."""
+
+    name = "amem_no_link_temporal_per_query"
+
+    def __init__(self, config: AMemNoLinkTemporalPerQueryConfig, answer_llm) -> None:
+        super().__init__(config, answer_llm)
+        if not config.candidate_counts_path:
+            raise ValueError("candidate_counts_path is required for per-query TCR")
+        with open(config.candidate_counts_path, encoding="utf-8") as handle:
+            payload = json.load(handle)
+        self._candidate_counts = payload.get("counts", payload)
+        if not isinstance(self._candidate_counts, dict) or not self._candidate_counts:
+            raise ValueError("candidate count file must contain a non-empty qid-to-count mapping")
+        self._active_qid: str | None = None
+
+    def _direct_candidate_limit(self) -> int:
+        key = f"{self._active_sample_id}::{self._active_qid}"
+        if key not in self._candidate_counts:
+            raise KeyError(f"No A-MEM expanded candidate count for sample/qid={key!r}")
+        count = int(self._candidate_counts[key])
+        if count < self.config.top_k:
+            raise ValueError(
+                f"A-MEM expanded candidate count {count} for sample/qid={key!r} "
+                f"is below top_k={self.config.top_k}"
+            )
+        return count
+
+    def answer(self, query):
+        self._active_qid = str(query.qid)
+        self._active_sample_id = str(query.metadata.get("sample_id") or query.metadata.get("sample_qid") or "")
+        try:
+            answer, trace = super().answer(query)
+            trace.extra["candidate_count_source"] = "a_mem_trace.n_context_memories"
+            trace.extra["candidate_count_qid"] = self._active_qid
+            trace.extra["candidate_count_sample_id"] = self._active_sample_id
+            return answer, trace
+        finally:
+            self._active_qid = None
+            self._active_sample_id = None
+
+
 class AMemNoLinkTemporalDocumentQAMethod(
     _TemporalAMemMixin, AMemNoLinkReadDocumentQAMethod
 ):
@@ -507,6 +565,12 @@ class AMemTemporalMethod(_TemporalAMemMixin, AMemSnapshotMethod):
     """Baseline A-MEM root-plus-links read with temporal annotations."""
 
     name = "amem_temporal"
+
+
+class AMemTemporalAmemPromptMethod(AMemTemporalMethod):
+    """Linked TCR reader with temporal fields and the original A-MEM prompt."""
+
+    name = "amem_temporal_amem_prompt"
 
 
 class AMemTemporalDocumentQAMethod(

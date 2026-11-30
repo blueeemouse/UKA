@@ -6,7 +6,7 @@ set -euo pipefail
 
 cd "$(dirname "$(readlink -f "$0")")"
 
-export CUDA_VISIBLE_DEVICES="3,5,6,7"
+export CUDA_VISIBLE_DEVICES="1,2,3,4"
 
 exec /home/lhz/code/LLM-KnowledgeArena/.venv-local-llm/bin/python \
   -m vllm.entrypoints.openai.api_server \
