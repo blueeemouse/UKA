@@ -15,6 +15,8 @@ from typing import Any
 
 from ...core.types import Document, Sample
 
+DEFAULT_ROOT = Path("/raid5/lhz/bench-audit/msrs-code/data")
+
 
 def _read_json(path: Path) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as file_obj:
@@ -33,7 +35,7 @@ def _split_filename(split: str) -> str:
     return f"queries_{normalized}.json"
 
 
-def load_msrs_story_corpus(root: str | Path) -> list[Document]:
+def load_msrs_story_corpus(root: str | Path = DEFAULT_ROOT) -> list[Document]:
     """Load the complete shared MSRS-Story chapter corpus."""
     documents_dir = Path(root) / "story" / "documents"
     if not documents_dir.is_dir():
@@ -65,16 +67,17 @@ def load_msrs_story_corpus(root: str | Path) -> list[Document]:
 
 
 def load_msrs_story(
-    root: str | Path,
+    root: str | Path = DEFAULT_ROOT,
     *,
     split: str = "test",
     n_samples: int | None = None,
 ) -> list[Sample]:
     """Load MSRS-Story queries against one shared chapter corpus.
 
-    ``Sample.answers`` contains all reference summaries supplied by MSRS;
-    they are also retained in ``metadata`` for evaluators that need explicit
-    multi-reference access.
+    ``Sample.answers`` contains the four reference summaries supplied by
+    MSRS.  The selected global document-QA runner currently scores the first
+    reference for its lightweight long-form metric; all references remain in
+    ``metadata`` for a future multi-reference evaluator.
     """
     root = Path(root)
     corpus_documents = load_msrs_story_corpus(root)

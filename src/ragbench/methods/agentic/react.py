@@ -108,6 +108,9 @@ class LocalEvidenceEnv:
 
     def reset(self, docs: list[Document]) -> None:
         self.docs = list(docs)
+        self.reset_episode()
+
+    def reset_episode(self) -> None:
         self.current_doc = None
         self.lookup_keyword = None
         self.lookup_matches = []
@@ -208,6 +211,7 @@ class ReActRAG(RAGMethod):
         return match.group(1), match.group(2).strip()
 
     def answer(self, query: Query) -> tuple[Answer, Trace]:
+        self.env.reset_episode()
         t0 = time.perf_counter()
         prompt = self._base_prompt(query.question)
         reasoning_steps: list[str] = []
@@ -288,7 +292,7 @@ class ReActRAG(RAGMethod):
         trace = Trace(
             retrieved_docs=self.env.retrieved_docs(),
             reasoning_steps=reasoning_steps,
-            tool_calls=self.env.tool_calls,
+            tool_calls=[dict(call) for call in self.env.tool_calls],
             prompt=prompt,
             raw_completion="\n\n".join(raw_steps),
             token_usage={

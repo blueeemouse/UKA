@@ -28,6 +28,9 @@ class Sample:
     supporting_doc_ids: list[str] = field(default_factory=list)
     context_docs: list[Document] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+    sample_id: str | None = None
+    qa_items: list[dict[str, Any]] = field(default_factory=list)
+    conversation_turns: list[dict[str, Any]] = field(default_factory=list)
 
     def to_query(self) -> Query:
         return Query(qid=self.qid, question=self.question, metadata=dict(self.metadata))

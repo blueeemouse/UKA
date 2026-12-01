@@ -190,6 +190,7 @@ class AdaptiveRAGConfig:
     answer_template: str = ANSWER_TEMPLATE
     classify_system: str = CLASSIFY_SYSTEM
     classify_template: str = CLASSIFY_TEMPLATE
+    method_name: str = "adaptive_rag"
 
 
 class AdaptiveRAG(RAGMethod):

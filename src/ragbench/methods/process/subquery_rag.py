@@ -73,6 +73,7 @@ class SubQueryRAGConfig:
     decompose_temperature: float = 0.0
     system_prompt: str = ANSWER_SYSTEM
     prompt_template: str = ANSWER_TEMPLATE
+    method_name: str = "subquery_rag"
 
 
 class SubQueryRAG(RAGMethod):

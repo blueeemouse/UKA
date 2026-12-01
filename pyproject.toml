@@ -3,7 +3,7 @@ name = "ragbench"
 version = "0.1.0"
 description = "Unified evaluation framework for 23+ RAG methods across 9 benchmarks."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.12"
 license = { text = "MIT" }
 authors = [{ name = "RAG Survey Team" }]
 
@@ -14,6 +14,7 @@ dependencies = [
     "loguru>=0.7",
     "pyyaml>=6.0",
     "pandas>=2.2",
+    "beautifulsoup4>=4.12",
     "numpy>=1.26",
     "tqdm>=4.66",
     "diskcache>=5.6",
@@ -21,7 +22,10 @@ dependencies = [
     # retrieval
     "faiss-cpu>=1.8",
     "rank-bm25>=0.2.2",
+    "jinja2>=3.1",
+    "rapidfuzz>=3.0",
     "sentence-transformers>=3.0",
+    "tokenizers>=0.22",
     # llm clients
     "openai>=1.30",
     "anthropic>=0.30",
@@ -36,7 +40,6 @@ dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
     "pytest-cov>=5.0",
-    "ruff>=0.5",
     "mypy>=1.10",
     "pre-commit>=3.7",
     "ipykernel>=6.29",
@@ -55,6 +58,21 @@ agent = [
 local-llm = [
     "vllm>=0.5",
     "transformers>=4.42",
+]
+memory-eval = [
+    "bert-score>=0.3.13",
+    "nltk>=3.8",
+    "rouge-score>=0.1.2",
+    "scipy>=1.11",
+    "sentence-transformers>=3.0",
+]
+memory-letta = [
+    "asyncpg>=0.31",
+    "fastapi>=0.115",
+    "pg8000>=1.31",
+    "pgvector>=0.4",
+    "sentence-transformers>=3.0",
+    "uvicorn>=0.30",
 ]
 
 [project.scripts]

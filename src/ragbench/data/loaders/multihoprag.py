@@ -1,8 +1,8 @@
-"""MultiHop-RAG loader.
+"""MultiHop-RAG loader aligned with the main RAG worktree.
 
-The local dump has a shared news corpus plus query-level evidence metadata.
-Samples therefore point at the same shared corpus chunks; runners that build
-global indexes should deduplicate those chunks before indexing.
+MultiHop-RAG contains a shared news corpus and query-level evidence metadata.
+Each sample therefore points to the same chunked corpus; a shared-corpus
+runner should ingest those chunks once before answering the queries.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ragbench.core.types import Document, Sample
+from ...core.types import Document, Sample
 
 
 DEFAULT_ROOT = Path("/raid5/zhiyangli/benchmark/MultiHopRAG")
@@ -27,6 +27,7 @@ def _chunk_text(text: str, max_chars: int, overlap_chars: int) -> list[str]:
         return []
     if max_chars <= 0 or len(text) <= max_chars:
         return [text]
+
     chunks: list[str] = []
     start = 0
     overlap = max(0, min(overlap_chars, max_chars // 2))
@@ -51,11 +52,12 @@ def load_multihoprag_corpus(
     max_chars: int = 1800,
     overlap_chars: int = 200,
 ) -> list[Document]:
-    """Load and chunk the shared MultiHop-RAG corpus."""
+    """Load and chunk the shared MultiHop-RAG news corpus."""
     root = Path(root)
     rows = json.loads((root / "corpus.json").read_text(encoding="utf-8"))
-    docs: list[Document] = []
+    documents: list[Document] = []
     seen: set[tuple[str, str]] = set()
+
     for doc_index, row in enumerate(rows):
         title = _clean_text(row.get("title")) or f"MultiHopRAG document {doc_index}"
         url = _clean_text(row.get("url"))
@@ -68,12 +70,13 @@ def load_multihoprag_corpus(
             f"Category: {_clean_text(row.get('category'))}",
         ]
         prefix = "\n".join(part for part in prefix_parts if not part.endswith(": "))
+
         for chunk_index, chunk in enumerate(_chunk_text(body, max_chars, overlap_chars)):
             key = (title, chunk)
             if key in seen:
                 continue
             seen.add(key)
-            docs.append(
+            documents.append(
                 Document(
                     doc_id=f"multihoprag-doc-{doc_index:04d}-chunk-{chunk_index:03d}",
                     title=title,
@@ -90,7 +93,7 @@ def load_multihoprag_corpus(
                     },
                 )
             )
-    return docs
+    return documents
 
 
 def load_multihoprag(
@@ -101,21 +104,13 @@ def load_multihoprag(
     overlap_chars: int = 200,
     attach_corpus: bool = True,
 ) -> list[Sample]:
-    """Load MultiHop-RAG QA samples.
-
-    Args:
-        root: Directory containing ``MultiHopRAG.json`` and ``corpus.json``.
-        n_samples: Optional cap for smoke or partial runs.
-        max_chars: Shared corpus chunk size.
-        overlap_chars: Shared corpus chunk overlap.
-        attach_corpus: Attach shared corpus chunks to each sample for methods
-            like ReAct/GraphRAG hybrid that use per-sample evidence pools.
-    """
+    """Load queries without dropping official insufficient-evidence rows."""
     root = Path(root)
     rows = json.loads((root / "MultiHopRAG.json").read_text(encoding="utf-8"))
     if n_samples is not None:
         rows = rows[:n_samples]
-    corpus_docs = (
+
+    corpus_documents = (
         load_multihoprag_corpus(root, max_chars=max_chars, overlap_chars=overlap_chars)
         if attach_corpus
         else []
@@ -124,9 +119,11 @@ def load_multihoprag(
     samples: list[Sample] = []
     for index, row in enumerate(rows):
         answer = _clean_text(row.get("answer"))
+        # null_query rows intentionally use "Insufficient information." as
+        # their answer. Only malformed rows with no answer are omitted.
         if not answer:
             continue
-        qid = f"multihoprag-{index:04d}"
+
         evidence = row.get("evidence_list") or []
         supporting_doc_ids: list[str] = []
         evidence_titles: list[str] = []
@@ -142,13 +139,14 @@ def load_multihoprag(
             if url:
                 evidence_urls.append(url)
                 supporting_doc_ids.append(url)
+
         samples.append(
             Sample(
-                qid=qid,
+                qid=f"multihoprag-{index:04d}",
                 question=str(row.get("query") or "").strip(),
                 answers=[answer],
                 supporting_doc_ids=supporting_doc_ids,
-                context_docs=corpus_docs,
+                context_docs=corpus_documents,
                 metadata={
                     "dataset": "multihoprag",
                     "split": "full",
@@ -157,6 +155,7 @@ def load_multihoprag(
                     "evidence_titles": evidence_titles,
                     "evidence_urls": evidence_urls,
                     "evidence_list": evidence,
+                    "corpus_scope": "shared",
                 },
             )
         )

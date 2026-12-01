@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import Any
 
 from .types import Answer, Query, Sample, Trace
 
@@ -20,16 +21,31 @@ class RAGMethod(ABC):
         return None
 
     def prepare_sample(self, sample: Sample) -> None:
-        """Hook called before `answer` to let methods build a per-sample index
-        (e.g. for HotpotQA distractor where each question carries its own paragraphs).
-
-        Default no-op.
-        """
+        """Hook called before `answer` to let methods prepare sample-local state."""
         return None
+
+    def get_prepare_metadata(self) -> dict[str, Any]:
+        """Return metadata collected by the latest prepare call, if any."""
+        return dict(getattr(self, "_last_prepare_stats", {}))
+
+    def prepare_corpus(self, corpus_sample: Sample) -> None:
+        """Prepare a corpus once for a corpus-scoped QA run.
+
+        Existing methods are sample-scoped, so the default deliberately
+        delegates to ``prepare_sample``.  A corpus-aware adapter may override
+        this hook when its ingest lifecycle differs from one sample.
+        """
+        self.prepare_sample(corpus_sample)
+
+    def cleanup_corpus(self, corpus_sample: Sample) -> None:
+        """Clean up state created by ``prepare_corpus`` when supported."""
+        cleanup = getattr(self, "cleanup_sample", None)
+        if cleanup is not None:
+            cleanup(corpus_sample)
 
     @abstractmethod
     def answer(self, query: Query) -> tuple[Answer, Trace]:
-        """Answer a single query. Trace must include retrieved_docs and timing."""
+        """Answer a single query. Trace must include retrieved docs/memories and timing."""
 
     def batch_answer(self, queries: list[Query]) -> list[tuple[Answer, Trace]]:
         return [self.answer(q) for q in queries]

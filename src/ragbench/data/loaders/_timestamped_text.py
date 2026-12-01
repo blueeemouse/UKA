@@ -1,4 +1,4 @@
-"""Shared formatting for timestamp-aware conversation documents."""
+"""Shared text formatting for timestamp-aware conversation loaders."""
 
 from __future__ import annotations
 
@@ -8,7 +8,12 @@ def format_timestamped_turn(
     content: str,
     timestamp: object,
 ) -> str:
-    """Format a conversation turn while preserving its source time."""
+    """Format one conversation turn with its source session timestamp.
+
+    The benchmark timestamp is session-level, but the normalized loaders expose
+    it on every turn. Repeating it here keeps turn-level RAG documents
+    timestamp-aware after indexing and retrieval.
+    """
 
     speaker_text = str(speaker or "").strip()
     content_text = str(content or "").strip()

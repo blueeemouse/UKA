@@ -41,6 +41,7 @@ class RerankRAGConfig:
     temperature: float = 0.0
     system_prompt: str = DEFAULT_SYSTEM
     prompt_template: str = DEFAULT_PROMPT_TEMPLATE
+    method_name: str = "rerank_rag"
 
 
 class RerankRAG(RAGMethod):

@@ -108,6 +108,15 @@ class RATConfig:
     final_tokens: int = 128
     temperature: float = 0.0
     draft_temperature: float = 0.2
+    method_name: str = "rat"
+    answer_max_tokens: int | None = None
+    final_answer_input_budget_tokens: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.answer_max_tokens is not None:
+            self.final_tokens = self.answer_max_tokens
+        if self.final_answer_input_budget_tokens is not None:
+            raise ValueError("main RAT does not support final_answer_input_budget_tokens")
 
 
 class RAT(RAGMethod):

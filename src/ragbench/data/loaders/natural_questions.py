@@ -318,3 +318,6 @@ def iter_natural_questions(
 
     if batch:
         yield batch
+
+# Additional shared-corpus loaders used by memory experiments.
+from .natural_questions_memory import load_nq_open, load_nq_rear, iter_nq_open
