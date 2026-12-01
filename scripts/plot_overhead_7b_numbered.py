@@ -228,6 +228,50 @@ def prepare_input_tokens(method: str, benchmark: str) -> int:
     return round(PREPARE_INPUT_TOKENS_M.get(method, {}).get(benchmark, 0.0) * 1_000_000)
 
 
+def apply_token_components(rows: list[dict[str, object]], path: Path) -> None:
+    """Replace input-only chart values with the audited input+output inventory."""
+    with path.open(newline="", encoding="utf-8") as handle:
+        components = list(csv.DictReader(handle))
+    components_by_key = {
+        (item["benchmark"], item["method"]): item for item in components
+    }
+    rows_by_key = {(str(row["benchmark"]), str(row["method"])): row for row in rows}
+    if len(components_by_key) != 176 or components_by_key.keys() != rows_by_key.keys():
+        raise ValueError(
+            f"Token component inventory does not match chart rows: "
+            f"{len(components_by_key)} source rows, {len(rows_by_key)} chart rows"
+        )
+    for key, row in rows_by_key.items():
+        item = components_by_key[key]
+        if int(item["method_number"]) != int(row["method_number"]):
+            raise ValueError(f"Method numbering mismatch for {key}")
+        online = int(item["online_total_tokens"])
+        offline_known = item["offline_status"] == "recorded"
+        offline = int(item["offline_total_tokens"]) if offline_known else 0
+        row.update({
+            "online_input_tokens": int(item["online_input_tokens"]),
+            "online_output_tokens": int(item["online_output_tokens"]),
+            "online_total_tokens": online,
+            "offline_input_tokens": int(item["offline_input_tokens"]) if offline_known else "",
+            "offline_output_tokens": int(item["offline_output_tokens"]) if offline_known else "",
+            "offline_total_tokens": offline if offline_known else "",
+            "offline_status": item["offline_status"],
+            # For unreported preparation, the plotted bar shows only the
+            # known online amount. Do not label that subtotal as a full total.
+            "total_tokens": online + offline if offline_known else "",
+            "chart_display_tokens": online + offline,
+            "prepare_input_tokens": offline,
+            "input_tokens_total": online,
+            "avg_latency_ms": float(item["inference_latency_ms_per_question"]),
+            "online_metric_source": item["online_metric_source"],
+            "online_trace_source": item["online_trace_source"],
+            "offline_source": item["offline_source"],
+            "online_latency_source": item["online_latency_source"],
+            "online_notes": item["online_notes"],
+            "offline_notes": item["offline_notes"],
+        })
+
+
 def grouped_method_order(methods: list[str]) -> list[str]:
     """Order methods by Table 2 family and within-family sequence."""
     present = set(methods)
@@ -700,12 +744,16 @@ def plot_metric(axis, rows: list[dict[str, object]], methods: list[str], familie
     style_axis(axis, methods, families, positions, compact, background_top)
     values = [float(row[metric]) for row in rows]
     colors = METHOD_COLORS[:len(methods)]
-    if metric == "input_tokens_total":
+    if metric in {"input_tokens_total", "total_tokens", "chart_display_tokens"}:
         axis.set_yscale("log")
         axis.set_ylim(token_ymin, token_ymax)
         axis.yaxis.set_major_locator(LogLocator(base=10, numticks=6))
         axis.yaxis.set_major_formatter(LogFormatterMathtext(base=10))
         prepare_values = [int(row["prepare_input_tokens"]) for row in rows]
+        online_values = [
+            int(row.get("online_total_tokens", row["input_tokens_total"]))
+            for row in rows
+        ]
         axis.bar(
             positions,
             prepare_values,
@@ -717,14 +765,14 @@ def plot_metric(axis, rows: list[dict[str, object]], methods: list[str], familie
         )
         axis.bar(
             positions,
-            values,
+            online_values,
             bottom=prepare_values,
             color=colors,
             edgecolor="#202020",
             linewidth=0.55,
             zorder=4,
         )
-        axis.set_ylabel("Input tokens", fontsize=34 if compact else 36)
+        axis.set_ylabel("Tokens", fontsize=34 if compact else 36)
         return
 
     clipped = [min(value, LATENCY_CUTOFF_MS) for value in values]
@@ -844,16 +892,16 @@ def draw_paper_grid(
         left_benchmark, left_rows = benchmarks[row * 2]
         right_benchmark, right_rows = benchmarks[row * 2 + 1]
         cells = (
-            (axes[row][0], left_rows, "input_tokens_total"),
+            (axes[row][0], left_rows, "chart_display_tokens"),
             (axes[row][1], left_rows, "avg_latency_ms"),
-            (axes[row][2], right_rows, "input_tokens_total"),
+            (axes[row][2], right_rows, "chart_display_tokens"),
             (axes[row][3], right_rows, "avg_latency_ms"),
         )
         for column, (axis, rows, metric) in enumerate(cells):
             plot_metric(axis, rows, methods, families, metric, compact=True)
             for tick in axis.get_xticklabels():
                 tick.set_rotation(45)
-                tick.set_horizontalalignment("right")
+                tick.set_horizontalalignment("center")
                 tick.set_fontsize(12)
             axis.tick_params(axis="x", pad=1)
             # The benchmark identity is carried by the figure caption; keep
@@ -884,7 +932,7 @@ def draw_single(
     axis.set_ylabel("")
     for tick in axis.get_xticklabels():
         tick.set_rotation(45)
-        tick.set_horizontalalignment("right")
+        tick.set_horizontalalignment("center")
     axis.tick_params(axis="x", pad=2)
     if show_legend:
         figure.legend(
@@ -965,13 +1013,16 @@ def slug(value: str) -> str:
 def write_csv(rows: list[dict[str, object]], path: Path) -> None:
     fields = [
         "benchmark", "model", "method_number", "method", "family",
-        "input_tokens_total", "prepare_input_tokens", "total_input_tokens",
-        "avg_latency_ms", "source",
+        "online_input_tokens", "online_output_tokens", "online_total_tokens",
+        "offline_input_tokens", "offline_output_tokens", "offline_total_tokens",
+        "offline_status", "total_tokens", "chart_display_tokens", "avg_latency_ms",
+        "online_metric_source", "online_trace_source", "online_latency_source",
+        "offline_source", "online_notes", "offline_notes",
     ]
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
-        writer.writerows({field: row[field] for field in fields} for row in rows)
+        writer.writerows({field: row.get(field, "") for field in fields} for row in rows)
 
 
 def load_base_csv(path: Path) -> tuple[list[dict[str, object]], list[str], dict[str, str]]:
@@ -999,6 +1050,7 @@ def main() -> None:
     parser.add_argument("--memory-summary", type=Path, default=Path("/raid5/zhiyangli/LLM-KnowledgeArena-Results/MEMORY_SUMMARY.md"))
     parser.add_argument("--results-root", type=Path, default=Path("/raid5/zhiyangli/LLM-KnowledgeArena-Results"))
     parser.add_argument("--base-data", type=Path, default=None, help="Use an existing plotted CSV as the data baseline.")
+    parser.add_argument("--token-components", type=Path, default=None, help="Use audited online/offline input+output totals and latency from a component inventory CSV.")
     parser.add_argument(
         "--no-artifact-overrides",
         action="store_true",
@@ -1021,16 +1073,22 @@ def main() -> None:
     methods = list(dict.fromkeys([*methods, "MAGMA", "Memory-R2"]))
     families.update({method: METHOD_FAMILIES[method] for method in ("MAGMA", "Memory-R2")})
     apply_artifact_overrides(rows, artifact_overrides)
+    if args.token_components is not None:
+        apply_token_components(rows, args.token_components)
     methods = grouped_method_order(methods)
     method_numbers = {method: index + 1 for index, method in enumerate(methods)}
     for row in rows:
         row["method_number"] = method_numbers[str(row["method"])]
-        row["prepare_input_tokens"] = prepare_input_tokens(
-            str(row["method"]), str(row["benchmark"])
-        )
-        row["total_input_tokens"] = int(row["input_tokens_total"]) + int(
-            row["prepare_input_tokens"]
-        )
+        if args.token_components is None:
+            row["prepare_input_tokens"] = prepare_input_tokens(
+                str(row["method"]), str(row["benchmark"])
+            )
+        if args.token_components is None:
+            row["online_total_tokens"] = int(row["input_tokens_total"])
+            row["offline_total_tokens"] = int(row["prepare_input_tokens"])
+            row["offline_status"] = "legacy_input_only"
+            row["total_tokens"] = int(row["input_tokens_total"]) + int(row["prepare_input_tokens"])
+            row["chart_display_tokens"] = row["total_tokens"]
     grouped = grouped_rows(rows, methods)
     mismatches = audit_memory_rows(rows, audited) if args.base_data is None else []
 
@@ -1048,7 +1106,7 @@ def main() -> None:
     legend_figure.savefig(paper_panels / "shared_method_legend_7b.png", dpi=240)
     plt.close(legend_figure)
 
-    for metric, directory_name in (("input_tokens_total", "input_tokens"), ("avg_latency_ms", "latency")):
+    for metric, directory_name in (("chart_display_tokens", "input_tokens"), ("avg_latency_ms", "latency")):
         panel_directory = paper_panels / directory_name
         panel_directory.mkdir(exist_ok=True)
         for benchmark, group in grouped.items():
@@ -1061,7 +1119,7 @@ def main() -> None:
     readme = [
         "# Numbered 7B inference-overhead figures",
         "",
-        f"The 20-method data baseline is loaded from {args.base_data if args.base_data is not None else args.summary}. MAGMA and Memory-R2 are appended from their current 7B metrics listed in the benchmark artifact registries; their answer-stage prompt tokens and average latency come from those metrics JSONs. Updated RAPTOR rows and the updated LoCoMo/MAB-LME RAT rows are read from the latest registered artifact Markdown files and their linked metrics JSONs. Token bars stack offline prepare-stage input tokens at the bottom and online inference input tokens above them, using prepare-stage values from latex-ustc/tables/prepare_token_overhead.tex; appendix values are rounded to 0.01M, including Mem0^g. Latencies above {LATENCY_CUTOFF_MS:,.0f} ms are clipped with break marks and their true values are annotated.",
+        f"The 22-method audited input+output token inventory is loaded from {args.token_components or 'the baseline input-only chart data'}. Where offline preparation usage is recorded, token bars stack its input+output tokens below online inference input+output tokens. Blank offline fields mean preparation tokens were not reported, not zero. The inventory also supplies mean inference latency; HotpotQA and 2Wiki MemGPT use current agent-loop data. Latencies above {LATENCY_CUTOFF_MS:,.0f} ms are clipped with break marks and their true values are annotated.",
         "",
         "Methods are grouped and numbered in Table 2 order: Non-Agentic RAG (#EDF5FB), Agentic RAG (#EBF7F5), Non-Agentic Memory (#FEFBF7), and Agentic Memory (#FCF9FD). The RAG backgrounds are 25%-tint and the LMEM backgrounds 8%-tint versions of the category-radar fill colors (#B7D5EE, #ADE0D5, #F4C899, #D7B9E7), respectively. A horizontal gap separates adjacent groups; each half of the gap inherits the neighboring group background, with no divider line or white seam. paper_panels_no_legend/ contains one standalone shared legend and the individual legend-free token/latency panels for LaTeX composition. The token and latency panels are intentionally kept separate so the paper layout can arrange two benchmarks per row. Standalone panels omit the y-axis title; LaTeX should add one shared title per row while retaining the numeric y-axis ticks.",
         "",

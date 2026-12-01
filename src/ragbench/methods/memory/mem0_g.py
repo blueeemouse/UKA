@@ -93,7 +93,7 @@ class Mem0GConfig:
     # Optional read-only Mem0 vector artifact.  This is deliberately distinct
     # from graph_state_mode: the artifact contains only FAISS/docstore/history
     # plus source provenance, whereas graph state remains in Neo4j.
-    vector_state_mode: str = "online"  # "online" or "load"
+    vector_state_mode: str = "online"  # "online", "load", or "load_native"
     vector_state_dir: str | None = None
     vector_state_collection_name: str | None = None
 
@@ -122,10 +122,48 @@ class Mem0GMemoryMethod(RAGMethod):
             raise ValueError("Mem0-G graph state modes require enable_graph=True")
         if self.config.graph_state_mode == "load" and self.config.loaded_graph_state is None:
             raise ValueError("graph_state_mode='load' requires loaded_graph_state")
-        if self.config.vector_state_mode not in {"online", "load"}:
+        if self.config.vector_state_mode not in {"online", "load", "load_native"}:
             raise ValueError(f"Unsupported Mem0-G vector_state_mode: {self.config.vector_state_mode!r}")
-        if self.config.vector_state_mode == "load" and not self.config.vector_state_dir:
-            raise ValueError("vector_state_mode='load' requires vector_state_dir")
+        if self.config.vector_state_mode in {"load", "load_native"} and not self.config.vector_state_dir:
+            raise ValueError("Vector loading requires vector_state_dir")
+        if self.config.vector_state_mode == "load_native" and self.config.graph_state_mode != "load":
+            raise ValueError("Native vector reuse requires graph_state_mode='load'")
+
+    def _load_native_vector_state(self, memory: Any, sample_id: str) -> str:
+        """Load trusted legacy Mem0-G files into a separate, disposable runtime.
+
+        vector_state_dir names a JSON mapping of sample IDs to original runtime
+        directories. Original FAISS, pickle, and SQLite files are never opened
+        for writing. Legacy runtime directories do not have snapshot manifests.
+        """
+        import faiss
+
+        mapping_path = Path(str(self.config.vector_state_dir))
+        mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
+        if not isinstance(mapping, dict) or sample_id not in mapping:
+            raise ValueError(f"Native vector mapping has no sample {sample_id!r}")
+        state_dir = Path(mapping[sample_id])
+        collection = self._vector_collection_name(self.config)
+        index_path = state_dir / "faiss" / f"{collection}.faiss"
+        store_path = state_dir / "faiss" / f"{collection}.pkl"
+        index = faiss.read_index(str(index_path))
+        with store_path.open("rb") as handle:
+            docstore, index_to_id = pickle.load(handle)
+        if index.d != self.config.memory_embedding_dim or index.ntotal == 0:
+            raise ValueError(f"Invalid or empty native FAISS index: {index_path}")
+        if not isinstance(docstore, dict) or not isinstance(index_to_id, dict):
+            raise ValueError(f"Invalid native vector docstore: {store_path}")
+        if len(index_to_id) != index.ntotal or any(v not in docstore for v in index_to_id.values()):
+            raise ValueError(f"Native vector index/docstore mismatch: {store_path}")
+        if any(str(v.get("sample_id", sample_id)) != sample_id for v in docstore.values()):
+            raise ValueError(f"Native vector sample mismatch: {store_path}")
+        memory.vector_store.index = index
+        memory.vector_store.docstore = docstore
+        memory.vector_store.index_to_id = index_to_id
+        self._source_map = {
+            str(k): [str(v["source_id"])] for k, v in docstore.items() if v.get("source_id")
+        }
+        return str(state_dir)
 
     def _vector_collection_name(self, config: Mem0GConfig) -> str:
         """Use the producer's FAISS collection name when loading Mem0 state."""
@@ -421,6 +459,9 @@ class Mem0GMemoryMethod(RAGMethod):
                 memory_dir=str(self._materialize_vector_state(state_dir, cache_key=sample_id)),
                 reset_on_init=False,
             )
+        if self.config.vector_state_mode == "load_native":
+            sample_dir = Path(self.config.memory_dir) / "native_runtime" / safe_graph_state_id(sample_id)
+            return replace(self.config, memory_dir=str(sample_dir), reset_on_init=False)
         if self.config.graph_state_mode == "legacy":
             return self.config
         sample_dir = Path(self.config.memory_dir) / "samples" / safe_graph_state_id(sample_id)
@@ -585,11 +626,13 @@ class Mem0GMemoryMethod(RAGMethod):
         self._close_memory_runtime()
 
         sample_id = sample.sample_id or sample.qid
-        vector_loaded = self.config.vector_state_mode == "load"
+        vector_loaded = self.config.vector_state_mode in {"load", "load_native"}
         if self.config.graph_state_mode == "load":
             self._ensure_graph_runtime()
             runtime_config = self._sample_runtime_config(sample_id, reset_on_init=True)
             self.memory = self._create_memory_runtime(runtime_config, enable_graph=False)
+            if self.config.vector_state_mode == "load_native":
+                self._load_native_vector_state(self.memory, sample_id)
         elif self.config.graph_state_mode == "build":
             runtime_config = self._sample_runtime_config(sample_id, reset_on_init=False)
             self.memory = self._create_memory_runtime(runtime_config, enable_graph=True)
@@ -619,7 +662,7 @@ class Mem0GMemoryMethod(RAGMethod):
                 "vector_reused": True,
                 "graph_reused": self.config.graph_state_mode == "load",
                 "graph_ingest_skipped": self.config.graph_state_mode == "load",
-                "vector_runtime_mode": "loaded_mem0_snapshot",
+                "vector_runtime_mode": "loaded_native_mem0_g" if self.config.vector_state_mode == "load_native" else "loaded_mem0_snapshot",
                 **self._prepare_usage_metadata(),
             }
             return

@@ -173,8 +173,8 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
         self._close_memory_runtime()
         sample_id = sample.sample_id or sample.qid
         vector_snapshot_dir: Path | None = None
-        vector_loaded = self.config.vector_state_mode == "load"
-        if vector_loaded:
+        vector_loaded = self.config.vector_state_mode in {"load", "load_native"}
+        if self.config.vector_state_mode == "load":
             vector_snapshot_dir = self._vector_snapshot_dir(sample)
             self._validate_vector_state(vector_snapshot_dir)
             self._load_vector_source_map(vector_snapshot_dir)
@@ -191,6 +191,8 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
                 runtime_config,
                 enable_graph=False,
             )
+            if self.config.vector_state_mode == "load_native":
+                vector_snapshot_dir = Path(self._load_native_vector_state(self.memory, sample_id))
         elif self.config.graph_state_mode == "build":
             self.memory = self._create_memory_runtime(
                 self._sample_runtime_config(sample_id, reset_on_init=False),
@@ -215,7 +217,7 @@ class Mem0GDocumentQAMethod(Mem0GMemoryMethod):
                 "vector_reused": True,
                 "graph_reused": self.config.graph_state_mode == "load",
                 "graph_ingest_skipped": self.config.graph_state_mode == "load",
-                "vector_runtime_mode": "loaded_mem0_snapshot",
+                "vector_runtime_mode": "loaded_native_mem0_g" if self.config.vector_state_mode == "load_native" else "loaded_mem0_snapshot",
                 **self._prepare_usage_metadata(),
             }
             return

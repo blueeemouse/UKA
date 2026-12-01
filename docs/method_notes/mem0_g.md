@@ -111,6 +111,78 @@ LOCOMO、MAB-LME 或 DocQA runner 上额外传入 `--allow-partial-graph-state`�
 状态门槛，不放宽 Neo4j 地址、dataset、sample/user namespace 覆盖校验，并会在启动时打印 warning。
 复用时 graph runtime 只读查询，vector runtime 仍按当前 run 重新建立，不会重新执行 graph ingest。
 
+### 2026-11-30：27B 推理复用 7B Mem0-G graph 与原生向量
+
+本次实验使用 `vector_state_mode: load_native`，按 sample ID 直接读取 7B Mem0-G 的 FAISS 和 pickle
+docstore，graph 从下文所列 Neo4j workspace 加载；不进行 memory 抽取或索引格式转换。八项配置及
+sample 到原始向量目录的映射位于 `results/mem0_g_7b_native/`，由
+`scripts/prepare_mem0_g_7b_native.py` 根据以下来源生成。该 results 目录被 Git 忽略，迁移工作区后须重建。
+
+| Benchmark | 7B 向量与图的来源 |
+|---|---|
+| HotpotQA | `mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_gpu7_build_20260915_v2` |
+| 2Wiki | `mem0_g__2wikimultihopqa-dev__qwen25-7b__graph-parallel-8010-8011__20261012-v3` |
+| Medical | `mem0_g_docqa_neo4j__graphrag_bench_medical__qwen2.5-7b-instruct__n1000__seed42__top5__20260918-1757` |
+| Novel | `mem0_g_docqa_neo4j__graphrag_bench_novel__qwen25-7b-instruct__n1000__seed42__top5__8011__isolated_20260919` |
+| MSRS-Story | `mem0_g_docqa__msrs_story__savegraph__8007`，2026-09-13 至 09-14 |
+| NQ-REAR | `mem0_g_docqa__nq_rear__savegraph__8007`，向量创建时间为 2026-09-14 至 09-16；manifest 保留同名 run ID，但旧文档标注 09-13，无法仅据此确认 graph 与当前向量完全同一批 |
+| LoCoMo | `mem0_g_neo4j__locomo__qwen25-7b__graphsave__8012__20260920` |
+| MAB-LME | 2026-09-21：s17/s18 graph rerun，s19 并行 worker 8012，s20/s21 repair v2；与下方 graph aggregate 的各 sample lineage 对应 |
+
+MAB-LME s18 graph 有一个 degraded batch；LoCoMo 和 NQ-REAR 的 graph manifest 也为 partial。
+对话向量的旧 runtime 未持久化 turn-level source map，回答推理可运行，但按 turn ID 的 evidence recall
+无法从本次复用 trace 可靠计算。`load_native` 只读取可信本地 pickle，不修改原始 vector 文件。
+
+本次实际 artifact 路径（`R=/raid5/zhiyangli/LLM-KnowledgeArena-Results`；`/samples/*` 表示逐样本目录）：
+
+| Benchmark | 原始向量目录 | graph data / manifest |
+|---|---|---|
+| HotpotQA | `$R/runtime/mem0_g_docqa_neo4j_hotpot_8012/mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_gpu7_build_20260915_v2/samples/*` | `/raid5/lhz/neo4j/mem0g-docqa-hotpot-8012/data`；`$R/graph_states/mem0_g_docqa_neo4j__hotpotqa__qwen25-7b__n1000__8012__isolated_gpu7_v2.json` |
+| 2Wiki | `$R/parallel/mem0_g__2wikimultihopqa-dev__qwen25-7b__graph-parallel-8010-8011__20261012-v3/worker-*/results/runtime/mem0_g_docqa_neo4j/*/samples/*` | `/raid5/lhz/neo4j/mem0g/2wikimultihopqa/qwen25-7b-parallel-8010-8011-v3/data`；`$R/graph_states/mem0_g__2wikimultihopqa-dev__qwen25-7b__graph-parallel-8010-8011__20261012-v3.json` |
+| Medical | `$R/runtime/mem0_g_docqa_neo4j/mem0_g_docqa_neo4j__graphrag_bench_medical__qwen2.5-7b-instruct__n1000__seed42__top5__20260918-1757` | `/raid5/lhz/neo4j/mem0g-graphrag-bench-medical-8011/data`；`$R/graph_states/mem0_g_docqa_neo4j__graphrag_bench_medical__qwen25-7b__n1000__8011__isolated_20260918.json` |
+| Novel | `$R/runtime/mem0_g_docqa_neo4j/mem0_g_docqa_neo4j__graphrag_bench_novel__qwen25-7b-instruct__n1000__seed42__top5__8011__isolated_20260919/samples/*` | `/raid5/lhz/neo4j/mem0g-graphrag-bench-novel-8011/data`；`$R/graph_states/mem0_g_docqa_neo4j__graphrag_bench_novel__qwen25-7b__n1000__8011__isolated_20260919.json` |
+| NQ-REAR | `$R/runtime/mem0_g_docqa_nq_rear_8007/mem0_g_docqa__nq_rear__savegraph__8007/samples/*` | `/raid5/lhz/neo4j/mem0g/nq-rear/qwen25-7b-8007/data`；同一父目录的 `graph_state.json` |
+| MSRS-Story | `$R/runtime/mem0_g_docqa_msrs_story_8007/mem0_g_docqa__msrs_story__savegraph__8007/samples/*` | `/raid5/lhz/neo4j/mem0g/msrs-story/qwen25-7b-8007/data`；同一父目录的 `graph_state.json` |
+| LoCoMo | `$R/runtime/mem0_g/mem0_g_neo4j__locomo__qwen25-7b__graphsave__8012__20260920/samples/*` | `/raid5/lhz/neo4j/mem0g/locomo/qwen25-7b-8012/data`；同一父目录的 `graph_state.json` |
+| MAB-LME | `$R/parallel/` 下 `mem0_g__mab_lme__qwen25-7b__graph-rerun-8007-tool__20260921`（s17/s18）、`mem0_g__mab_lme__qwen25-7b__graph-parallel__ports8007-8012__20260921/worker-8012-1`（s19）、`mem0_g__mab_lme__qwen25-7b__graph-repair-s20-s21__8007__20260921-v2`（s20/s21）的 `**/samples/*` | `/raid5/lhz/neo4j/mem0g/mab_lme/qwen25-7b-parallel-8007-8012/data`；同一父目录的 `graph_state_reuse_partial_all.json` |
+
+每份映射给出完整 sample 路径；运行配置保存 `vector_state_dir` 指向映射。正式 run 应另存映射副本和
+run ID，以免映射后来重建后影响来源追溯。
+
+2026-11-30 正式串行队列由 `scripts/run_mem0_g_27b_reuse_7b_native_queue.py` 启动，tmux session 为
+`mem0g27b_7bnative_20261130`。embedding 使用物理 GPU0，27B tool-call API 使用 8013；顺序为 LoCoMo、
+MAB-LME、HotpotQA、2Wiki、NQ-REAR、MSRS-Story、Medical、Novel。每项 run ID 为
+`mem0_g__<benchmark>__qwen35-27b__reuse-7b-native__8013__20261130`；使用不同 run ID，避免覆盖旧结果。
+配置及映射副本、逐任务日志、任务完成记录和包含进程启动的墙钟时间保存于
+`$R/artifacts/mem0_g_27b_reuse_7b_native_20261130/`；prediction、metrics、trace、metadata 仍在 `$R` 相应子目录。
+队列遇到进程错误、prepare 错误、prediction 错误或样本数不符会停止，不会静默继续。
+
+LoCoMo 与 MAB-LME 的正式 prediction 完成后，使用 `scripts/eval_memory_predictions.sh`（`.venv-eval`，
+Qwen2.5-7B-Instruct，分别为 8005 和 8006）执行 `--simplify`：
+
+| Benchmark | 题数 | 简化 EM / F1 | 详细报告（相对于 `$R/reports`） |
+|---|---:|---:|---|
+| LoCoMo C1–C4 | 1,540 | 9.48 / 22.50 | `mem0_g__locomo__qwen35-27b__reuse-7b-native__8013__20261130.memory_eval.json` |
+| MAB-LME | 300 | 23.33 / 39.21 | `mem0_g__mab_lme__qwen35-27b__reuse-7b-native__8013__20261130.memory_eval.json` |
+
+评估包含标准 lexical 和 semantic 指标；完整命令与环境见各 JSON 的 `eval` 字段。两个报告均覆盖全部题目，
+简化答案均非空。简化器遇到请求异常或空回复会回退到原回答且不记录独立错误，因此不能据报告证明每次
+simplify API 调用都成功。
+
+#### 与 2026-10 旧 27B 结果的差异核查
+
+旧 run 使用 7B graph + **27B Mem0 向量**，本次使用 7B graph + **7B Mem0-G 向量**；两者不是相同的
+prepare artifact。LoCoMo 的旧/新原始 F1 为 45.20/21.26，简化 F1 为 48.64/22.50；MAB-LME 的旧/新原始
+F1 为 44.45/37.66，简化 F1 为 46.97/39.21。两个 run 分别逐项匹配 1540/1540 和 300/300 个问题、
+gold 与 qid。两轮复用同一路径 graph，问题 prompt 中的 graph relations 分别有 1517/1540 和 287/300 题
+完全一致；这是对记录内容的比较，不证明 graph 数据在两次运行之间绝对不可变。
+
+LoCoMo 的 7B/27B 向量分别包含 5,113/12,523 条记忆，MAB-LME 为 16,167/26,468 条。新 run 的 15,400
+条 LoCoMo 检索记录和 3,000 条 MAB-LME 检索记录均可按 ID 在选中的 7B 原始 docstore 中找到且文本一致；
+该检查未证明 top-k 排序和所有语义内容均正确。LoCoMo 对照 smoke 中，native 直接加载与 JSON 转换版在
+2/2 题中返回同序、相同文本的向量记忆。旧 Mem0 和本次 Mem0-G 的向量提取代码版本也不同，不能把分数差异
+单独归因于构建模型大小。证据支持检索记忆内容/覆盖差异是重要解释，但不构成严格控制实验的因果证明。
+
 ### 2026-10-11：27B answer + 7B graph + 27B vector artifact
 
 本轮目标是只做 Qwen3.5-27B 推理：Neo4j graph 继续使用已构建的 7B graph，向量记忆使用纯 27B Mem0
