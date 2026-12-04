@@ -304,7 +304,7 @@
 | ReAct / RAT | [react.py](../src/ragbench/methods/agentic/react.py)、[rat.py](../src/ragbench/methods/process/rat.py) |
 | RAPTOR | [run_raptor_eval.py](../scripts/run_raptor_eval.py) |
 | GraphRAG 当前查询修复 | [retained-entity runner](../runs/graphrag_retained_full_20260921/run.py) |
-| InstructRAG / DRAG | [主表适配器](../runs/agentic_suite_20260918/adapters.py)、[InstructRAG](../src/ragbench/methods/agentic/instructrag.py)、[DRAG](../src/ragbench/methods/agentic/drag.py) |
+| InstructRAG / DRAG | [主表适配器](../runs/agentic_suite_20260918/adapters.py)、[InstructRAG](../src/ragbench/methods/classic/instructrag.py)、[DRAG](../src/ragbench/methods/agentic/drag.py) |
 | ETC | [etc.py](../src/ragbench/methods/agentic/etc.py)、[批次说明](etc_suite_20260919.md) |
 | 22 个方法逐数据集结果来源 | [主表审计索引](../runs/summary_sync_20260922/results.json) |
 | 本说明使用的安全参数摘录与来源路径 | [main_table_methods_provenance.json](main_table_methods_provenance.json) |

@@ -4,6 +4,10 @@
 
 ## InstructRAG / EFS：已核对的历史行为
 
+- 论文分类：InstructRAG baseline 属于 non-agentic RAG；IR-PR、IR-FR 和 EFS
+  属于 agentic RAG。基线位于 `methods/classic/instructrag.py`，三个控制变体
+  位于 `methods/agentic/instructrag_controlled.py`。
+
 - 主表 InstructRAG 适配器与 I05、I06、I07 实验共用 agentic suite 样本准备逻辑。
 - 同一语料的 BM25 索引按 corpus hash 在方法对象内部缓存；不同语料或不同
   worker 分别构建，缓存淘汰或进程退出后可能重新构建。
@@ -17,6 +21,25 @@
 实验工作区，**不是**集成仓库中的正式依赖。原始运行的配对方式和指标口径
 应保留在复现记录中，不能仅通过改写 runner 追溯性地改变。
 
+## InstructRAG 类关系与待确认问题
+
+- 历史主表实际运行类是 `runs/agentic_suite_20260918/adapters.py` 中的
+  `CachedICL`，它继承早期 `InstructRAGICL` 并加入 BM25 语料缓存、提示长度
+  修正和长答案配置。历史主表 worker 直接创建 `CachedICL`。
+- 后来的 `PublishedICL` 是为实例实验整理的主表基线兼容实现；实例的
+  `ControlledInstructRAG` 继承它。旧兼容脚本针对 HotpotQA、NQ-REAR 和
+  Medical 部分样本核对过检索与 prompt；不等于全量模型输出验证。
+- 当前整理后，non-agentic baseline 使用 `methods/classic/instructrag.py` 的
+  `InstructRAGICL`，三个 agentic 实例使用 `ControlledInstructRAG` 的
+  `planned`、`feedback`、`adaptive` 模式。前述历史类名不再作为独立方法。
+- 本次整理前后做过单题对照：使用真实 tokenizer、BM25 和模拟模型响应，
+  比较了 baseline 的检索、索引缓存、prompt、调用和输出，以及三个实例的
+  调用与结果；均一致。未做真实模型端到端或全量 benchmark 等价验证。
+- 待与合作者确认：历史主表及实例各数据集使用的最终运行脚本、模型和
+  prompts；特别是 27B 实验曾额外调整 assistant prefix。之后用相同样本、
+  参数和语料实际运行整理前后版本，比较检索、prompt、原始输出、指标和
+  成本；相同请求的生成波动与历史配对缓存应单独说明。
+
 ## InstructRAG / EFS：待讨论
 
 1. **数据共享接口。** 基线与实例原则上共享样本、语料及检索范围。现有
@@ -27,7 +50,9 @@
    其余数据集以及模型输入与输出仍需核对。
 2. **运行入口与串行执行。** 当前整理方向是 baseline、IR-PR、IR-FR 和 EFS
    都可作为独立方法运行，先支持串行，优先复用项目已有的 `run_method` 和
-   benchmark pipeline。需要保留每题预测、错误、trace、语料来源及 token 成本。
+   benchmark pipeline。InstructRAG 系列现通过 `create_instructrag_method`
+   分别构造，并使用共享 `run_method` 串行执行；当前仍为初步入口，
+   需要继续核对准备失败处理、数据适配及成本统计。
 3. **IR-FR / EFS 配对机制。** 历史上配对并复用同题完全相同请求是有意义的，
    可以减少生成波动，便于比较。当前先支持各方法独立运行；后续再决定配对
    是否作为可选模式，或 IR-FR 与 EFS 的正式对照是否必须配对。无论选择哪种，

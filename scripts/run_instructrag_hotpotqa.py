@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
 from ragbench.data.loaders.hotpotqa import load_hotpotqa
-from ragbench.methods.agentic.instructrag import InstructRAGICL
+from ragbench.methods.classic.instructrag import InstructRAGICL
 from ragbench.pipelines.run_method import run_method
 
 def main():

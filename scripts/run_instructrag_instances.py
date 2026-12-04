@@ -1,37 +1,38 @@
-"""Paired smoke/evaluation runner; every worker owns its mutable method instances."""
+"""Run InstructRAG baseline and controlled instances independently, serially."""
 from __future__ import annotations
+
 import argparse
-import dataclasses
 import hashlib
 import json
 import sys
-import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT/'src'), str(ROOT)]
-from ragbench.data.instructrag_suite import load, COUNTS
-from ragbench.metrics.em_f1 import best_score
+sys.path[:0] = [str(ROOT / 'src'), str(ROOT)]
+from ragbench.data.instructrag_suite import COUNTS, load
+from ragbench.pipelines.run_method import run_method
 
-MODES = {'baseline':None, 'i05':'planned', 'i06':'feedback', 'i07':'adaptive'}
+VARIANTS = ('baseline', 'i05', 'i06', 'i07')
 
 
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument('--config', type=Path, required=True, help='YAML paths for models, demonstrations, and datasets')
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--config', type=Path, required=True, help='YAML model, demonstrations and dataset paths')
     p.add_argument('--datasets', nargs='+', choices=list(COUNTS), default=['hotpotqa'])
-    p.add_argument('--instances', nargs='+', choices=list(MODES), default=list(MODES))
-    p.add_argument('--n', type=int, default=3)
-    p.add_argument('--ports', nargs='+', type=int, default=[7010,7011,7012])
+    p.add_argument('--instances', nargs='+', choices=VARIANTS, default=list(VARIANTS))
+    p.add_argument('--n', type=int, default=3, help='First N questions per dataset')
+    p.add_argument('--ports', nargs='+', type=int, default=[7010], help='One local endpoint port (serial runner)')
     p.add_argument('--output-dir', type=Path, required=True)
     p.add_argument('--model')
     p.add_argument('--repo')
     p.add_argument('--demos')
-    a = p.parse_args()
-    if a.n < 1: p.error('--n must be positive')
+    a = p.parse_args(argv)
+    if a.n < 1 or len(a.ports) != 1:
+        p.error('--n must be positive and exactly one --ports value is required')
+    if len(set(a.datasets)) != len(a.datasets) or len(set(a.instances)) != len(a.instances):
+        p.error('datasets and instances must not contain duplicates')
     import yaml
-    config = yaml.safe_load(a.config.read_text())
+    config = yaml.safe_load(a.config.read_text(encoding='utf-8'))
     if not isinstance(config, dict) or not isinstance(config.get('datasets'), dict):
         p.error('config must contain a datasets mapping')
     a.model = a.model or config.get('model')
@@ -39,68 +40,45 @@ def main():
     a.demos = a.demos or config.get('demos')
     if not all((a.model, a.repo, a.demos)):
         p.error('model, instructrag_repo and demos are required in config or CLI')
-    from ragbench.methods.agentic.instructrag_controlled import PublishedICL, ControlledInstructRAG
-    a.output_dir.mkdir(parents=True, exist_ok=False)
-    import torch
-    torch.set_num_threads(1)
-    samples = {ds:load(ds, config['datasets'], n_samples=a.n) for ds in a.datasets}
-    manifest = {ds:[dict(qid=s.qid, question=s.question, corpus_hash=s.metadata['corpus_hash']) for s in ss] for ds,ss in samples.items()}
-    hashes = {str(path.relative_to(ROOT)):hashlib.sha256(path.read_bytes()).hexdigest() for path in [Path(__file__),ROOT/'src/ragbench/methods/agentic/instructrag.py',ROOT/'src/ragbench/methods/agentic/instructrag_controlled.py',ROOT/'src/ragbench/data/instructrag_suite.py']}
-    (a.output_dir/'manifest.json').write_text(json.dumps(dict(config=vars(a), samples=manifest, code_hashes=hashes), default=str, ensure_ascii=False, indent=2))
-    # Initialize sequentially: upstream dynamic imports write module globals.
-    workers = []
-    for port in a.ports:
-        methods = {}
-        for long in {ds.startswith('graphrag-bench') or ds=='msrs-story' for ds in samples}:
-            for instance in a.instances:
-                kwargs = dict(repo=a.repo, demos_path=a.demos, base_url=f'http://127.0.0.1:{port}/v1', model=a.model, long=long)
-                methods[instance,long] = (PublishedICL(**kwargs) if instance=='baseline' else ControlledInstructRAG(**kwargs, mode=MODES[instance]))
-        workers.append((port,methods))
-    jobs = [(ds,s,instance) for ds,ss in samples.items() for s in ss for instance in a.instances]
-    started = time.perf_counter()
-    def work(lane):
-        port,methods = workers[lane]
-        records = []
-        with (a.output_dir/f'worker_{port}.jsonl').open('x') as f:
-            for ds,s,instance in jobs[lane::len(workers)]:
-                method = methods[instance,ds.startswith('graphrag-bench') or ds=='msrs-story']
-                start = time.perf_counter()
-                error,trace,pred = None,None,''
-                try:
-                    method.prepare_sample(s)
-                    answer,tr = method.answer(s.to_query())
-                    pred,trace = answer.text,dataclasses.asdict(tr)
-                    assert pred.strip()
-                    assert all(d.doc_id in {x.doc_id for x in s.context_docs} for d in tr.retrieved_docs)
-                except Exception as exc:
-                    error = repr(exc)
-                    trace = dict(extra=dict(events=method.events))
-                em,f1 = best_score(pred,s.answers)
-                row = dict(dataset=ds, instance=instance, qid=s.qid, question=s.question,
-                           answers=s.answers, prediction=pred, em=em, f1=f1, error=error,
-                           port=port, latency_ms=(time.perf_counter()-start)*1000, trace=trace)
-                f.write(json.dumps(row, ensure_ascii=False, default=str)+'\n'); f.flush()
-                records.append(row)
-                print(ds,instance,s.qid,'error='+str(error),flush=True)
-        return records
-    with ThreadPoolExecutor(max_workers=len(workers)) as pool:
-        rows = [r for group in pool.map(work,range(len(workers))) for r in group]
-    summary = []
-    for ds in samples:
-        for instance in a.instances:
-            group = [r for r in rows if r['dataset']==ds and r['instance']==instance]
-            events = [e for r in group for e in r['trace'].get('extra',{}).get('events',[])]
-            summary.append(dict(dataset=ds, instance=instance, n=len(group), errors=sum(r['error'] is not None for r in group),
-                em=100*sum(r['em'] for r in group)/len(group), f1=100*sum(r['f1'] for r in group)/len(group),
-                avg_latency_ms=sum(r['latency_ms'] for r in group)/len(group),
-                prompt_tokens=sum((e.get('usage') or {}).get('prompt_tokens',0) for e in events),
-                completion_tokens=sum((e.get('usage') or {}).get('completion_tokens',0) for e in events),
-                controller_calls=sum(e['stage']=='controller' for e in events),
-                searches=sum(e['stage']=='retrieval' for e in events),
-                unknown_usage_calls=sum(e['stage'] in {'controller','reader'} and e.get('usage') is None for e in events)))
-    result = dict(wall_seconds=time.perf_counter()-started, summary=summary)
-    (a.output_dir/'metrics.json').write_text(json.dumps(result, indent=2))
-    print(json.dumps(result, indent=2))
-    if any(r['error'] for r in rows): raise SystemExit(1)
+    from ragbench.methods.agentic.instructrag_controlled import create_instructrag_method
 
-if __name__ == '__main__': main()
+    a.output_dir.mkdir(parents=True, exist_ok=False)
+    samples = {ds: load(ds, config['datasets'], n_samples=a.n) for ds in a.datasets}
+    paths = [Path(__file__), ROOT / 'src/ragbench/data/instructrag_suite.py',
+             ROOT / 'src/ragbench/methods/classic/instructrag.py',
+             ROOT / 'src/ragbench/methods/agentic/instructrag_controlled.py',
+             ROOT / 'src/ragbench/pipelines/run_method.py']
+    manifest = {'config': vars(a), 'config_sha256': hashlib.sha256(a.config.read_bytes()).hexdigest(),
+                'demos_sha256': hashlib.sha256(Path(a.demos).read_bytes()).hexdigest(),
+                'code_hashes': {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
+                                for path in paths},
+                'samples': {ds: [{'qid': sample.qid, 'corpus_hash': sample.metadata['corpus_hash']}
+                                 for sample in rows] for ds, rows in samples.items()},
+                'execution': 'independent serial runs; no cross-method response cache',
+                'metric_protocol': 'raw QA EM/F1; answer simplification not included'}
+    (a.output_dir / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2, default=str) + '\n')
+    summary = []
+    failures = 0
+    for ds, rows in samples.items():
+        for variant in a.instances:
+            method = create_instructrag_method(
+                variant, repo=a.repo, demos_path=a.demos,
+                base_url=f'http://127.0.0.1:{a.ports[0]}/v1', model=a.model,
+                long=ds.startswith('graphrag-bench') or ds == 'msrs-story',
+            )
+            run_id = f'instructrag_{variant}__{ds}'
+            metrics = run_method(method, rows, a.output_dir, run_id)
+            predictions = [json.loads(line) for line in
+                           (a.output_dir / 'predictions' / f'{run_id}.jsonl').read_text().splitlines() if line.strip()]
+            errors = sum(bool(row.get('error')) for row in predictions)
+            failures += errors
+            summary.append({'dataset': ds, 'variant': variant, 'run_id': run_id,
+                            'n_errors': errors, 'metrics': metrics})
+            print(ds, variant, json.dumps(metrics, ensure_ascii=False), flush=True)
+    (a.output_dir / 'suite_summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n')
+    if failures:
+        raise SystemExit(1)
+
+
+if __name__ == '__main__':
+    main()

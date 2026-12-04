@@ -1,5 +1,7 @@
 # I05–I07：InstructRAG-ICL 实验与代码设计
 
+> 当前代码整理：主表 InstructRAG 基线位于 `src/ragbench/methods/classic/instructrag.py` 的 `InstructRAGICL`；三个控制变体仍由 `src/ragbench/methods/agentic/instructrag_controlled.py` 的 `ControlledInstructRAG` 实现。下方 `PublishedICL`、旧文件路径和 `runs/` 名称是 2026-09-22 的历史记录。
+
 状态：2026-09-22，已完成代码实现及 smoke：单题 4 条、小批量 96 条全部成功。详见 [测试报告](../runs/instructrag_instances_smoke_20260922/REPORT.md)。下文保留设计依据；实际接口为 `format_reader_prompt()` / `generate_from_prompt()`，`PublishedICL` 提供主表兼容适配，`ControlledInstructRAG` 提供三个模式。
 
 ## 1. 要回答什么问题

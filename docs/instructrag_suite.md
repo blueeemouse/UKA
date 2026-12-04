@@ -12,8 +12,12 @@ python scripts/run_instructrag_instances.py --config /path/to/instructrag.yaml \
   --ports 7010 --output-dir /path/to/new/output
 ```
 
-The output directory must not already exist. The services at the configured
-ports must expose an OpenAI-compatible completion endpoint. The upstream reader,
+The output directory must not already exist. The serial runner accepts one
+local port and uses the shared `run_method` pipeline. Each selected variant is
+constructed and run independently; choose only `--instances i07` to run EFS
+alone. Predictions, traces and metrics are written under their standard
+subdirectories, with one run ID per dataset and variant. The service at the
+configured port must expose an OpenAI-compatible completion endpoint. The upstream reader,
 its tokenizer, BM25S, PyYAML, PyTorch, model, datasets and demonstrations must
 be installed or obtained separately. The 2Wiki demonstration file used in the
 historical run has SHA-256
@@ -27,7 +31,7 @@ full LoCoMo (1,540), MAB-LME (300), NQ-REAR (1,000), and HotpotQA
 and corpus hashes. The remaining datasets,
 model calls and full end-to-end outputs still require equivalence checks.
 
-This small runner executes variants independently; it is not a replacement for
+This runner uses raw QA EM/F1 and executes variants independently; it is not a replacement for
 the original full paired experiment runner. The historical full runner reused
 identical I06/I07 model responses per question, supported resume, and tracked
 logical versus physical token costs separately. Its memory evaluation used a
