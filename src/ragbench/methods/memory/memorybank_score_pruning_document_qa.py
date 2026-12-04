@@ -29,7 +29,6 @@ class MemoryBankScorePruningDocumentQAConfig(MemoryBankDocumentQAConfig):
     selection_method: str = "cumulative"
     cumulative_mass: float = 0.85
     score_temperature: float = 0.05
-    fixed_evidence_k: int | None = None
     memory_snapshot_mode: Literal["off", "save", "load"] = "off"
     memory_snapshot_dir: str | None = None
 

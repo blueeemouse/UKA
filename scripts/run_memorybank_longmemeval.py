@@ -215,7 +215,10 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> int:
+def main(*, method_class=None, config_class=None, data_loader=None) -> int:
+    method_class = method_class or MemoryBankMemoryMethod
+    config_class = config_class or MemoryBankConfig
+    data_loader = data_loader or load_longmemeval
     args = _parse_args()
     experiment_path = Path(args.config).resolve()
     experiment = _load_yaml(experiment_path)
@@ -293,7 +296,7 @@ def main() -> int:
     torch_seed_info = _set_torch_seed(seed)
 
     print(f"Loading LongMemEval samples from {dataset_config['path']}")
-    samples = load_longmemeval(
+    samples = data_loader(
         dataset_config["path"], n_samples=dataset_config.get("n_samples")
     )
     print(f"Loaded {len(samples)} samples")
@@ -304,8 +307,8 @@ def main() -> int:
     answer_llm = LocalVLLMClient(**llm_config)
 
     print(f"Initializing MemoryBank method")
-    method = MemoryBankMemoryMethod(
-        config=MemoryBankConfig(**method_config), answer_llm=answer_llm
+    method = method_class(
+        config=config_class(**method_config), answer_llm=answer_llm
     )
 
     print(f"Running benchmark: run_id={run_id}")

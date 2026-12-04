@@ -76,7 +76,6 @@ p_i=\frac{\exp((s_i-\max_j s_j)/\tau)}
 | `cumulative`（默认） | 达到 `cumulative_mass` 的最短前缀 |
 | `entropy` | score 权重熵对应的有效支持集大小 `ceil(exp(H))` |
 | `gini` | 根据权重不均衡程度决定保留比例 |
-| `fixed` | `fixed_evidence_k`，用于同预算对照 |
 
 ## 效率实现
 

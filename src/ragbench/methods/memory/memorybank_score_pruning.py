@@ -34,10 +34,9 @@ class MemoryBankScorePruningConfig(MemoryBankConfig):
     raw_top_k: int | None = None
     min_evidence_k: int = 1
     max_evidence_k: int | None = None
-    selection_method: str = "cumulative"  # cumulative | entropy | gini | fixed
+    selection_method: str = "cumulative"  # cumulative | entropy | gini
     cumulative_mass: float = 0.85
     score_temperature: float = 0.05
-    fixed_evidence_k: int | None = None
     memory_snapshot_mode: Literal["off", "save", "load"] = "off"
     memory_snapshot_dir: str | None = None
 
@@ -97,12 +96,9 @@ def select_evidence_prefix(
         # (G -> 1) retain few.  This is a deterministic budget rule, not a label.
         selected = int(math.ceil(n_candidates * (1.0 - gini)))
         reason = "gini_concentration"
-    elif method == "fixed":
-        selected = int(config.fixed_evidence_k or maximum)
-        reason = "fixed_budget"
     else:
         raise ValueError(
-            "selection_method must be one of cumulative, entropy, gini, fixed; "
+            "selection_method must be one of cumulative, entropy, gini; "
             f"got {config.selection_method!r}"
         )
 

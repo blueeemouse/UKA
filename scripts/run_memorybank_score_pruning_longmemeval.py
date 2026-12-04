@@ -10,9 +10,10 @@ from ragbench.methods.memory.memorybank_score_pruning import (
 )
 
 
-baseline_runner.MemoryBankMemoryMethod = MemoryBankScorePruningMemoryMethod
-baseline_runner.MemoryBankConfig = MemoryBankScorePruningConfig
-
-
 if __name__ == "__main__":
-    raise SystemExit(baseline_runner.main())
+    raise SystemExit(
+        baseline_runner.main(
+            method_class=MemoryBankScorePruningMemoryMethod,
+            config_class=MemoryBankScorePruningConfig,
+        )
+    )
