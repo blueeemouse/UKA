@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -15,6 +14,7 @@ from ..core.types import Document, Sample
 from ..llm.base import LLMClient
 from ..metrics.em_f1 import aggregate, best_score
 from ..metrics.llm_as_judge import llm_as_a_judge
+from ._serialization import json_default as _json_default
 
 
 def _doc_to_dict(d: Document) -> dict[str, Any]:
@@ -24,14 +24,6 @@ def _doc_to_dict(d: Document) -> dict[str, Any]:
         "score": d.score,
         "text": d.text[:1000],  # cap to keep traces readable
     }
-
-
-def _json_default(o: Any) -> Any:
-    if is_dataclass(o):
-        return asdict(o)
-    if hasattr(o, "__dict__"):
-        return o.__dict__
-    return str(o)
 
 
 def run_method(

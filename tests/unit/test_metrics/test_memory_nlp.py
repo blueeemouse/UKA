@@ -4,6 +4,7 @@ import sys
 import types
 
 from ragbench.metrics import memory_nlp
+import pytest
 
 
 class _FakeF1:
@@ -41,3 +42,22 @@ def test_bert_score_metrics_reuses_one_scorer(monkeypatch) -> None:
         (["gold one"], ["prediction one"], False),
         (["gold two"], ["prediction two"], False),
     ]
+
+
+def test_memory_lexical_em_f1_uses_normalized_count_based_qa(monkeypatch):
+    monkeypatch.setattr(memory_nlp, "_tokenize", lambda text: text.lower().split())
+    monkeypatch.setattr(memory_nlp, "meteor_score", lambda *args: 0.0)
+    metrics = memory_nlp.lexical_metrics("Red red!", "red")
+    assert metrics["exact_match"] == 0.0
+    assert metrics["f1"] == pytest.approx(2 / 3)
+
+
+def test_memory_em_f1_selects_best_reference_independently_of_semantics(monkeypatch):
+    monkeypatch.setattr(memory_nlp, "lexical_metrics", lambda prediction, gold: {"exact_match": 0.0, "f1": 0.0})
+    monkeypatch.setattr(memory_nlp, "semantic_metrics", lambda prediction, gold, model: {"similarity": 1.0 if gold == "other" else 0.0})
+    monkeypatch.setattr(memory_nlp, "bert_score_metrics", lambda prediction, gold: {})
+    result = memory_nlp.score_prediction("The red", ["red", "other"], include_lexical=True,
+                                         include_semantic=True, semantic_model="fake")
+    assert result["best_gold"] == "other"
+    assert result["lexical"]["exact_match"] == 1.0
+    assert result["lexical"]["f1"] == 1.0

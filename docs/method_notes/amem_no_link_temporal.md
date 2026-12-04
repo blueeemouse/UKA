@@ -450,3 +450,27 @@ This instance intentionally does not implement temporal fact versioning,
 invalidation, temporal filtering, or temporal reranking. Those would be
 separate follow-up additions. The current experiment isolates the effect of
 adding normalized temporal information to an otherwise fixed no-link reader.
+
+## Unified QA EM/F1 re-score (2026-12-01)
+
+The saved simplified answers were re-scored with
+`src/ragbench/metrics/em_f1.py::best_score`, using the count-based token F1
+and normalized exact match. These values supersede the EM/F1 values in the
+original run table above; saved answers were reused without another
+simplification call. LoCoMo includes categories 1-4; MAB-LME includes all 300
+questions.
+
+| Variant | Benchmark | n | EM | F1 |
+| --- | --- | ---: | ---: | ---: |
+| TCR (linked A-MEM temporal reader) | LoCoMo | 1,540 | 17.01 | 37.07 |
+| TCR (linked A-MEM temporal reader) | MAB-LME | 300 | 24.33 | 36.97 |
+| TCR average-direct (No-Link calibrated) | LoCoMo | 1,540 | 19.22 | 41.41 |
+| TCR average-direct (No-Link calibrated) | MAB-LME | 300 | 23.33 | 36.82 |
+| TCR + A-Mem prompt | LoCoMo | 1,540 | 16.62 | 33.86 |
+| TCR per-query direct | LoCoMo | 1,540 | 18.70 | 40.63 |
+| TCR + A-Mem prompt | MAB-LME | 300 | 20.67 | 33.46 |
+| TCR per-query direct | MAB-LME | 300 | 25.67 | 37.98 |
+
+Detailed per-question results and the cross-method summary are in
+`/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/rescored_20261201/memory_instances/`
+and `metrics/tcr_rsr_ssr_simplified_qa_em_f1_rescore_20261201_complete_v2.json`.

@@ -6,7 +6,6 @@ import json
 import time
 from collections.abc import Iterable
 from contextlib import suppress
-from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any
 
@@ -15,24 +14,7 @@ from tqdm import tqdm
 from ..core.method import RAGMethod
 from ..core.types import Document, Query, Sample, Trace
 from .prepare_tracking import prepare_with_metadata
-
-
-def _doc_to_dict(document: Document) -> dict[str, Any]:
-    return {
-        "doc_id": document.doc_id,
-        "title": document.title,
-        "score": document.score,
-        "text": document.text[:1000],
-        "metadata": document.metadata,
-    }
-
-
-def _json_default(obj: Any) -> Any:
-    if is_dataclass(obj):
-        return asdict(obj)
-    if hasattr(obj, "__dict__"):
-        return obj.__dict__
-    return str(obj)
+from ._serialization import document_to_dict as _doc_to_dict, json_default as _json_default
 
 
 def _qa_query(sample: Sample, qa: dict[str, Any], qa_index: int) -> Query:

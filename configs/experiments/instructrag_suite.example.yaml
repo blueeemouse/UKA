@@ -1,0 +1,13 @@
+# Copy this file outside the repository and set local paths before running.
+model: /path/to/Qwen2.5-7B-Instruct
+instructrag_repo: /path/to/InstructRAG
+demos: /path/to/2Wiki/demos.json
+datasets:
+  hotpotqa: /path/to/HotpotQA/distractor/validation-00000-of-00001.parquet
+  twowiki_root: /path/to/2WikiMultihopQA
+  nq_questions: /path/to/HippoRAG2/nq_rear.json
+  nq_corpus: /path/to/HippoRAG2/nq_rear_corpus.json
+  graphrag_root: /path/to/GraphRAG-Bench
+  msrs_root: /path/to/MSRS/data
+  locomo: /path/to/locomo/data/locomo10.json
+  mab_lme: /path/to/MemoryAgentBench/data/longmemeval_s.jsonl

@@ -68,16 +68,22 @@ def _long_form_score(prediction: str, gold: str) -> dict[str, float]:
     }
 
 
-def _long_form_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
+def _long_form_metrics(
+    rows: list[dict[str, Any]], *, reference_policy: str = "first"
+) -> dict[str, Any]:
+    if reference_policy not in {"first", "best_rouge_l"}:
+        raise ValueError(f"Unsupported long-form reference policy: {reference_policy}")
     keys = ("rouge_l", "token_precision", "token_recall", "pred_tokens", "gold_tokens")
     buckets: dict[str, dict[str, list[float]]] = {"overall": {key: [] for key in keys}}
     for row in rows:
         bucket = str(row.get("type") or "unknown")
         buckets.setdefault(bucket, {key: [] for key in keys})
-        score = _long_form_score(
-            str(row.get("prediction") or ""),
-            str((row.get("gold_answers") or [""])[0]),
-        )
+        golds = row.get("gold_answers") or [""]
+        if reference_policy == "first":
+            golds = golds[:1]
+        scores = [_long_form_score(str(row.get("prediction") or ""), str(g)) for g in golds]
+        # Other descriptive fields are from the reference with maximum ROUGE-L.
+        score = max(scores, key=lambda item: item["rouge_l"])
         for key in keys:
             buckets["overall"][key].append(score[key])
             buckets[bucket][key].append(score[key])
@@ -86,6 +92,7 @@ def _long_form_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
         return sum(values) / len(values) if values else 0.0
 
     return {
+        "long_form_reference_policy": reference_policy,
         "long_form": {key: mean(values) for key, values in buckets["overall"].items()},
         "long_form_by_type": {
             bucket: {key: mean(values) for key, values in scores.items()}
@@ -104,6 +111,7 @@ def run_document_qa_global_benchmark(
     *,
     progress: bool = True,
     corpus_scope: str = "subset",
+    long_form_reference_policy: str = "first",
 ) -> dict[str, Any]:
     """Prepare one shared corpus, then answer every sample query.
 
@@ -112,6 +120,8 @@ def run_document_qa_global_benchmark(
     ``run_document_qa_benchmark`` remains the per-sample lifecycle used by
     question-local datasets such as HotpotQA, TriviaQA, 2Wiki, and FRAMES.
     """
+    if long_form_reference_policy not in {"first", "best_rouge_l"}:
+        raise ValueError(f"Unsupported long-form reference policy: {long_form_reference_policy}")
     output = Path(output_dir)
     predictions_dir = output / "predictions"
     traces_dir = output / "traces"
@@ -301,6 +311,6 @@ def run_document_qa_global_benchmark(
             "inference_total_tokens": prompt_tokens_total + completion_tokens_total,
         }
     )
-    metrics.update(_long_form_metrics(prediction_rows))
+    metrics.update(_long_form_metrics(prediction_rows, reference_policy=long_form_reference_policy))
     metrics_path.write_text(json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8")
     return metrics

@@ -57,3 +57,27 @@ MAB-LME 相对普通 Mem0（14.33% / 26.30%、1,282.58 input token/题、205.00 
 |---|---:|---:|---:|
 | LoCoMo C1–C4 | +1.28 pp | -457,090 (-30.3%) | +13.5 ms (+8.5%) |
 | MAB-LME | -0.31 pp | -120,278 (-31.3%) | +17.2 ms (+8.4%) |
+
+## Unified QA EM/F1 re-score (2026-12-01)
+
+The saved simplified answers were re-scored with
+`src/ragbench/metrics/em_f1.py::best_score`, using normalized exact match and
+count-based token F1. These values supersede the EM/F1 values in the earlier
+run table; saved answers were reused without another simplification call.
+
+| Benchmark | n | EM | F1 |
+| --- | ---: | ---: | ---: |
+| LoCoMo (categories 1-4) | 1,540 | 14.87 | 33.33 |
+| MAB-LME | 300 | 16.33 | 23.25 |
+
+The direct-truncation control (`mem0_rerank_truncate`, top-6 dense results with
+the reranker disabled) was also re-scored from its saved simplified answers:
+
+| Benchmark | n | EM | F1 |
+| --- | ---: | ---: | ---: |
+| LoCoMo (categories 1-4) | 1,540 | 11.82 | 27.15 |
+| MAB-LME | 300 | 16.33 | 23.24 |
+
+Detailed per-question results and the cross-method summary are in
+`/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/rescored_20261201/memory_instances/`
+and `metrics/tcr_rsr_ssr_simplified_qa_em_f1_rescore_20261201_complete_v2.json`.

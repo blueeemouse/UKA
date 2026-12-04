@@ -11,8 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'src'), str(ROOT)]
-from runs.agentic_suite_20260918.data import load, COUNTS
-from ragbench.methods.agentic.instructrag_controlled import PublishedICL, ControlledInstructRAG
+from ragbench.data.instructrag_suite import load, COUNTS
 from ragbench.metrics.em_f1 import best_score
 
 MODES = {'baseline':None, 'i05':'planned', 'i06':'feedback', 'i07':'adaptive'}
@@ -20,22 +19,33 @@ MODES = {'baseline':None, 'i05':'planned', 'i06':'feedback', 'i07':'adaptive'}
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument('--config', type=Path, required=True, help='YAML paths for models, demonstrations, and datasets')
     p.add_argument('--datasets', nargs='+', choices=list(COUNTS), default=['hotpotqa'])
     p.add_argument('--instances', nargs='+', choices=list(MODES), default=list(MODES))
     p.add_argument('--n', type=int, default=3)
     p.add_argument('--ports', nargs='+', type=int, default=[7010,7011,7012])
     p.add_argument('--output-dir', type=Path, required=True)
-    p.add_argument('--model', default='/raid5/zhiyangli/model/Qwen2.5-7B-Instruct')
-    p.add_argument('--repo', default='/raid5/zhiyangli/CompareMethod/InstructRAG')
-    p.add_argument('--demos', default=str(ROOT/'runs/instructrag_smoke_20260918/author_data/demos.json'))
+    p.add_argument('--model')
+    p.add_argument('--repo')
+    p.add_argument('--demos')
     a = p.parse_args()
     if a.n < 1: p.error('--n must be positive')
+    import yaml
+    config = yaml.safe_load(a.config.read_text())
+    if not isinstance(config, dict) or not isinstance(config.get('datasets'), dict):
+        p.error('config must contain a datasets mapping')
+    a.model = a.model or config.get('model')
+    a.repo = a.repo or config.get('instructrag_repo')
+    a.demos = a.demos or config.get('demos')
+    if not all((a.model, a.repo, a.demos)):
+        p.error('model, instructrag_repo and demos are required in config or CLI')
+    from ragbench.methods.agentic.instructrag_controlled import PublishedICL, ControlledInstructRAG
     a.output_dir.mkdir(parents=True, exist_ok=False)
     import torch
     torch.set_num_threads(1)
-    samples = {ds:load(ds)[:a.n] for ds in a.datasets}
+    samples = {ds:load(ds, config['datasets'], n_samples=a.n) for ds in a.datasets}
     manifest = {ds:[dict(qid=s.qid, question=s.question, corpus_hash=s.metadata['corpus_hash']) for s in ss] for ds,ss in samples.items()}
-    hashes = {str(path.relative_to(ROOT)):hashlib.sha256(path.read_bytes()).hexdigest() for path in [Path(__file__),ROOT/'src/ragbench/methods/agentic/instructrag.py',ROOT/'src/ragbench/methods/agentic/instructrag_controlled.py',ROOT/'runs/agentic_suite_20260918/data.py']}
+    hashes = {str(path.relative_to(ROOT)):hashlib.sha256(path.read_bytes()).hexdigest() for path in [Path(__file__),ROOT/'src/ragbench/methods/agentic/instructrag.py',ROOT/'src/ragbench/methods/agentic/instructrag_controlled.py',ROOT/'src/ragbench/data/instructrag_suite.py']}
     (a.output_dir/'manifest.json').write_text(json.dumps(dict(config=vars(a), samples=manifest, code_hashes=hashes), default=str, ensure_ascii=False, indent=2))
     # Initialize sequentially: upstream dynamic imports write module globals.
     workers = []

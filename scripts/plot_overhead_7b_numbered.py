@@ -1033,6 +1033,12 @@ def load_base_csv(path: Path) -> tuple[list[dict[str, object]], list[str], dict[
         for raw in csv.DictReader(handle):
             row = dict(raw)
             row["method_number"] = int(str(row["method_number"]))
+            if "input_tokens_total" not in row:
+                row["input_tokens_total"] = row.get(
+                    "online_total_tokens", row.get("online_input_tokens", "0")
+                )
+            if "prepare_input_tokens" not in row:
+                row["prepare_input_tokens"] = row.get("offline_total_tokens") or 0
             row["input_tokens_total"] = int(float(str(row["input_tokens_total"])))
             row["avg_latency_ms"] = float(str(row["avg_latency_ms"]))
             methods_by_number[row["method_number"]] = str(row["method"])

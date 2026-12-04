@@ -74,10 +74,9 @@ def load_msrs_story(
 ) -> list[Sample]:
     """Load MSRS-Story queries against one shared chapter corpus.
 
-    ``Sample.answers`` contains the four reference summaries supplied by
-    MSRS.  The selected global document-QA runner currently scores the first
-    reference for its lightweight long-form metric; all references remain in
-    ``metadata`` for a future multi-reference evaluator.
+    ``Sample.answers`` contains the reference summaries supplied by MSRS.
+    The document-QA entry point selects the maximum ROUGE-L across references
+    for MSRS-Story; QA EM/F1 also take their maxima independently.
     """
     root = Path(root)
     corpus_documents = load_msrs_story_corpus(root)

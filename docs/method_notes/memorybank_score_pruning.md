@@ -322,10 +322,18 @@ MSRS 使用与 baseline 相同的 `answer_max_tokens=1024`。运行
 `memorybank_score_pruning_docqa__msrs_story__qwen25-7b-instruct__top5_rho85_save_8010_20261010`
 完成 260/260（0 error），并保存 shared-corpus artifact。
 
+2026-12-01 按与主表相同的 all-reference 口径重评：每题使用原始 `prediction`，分别对四个
+`gold_answers` 计算 EM、F1 和 ROUGE-L，再对每项指标独立取最大值。F1 使用 main 分支
+`ragbench.metrics.em_f1.best_score`；ROUGE-L 使用小写、标点归一化后的 token LCS F1。
+SSR 得到 F1 **25.04%**、ROUGE-L **17.54%**。固定 top-5 MemoryBank 的同口径结果为
+25.56% / 17.74%；按表内四舍五入后的展示值相减，SSR 分别低 0.52 / 0.20 个百分点。原始预测：
+`/raid5/zhiyangli/LLM-KnowledgeArena-Results/predictions/memorybank_score_pruning_docqa__msrs_story__qwen25-7b-instruct__top5_rho85_save_8010_20261010.jsonl`；
+逐题报告：`/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/msrs_story_rescore_20261201/ssr_memorybank_score_pruning_msrs_all_gold_rescore.json`。
+
 | 指标 | 固定 top-5 MemoryBank | Score pruning | 变化 |
 |---|---:|---:|---:|
 | F1 | 25.56% | 25.04% | -0.52 pp |
-| ROUGE-L | 15.13% | 15.04% | -0.09 pp |
+| ROUGE-L（all-reference） | 17.74% | 17.54% | -0.20 pp |
 | prompt tokens | 490,828 | 370,734 | **-24.5%** |
 | completion tokens | 37,873 | 37,451 | -1.1% |
 | 平均 inference latency | 1,656.2 ms | 1,612.8 ms | **-2.6%** |
@@ -406,3 +414,18 @@ NQ-REAR、GraphRAG-Bench Novel、LOCOMO）；其余四项均是第二快。上�
 > 6.401 条 evidence，导致其 token 和 latency 均高于固定 top-5 baseline。该 run
 > `memorybank_score_pruning_docqa__nq_rear__qwen25-7b-instruct__artifact_save_8008_20261008`
 > 只保留为 artifact-build / 调试记录，不能作为效率对照或主结果引用。
+
+## 统一 QA EM/F1 重算（2026-12-01）
+
+使用已保存的简化答案，通过
+`src/ragbench/metrics/em_f1.py::best_score` 重算规范化 EM 和计数型 token
+F1；没有重新生成或简化答案。以下结果覆盖本文件早先记录的简化 EM/F1。
+
+| Benchmark | n | EM | F1 |
+| --- | ---: | ---: | ---: |
+| LoCoMo（categories 1-4） | 1,540 | 15.78 | 33.37 |
+| MAB-LME | 300 | 20.00 | 30.00 |
+
+逐题结果及三类实例的汇总位于
+`/raid5/zhiyangli/LLM-KnowledgeArena-Results/reports/rescored_20261201/memory_instances/`
+和 `metrics/tcr_rsr_ssr_simplified_qa_em_f1_rescore_20261201_complete_v2.json`。

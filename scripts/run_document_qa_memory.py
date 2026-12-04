@@ -617,6 +617,7 @@ def main() -> int:
             output_dir,
             run_id,
             corpus_scope=scope,
+            long_form_reference_policy=("best_rouge_l" if dataset_loader == "msrs_story" else "first"),
         )
     else:
         metrics = run_document_qa_benchmark(method, samples, output_dir, run_id)

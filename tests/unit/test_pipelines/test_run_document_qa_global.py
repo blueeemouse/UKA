@@ -70,3 +70,22 @@ def test_global_runner_prepares_and_cleans_once(tmp_path: Path):
     assert metadata_rows[0]["sample_id"] == "medical::corpus"
     assert "long_form" in metrics
     assert metrics["long_form"]["rouge_l"] == 1.0
+
+
+def test_global_runner_msrs_uses_best_reference_without_changing_default(tmp_path: Path):
+    docs = [Document(doc_id="d1", text="shared context")]
+    sample = Sample(qid="q1", question="one", answers=["wrong reference", "answer"], context_docs=docs)
+    corpus = Sample(qid="corpus", question="", answers=[], context_docs=docs)
+    default = run_document_qa_global_benchmark(
+        _CountingMethod(), [sample], corpus, tmp_path / "default", "run", progress=False
+    )
+    msrs = run_document_qa_global_benchmark(
+        _CountingMethod(), [sample], corpus, tmp_path / "msrs", "run", progress=False,
+        long_form_reference_policy="best_rouge_l",
+    )
+    assert default["long_form_reference_policy"] == "first"
+    assert default["long_form"]["rouge_l"] == 0.0
+    assert msrs["long_form_reference_policy"] == "best_rouge_l"
+    assert msrs["long_form"]["rouge_l"] == 1.0
+    assert default["qa"] == msrs["qa"]
+    assert msrs["qa"]["em"] == msrs["qa"]["f1"] == 1.0

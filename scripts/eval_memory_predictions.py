@@ -21,6 +21,7 @@ from tqdm import tqdm
 
 from ragbench.metrics.memory_nlp import average_dicts, check_nltk_resources, score_prediction
 from ragbench.metrics.answer_simplify import AnswerSimplifier
+from ragbench.metrics.em_f1 import best_score
 
 
 DEFAULT_SEMANTIC_MODEL = "/raid5/zhiyangli/model/Qwen3-Embedding-0.6B"
@@ -328,7 +329,7 @@ def main() -> int:
         # --- raw metrics: reuse from existing report, or compute fresh ---
         existing = existing_raw.get(key)
         if existing is not None:
-            raw_lexical = existing.get("metrics", {}).get("lexical", {})
+            raw_lexical = dict(existing.get("metrics", {}).get("lexical", {}))
             raw_semantic = existing.get("metrics", {}).get("semantic", {})
             best_gold = existing.get("best_gold")
         else:
@@ -340,6 +341,10 @@ def main() -> int:
             raw_lexical = raw.get("lexical", {})
             raw_semantic = raw.get("semantic", {})
             best_gold = raw.get("best_gold")
+
+        # Existing reports can contain historical set-F1. Recompute these two
+        # fields from the saved answer and all references on every run.
+        raw_lexical["exact_match"], raw_lexical["f1"] = best_score(pred_text, gold_answers)
 
         # --- simplified metrics ---
         simple_lexical: dict[str, float] | None = None
@@ -396,6 +401,7 @@ def main() -> int:
             "invocation": _invocation(),
             "environment": _eval_environment(),
             "metrics": {
+                "em_f1_protocol": "ragbench.metrics.em_f1.best_score; per-metric maximum over references",
                 "lexical": [
                     "exact_match",
                     "f1",

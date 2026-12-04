@@ -1,8 +1,7 @@
 """NLP metrics for memory benchmark answer evaluation.
 
-The metric set mirrors the deterministic part of Memory-in-the-LLM-Era's
-LOCOMO evaluation: token/set F1, ROUGE, BLEU, METEOR, and sentence embedding
-cosine similarity. LLM-judge metrics are intentionally kept out of this module
+EM and F1 use the shared QA protocol. Other metrics include ROUGE, BLEU,
+METEOR, and sentence embedding cosine similarity. LLM-judge metrics are kept out of this module
 so they can be run as a separate evaluation stage.
 """
 
@@ -17,6 +16,8 @@ from nltk.translate.meteor_score import meteor_score
 from rouge_score import rouge_scorer
 from scipy.spatial.distance import cosine
 from sentence_transformers import SentenceTransformer
+
+from .em_f1 import best_score
 
 
 _sentence_model_name: str | None = None
@@ -60,18 +61,6 @@ def _tokenize(text: str) -> list[str]:
     return nltk.word_tokenize(str(text).lower())
 
 
-def _set_f1(prediction_tokens: list[str], gold_tokens: list[str]) -> float:
-    prediction_set = set(prediction_tokens)
-    gold_set = set(gold_tokens)
-    if not prediction_set or not gold_set:
-        return 0.0
-    precision = len(prediction_set & gold_set) / len(prediction_set)
-    recall = len(prediction_set & gold_set) / len(gold_set)
-    if precision + recall == 0:
-        return 0.0
-    return 2 * precision * recall / (precision + recall)
-
-
 def lexical_metrics(prediction: str, gold: str) -> dict[str, float]:
     prediction = str(prediction or "")
     gold = str(gold or "")
@@ -94,9 +83,10 @@ def lexical_metrics(prediction: str, gold: str) -> dict[str, float]:
         for name, weights in bleu_weights.items()
     }
 
+    em, f1 = best_score(prediction, [gold])
     return {
-        "exact_match": float(prediction.strip().lower() == gold.strip().lower()),
-        "f1": _set_f1(prediction_tokens, gold_tokens),
+        "exact_match": em,
+        "f1": f1,
         "meteor": meteor_score([gold_tokens], prediction_tokens) if gold_tokens and prediction_tokens else 0.0,
         "rouge1_f": rouge_scores["rouge1"].fmeasure,
         "rouge2_f": rouge_scores["rouge2"].fmeasure,
@@ -162,6 +152,10 @@ def score_prediction(
             best_value = selector
             best = metrics
 
+    if include_lexical and gold_answers:
+        # QA EM and F1 select their best references independently, even when
+        # other metrics select a reference by semantic similarity.
+        best["lexical"]["exact_match"], best["lexical"]["f1"] = best_score(prediction, gold_answers)
     return best
 
 

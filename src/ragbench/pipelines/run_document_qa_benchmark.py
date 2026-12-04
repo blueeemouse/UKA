@@ -6,7 +6,6 @@ import json
 import time
 from collections.abc import Iterable
 from contextlib import suppress
-from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any
 
@@ -16,24 +15,7 @@ from ..core.method import RAGMethod
 from ..core.types import Document, Query, Sample, Trace
 from ..metrics.em_f1 import aggregate, best_score
 from .prepare_tracking import prepare_with_metadata
-
-
-def _json_default(value: Any) -> Any:
-    if is_dataclass(value):
-        return asdict(value)
-    if hasattr(value, "__dict__"):
-        return value.__dict__
-    return str(value)
-
-
-def _document_to_dict(document: Document) -> dict[str, Any]:
-    return {
-        "doc_id": document.doc_id,
-        "title": document.title,
-        "score": document.score,
-        "text": document.text[:1000],
-        "metadata": document.metadata,
-    }
+from ._serialization import document_to_dict as _document_to_dict, json_default as _json_default
 
 
 def _trace_token_totals(trace: Trace | None) -> tuple[int, int]:
