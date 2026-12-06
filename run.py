@@ -169,6 +169,47 @@ for method in INSTRUCTRAG_VARIANTS:
     for benchmark in INSTRUCTRAG_BENCHMARKS:
         RUNS[(method, benchmark)] = ("run_instructrag_instances.py", "instructrag_suite.example.yaml")
 
+# These three RAG methods have per-benchmark main-table experiment records in
+# docs/main_table_methods_provenance.json, including resolved configs. Their
+# shared config-driven runners preserve the method-specific model and protocol.
+for benchmark, config in {
+    "locomo": "reasonrag_locomo.yaml",
+    "mab_lme": "reasonrag_mab_lme.yaml",
+    "hotpotqa": "reasonrag_docqa_hotpotqa.yaml",
+    "nq_rear": "reasonrag_docqa_nq_rear.yaml",
+    "twowikimultihopqa": "reasonrag_docqa_2wikimultihopqa.yaml",
+    "graphrag_bench_medical": "reasonrag_docqa_graphrag_bench_medical.yaml",
+    "graphrag_bench_novel": "reasonrag_docqa_graphrag_bench_novel.yaml",
+    "msrs_story": "reasonrag_docqa_msrs_story.yaml",
+}.items():
+    RUNS[("reasonrag", benchmark)] = ("run_reasonrag_memory.py", config)
+
+for benchmark, config in {
+    "locomo": "search_r1_locomo.yaml",
+    "mab_lme": "search_r1_mab_lme.yaml",
+    "hotpotqa": "search_r1_docqa_hotpotqa.yaml",
+    "nq_rear": "search_r1_docqa_nq_rear.yaml",
+    "twowikimultihopqa": "search_r1_docqa_2wikimultihopqa.yaml",
+    "graphrag_bench_medical": "search_r1_docqa_graphrag_bench_medical_obs500.yaml",
+    "graphrag_bench_novel": "search_r1_docqa_graphrag_bench_novel_obs500.yaml",
+    # The main-table run used gen2048 with the standard 500-token observation
+    # budget. The obs2048 YAML is a diagnostic variant, not the table run.
+    "msrs_story": "search_r1_docqa_msrs_story.yaml",
+}.items():
+    RUNS[("search_r1", benchmark)] = ("run_search_r1_memory.py", config)
+
+for benchmark, config in {
+    "locomo": "stepsearch_locomo.yaml",
+    "mab_lme": "stepsearch_mab_lme.yaml",
+    "hotpotqa": "stepsearch_docqa_hotpotqa.yaml",
+    "nq_rear": "stepsearch_docqa_nq_rear.yaml",
+    "twowikimultihopqa": "stepsearch_docqa_2wikimultihopqa.yaml",
+    "graphrag_bench_medical": "stepsearch_docqa_graphrag_bench_medical.yaml",
+    "graphrag_bench_novel": "stepsearch_docqa_graphrag_bench_novel.yaml",
+    "msrs_story": "stepsearch_docqa_msrs_story.yaml",
+}.items():
+    RUNS[("stepsearch", benchmark)] = ("run_stepsearch_memory.py", config)
+
 
 
 def main(argv: list[str] | None = None) -> int:

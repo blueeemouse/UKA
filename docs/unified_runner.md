@@ -74,12 +74,24 @@ available only for LOCOMO/MAB-LME and requires the corresponding
 `candidate_counts_path` artifact; `--fresh-memory` rebuilds the memory but
 does not generate this comparison metadata.
 
-Main-table RAG methods in `docs/main_table_methods_provenance.json` have
-historical result records, but many records do not identify a committed
-experiment YAML and several were launched by benchmark-specific scripts with
-different model, corpus and dependency settings. They should be registered
-only after those exact invocations are reconstructed. The existing
-`run_graphrag_bench.py` is not a substitute for all eight benchmark protocols.
+The unified entry point currently registers three RAG families with all eight
+main-table benchmark records and matching resolved experiment configs:
+
+| Method | Registered benchmarks | Protocol detail retained |
+|---|---|---|
+| ReasonRAG | all eight | DPO checkpoint, top-3 retrieval; MSRS long-form; conversation category scope |
+| Search-R1 | all eight | v0.3 checkpoint; GraphRAG-Bench obs500; MSRS gen2048 with the standard obs500 budget |
+| StepSearch | all eight | StepSearch-7B checkpoint; benchmark-specific service ports; MSRS long-form |
+
+The Search-R1 MSRS observation-length diagnostic (`*_obs2048.yaml`) is not the
+main-table run and is intentionally not selected by the registry. Other
+main-table RAG families have result records, but their exact configs and
+invocations are not yet reconstructed in this workspace. In particular, the
+Naive/Rerank/SubQuery/Adaptive records do not point to saved config snapshots;
+their historical suite launcher is absent. Keep them out of the registry until
+their model, corpus, dependency and run settings can be tied to the actual
+records. The existing `run_graphrag_bench.py` is not a substitute for all
+eight benchmark protocols.
 
 InstructRAG baseline and IR-PR/IR-FR/EFS currently run independently through
 `run_instructrag_instances.py`; this does not reproduce the historical paired
