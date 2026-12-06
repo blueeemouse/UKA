@@ -102,8 +102,18 @@ def _make_run_id(
     return f"{method_name}__{dataset_name}__{model_name}__n{n_samples}__seed{seed}__{top_part}__{stamp}"
 
 
-def _load_samples(dataset: dict[str, Any]):
+def _load_samples(dataset: dict[str, Any], data_root: str | None = None):
     config = dict(dataset["config"])
+    if data_root:
+        old_root = Path("/raid5/zhiyangli/benchmark")
+        new_root = Path(data_root).expanduser()
+        for key, value in list(config.items()):
+            if isinstance(value, str):
+                candidate = Path(value)
+                try:
+                    config[key] = str(new_root / candidate.relative_to(old_root))
+                except ValueError:
+                    pass
     loader = str(config.pop("loader"))
     if loader == "hotpotqa":
         return load_hotpotqa(config["path"], n_samples=config.get("n_samples"))
@@ -184,6 +194,7 @@ def _ensure_unique_sample_ids(samples: list[Sample]) -> None:
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True)
+    parser.add_argument("--data-root", help="Rebase historical /benchmark paths under this directory")
     parser.add_argument("--n-samples", type=int)
     parser.add_argument(
         "--sample-start",
@@ -203,6 +214,8 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--llm-model")
     parser.add_argument("--memory-llm-base-url")
     parser.add_argument("--memory-llm-model")
+    parser.add_argument("--memory-embedding-base-url")
+    parser.add_argument("--letta-base-url")
     parser.add_argument("--manager-llm-base-url")
     parser.add_argument("--manager-llm-model")
     parser.add_argument(
@@ -290,6 +303,10 @@ def main() -> int:
         method_config["memory_llm_base_url"] = args.memory_llm_base_url
     if args.memory_llm_model and "memory_llm_model" in config_field_names:
         method_config["memory_llm_model"] = args.memory_llm_model
+    if args.memory_embedding_base_url and "memory_embedding_base_url" in config_field_names:
+        method_config["memory_embedding_base_url"] = args.memory_embedding_base_url
+    if args.letta_base_url and "letta_base_url" in config_field_names:
+        method_config["letta_base_url"] = args.letta_base_url
     if args.manager_llm_base_url and "manager_base_url" in config_field_names:
         method_config["manager_base_url"] = args.manager_llm_base_url
     if args.manager_llm_model and "manager_model" in config_field_names:
@@ -323,7 +340,7 @@ def main() -> int:
     output_dir = Path(args.output_dir or experiment.get("output_dir") or ROOT / "results")
     method_name = str(method_config.get("method_name") or method_payload["name"])
     dataset_name = str(experiment.get("dataset_name") or dataset_payload["name"])
-    samples = list(_load_samples(dataset_payload))
+    samples = list(_load_samples(dataset_payload, args.data_root))
     _ensure_unique_sample_ids(samples)
     if args.max_context_docs is not None:
         if args.max_context_docs <= 0:

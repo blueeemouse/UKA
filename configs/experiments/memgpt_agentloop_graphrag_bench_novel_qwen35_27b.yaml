@@ -7,6 +7,8 @@ method:
     memory_embedding_base_url: http://localhost:7999/v1
 dataset:
   ref: configs/datasets/graphrag_bench_novel.yaml
+  overrides:
+    corpus_scope: subset
 llm:
   ref: configs/models/qwen35-27b-vllm.yaml
 embedder:

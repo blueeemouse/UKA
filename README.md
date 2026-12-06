@@ -1,5 +1,13 @@
 # LLM-KnowledgeArena 🏟️
 
+## 投稿实验统一入口
+
+当前投稿实验入口及已核验的路由、MemGPT agent-loop 范围、用户路径配置和
+快照 build/load 说明见 [`docs/unified_runner.md`](docs/unified_runner.md)。
+首次配置时复制 `configs/user.example.yaml` 并按本机环境修改；不要直接把
+示例中的占位路径用于正式运行。当前入口按已核验的 runner 和配置注册组合，
+主表 RAG baseline 中尚未还原正式调用方式的组合不会被推断为已支持。
+
 > **LLM-KnowledgeArena** is a systematic, multi-dimensional evaluation framework designed to benchmark **External Knowledge Storage Substrates** for Large Language Models (LLMs).
 
 Moving beyond simple retrieval accuracy, this "Arena" lets different knowledge storage paradigms compete and cooperate under a **Unified Design Space**. Inspired by advanced RAG taxonomies, we decouple and evaluate three core categories of **Knowledge Substrates** across the entire system lifecycle:

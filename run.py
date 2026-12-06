@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Run supported experiments through their existing benchmark runners."""
+from __future__ import annotations
+
+import argparse
+import shlex
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent
+
+# Only combinations whose existing runner and experiment config have been
+# checked belong here. Adding a name does not imply that other pairs work.
+RUNS = {
+    ("mem0", "locomo"): ("run_mem0_locomo.py", "mem0_locomo.yaml"),
+    ("mem0", "mab_lme"): ("run_mem0_longmemeval.py", "mem0_mab_lme.yaml"),
+    ("memorybank", "locomo"): ("run_memorybank_locomo.py", "memorybank_locomo.yaml"),
+    ("memorybank", "mab_lme"): ("run_memorybank_longmemeval.py", "memorybank_mab_lme.yaml"),
+    ("memorybank", "hotpotqa"): ("run_document_qa_memory.py", "memorybank_docqa_hotpotqa.yaml"),
+    ("ssr", "locomo"): ("run_memorybank_score_pruning_locomo.py", "memorybank_score_pruning_locomo.yaml"),
+    ("ssr", "mab_lme"): ("run_memorybank_score_pruning_longmemeval.py", "memorybank_score_pruning_mab_lme.yaml"),
+    ("ssr", "hotpotqa"): ("run_document_qa_memory.py", "memorybank_score_pruning_docqa_hotpotqa.yaml"),
+}
+
+# Formal MemGPT/Letta results used the paper-aligned agent loop and the eight
+# per-benchmark Qwen3.5-27B experiment files below. Scope and sample defaults
+# live in the dataset/experiment YAMLs (see docs/unified_runner.md).
+MEMGPT_AGENTLOOP = {
+    "locomo": "memgpt_agentloop_locomo_qwen35_27b.yaml",
+    "mab_lme": "memgpt_agentloop_mab_lme_qwen35_27b.yaml",
+    "hotpotqa": "memgpt_agentloop_hotpotqa_qwen35_27b.yaml",
+    "nq_rear": "memgpt_agentloop_nq_rear_qwen35_27b.yaml",
+    "twowikimultihopqa": "memgpt_agentloop_2wiki_qwen35_27b.yaml",
+    "graphrag_bench_medical": "memgpt_agentloop_graphrag_bench_medical_qwen35_27b.yaml",
+    "graphrag_bench_novel": "memgpt_agentloop_graphrag_bench_novel_qwen35_27b.yaml",
+    "msrs_story": "memgpt_agentloop_msrs_story_qwen35_27b.yaml",
+}
+for benchmark, filename in MEMGPT_AGENTLOOP.items():
+    runner = ("run_memgpt_letta_locomo.py" if benchmark == "locomo" else
+              "run_memgpt_letta_longmemeval.py" if benchmark == "mab_lme" else
+              "run_document_qa_memory.py")
+    RUNS[("memgpt", benchmark)] = (runner, filename)
+
+# TCR is the A-MEM temporal variant. Keep it distinct from the separate
+# no-link temporal experiment, which is outside this paper-entry scope.
+for benchmark in ("locomo", "mab_lme"):
+    suffix = "locomo" if benchmark == "locomo" else "mab_lme"
+    RUNS[("tcr", benchmark)] = (
+        "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_longmemeval.py",
+        f"amem_temporal_snapshot_load_{suffix}.yaml",
+    )
+for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
+                  "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
+    RUNS[("tcr", benchmark)] = (
+        "run_document_qa_memory.py", f"amem_temporal_docqa_{benchmark}.yaml"
+    )
+for benchmark in ("locomo", "mab_lme"):
+    RUNS[("tcr_amem_prompt", benchmark)] = (
+        "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_longmemeval.py",
+        f"amem_temporal_amem_prompt_snapshot_load_{benchmark}.yaml",
+    )
+for benchmark, suffix in (("locomo", "locomo"), ("mab_lme", "mab_lme")):
+    RUNS[("tcr_no_link", benchmark)] = (
+        "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_longmemeval.py",
+        f"amem_no_link_temporal_snapshot_load_{suffix}.yaml",
+    )
+    RUNS[("tcr_no_link_per_query", benchmark)] = (
+        "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_longmemeval.py",
+        f"amem_no_link_temporal_per_query_snapshot_load_{suffix}.yaml",
+    )
+for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
+                  "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
+    RUNS[("tcr_no_link", benchmark)] = (
+        "run_document_qa_memory.py", f"amem_no_link_temporal_docqa_{benchmark}.yaml"
+    )
+
+# Conversation benchmark runners retain their method-specific lifecycle.
+for method, runner_prefix in (
+    ("amem", "amem"), ("memochat", "memochat"),
+    ("memoryos", "memoryos"), ("mem0_g", "mem0_g"),
+    ("zep", "zep"),
+):
+    RUNS[(method, "locomo")] = (
+        f"run_{runner_prefix}_locomo.py", f"{runner_prefix}_locomo.yaml"
+    )
+    RUNS[(method, "mab_lme")] = (
+        f"run_{runner_prefix}_longmemeval.py", f"{runner_prefix}_mab_lme.yaml"
+    )
+
+# The document-QA runner dispatches by the method class and dataset loader in
+# each existing experiment config. Retain each benchmark-specific config.
+for method, prefix in (("amem", "amem_docqa"),
+                       ("memochat", "memochat_docqa"),
+                       ("memoryos", "memoryos_docqa"),
+                       ("mem0", "mem0_docqa"),
+                       ("memorybank", "memorybank_docqa"),
+                       ("ssr", "memorybank_score_pruning_docqa")):
+    for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa", "graphrag_bench_medical",
+                      "graphrag_bench_novel", "msrs_story"):
+        RUNS[(method, benchmark)] = (
+            "run_document_qa_memory.py", f"{prefix}_{benchmark}.yaml"
+        )
+
+
+# Zep has a dedicated asynchronous runner. Mem0-G's 2Wiki and MSRS
+# configurations have distinct historical filenames and Neo4j settings.
+for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
+                  "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
+    RUNS[("zep", benchmark)] = ("run_zep_document_qa.py", f"zep_docqa_{benchmark}.yaml")
+    config = {
+        "hotpotqa": "mem0_g_docqa_neo4j_hotpotqa.yaml",
+        "twowikimultihopqa": "mem0_g_docqa_neo4j_twowikimultihopqa.yaml",
+        "msrs_story": "mem0_g_docqa_msrs_story_8007.yaml",
+    }.get(benchmark, f"mem0_g_docqa_{benchmark}.yaml")
+    RUNS[("mem0_g", benchmark)] = ("run_document_qa_memory.py", config)
+
+
+# Reuse the existing variant-aware runners and experiment settings for RSR.
+# Some load-mode configurations require saved snapshots.
+for benchmark, suffix in (("locomo", "locomo"), ("mab_lme", "longmemeval")):
+    RUNS[("rsr", benchmark)] = (
+        f"run_mem0_{suffix}.py",
+        {"locomo": "mem0_rerank_locomo_qwen25_7b_snapshot_build_8008.yaml",
+         "mab_lme": "mem0_rerank_mab_lme_qwen25_7b_snapshot_build_8010.yaml"}[benchmark],
+    )
+for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
+                  "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
+    rsr_config = {
+        "hotpotqa": "mem0_docqa_rerank_hotpotqa_qwen25_7b_snapshot_build_8010.yaml",
+        "twowikimultihopqa": "mem0_docqa_rerank_twowikimultihopqa_qwen25_7b_snapshot_build_8010.yaml",
+    }.get(benchmark, f"mem0_docqa_rerank_{benchmark}_qwen25_7b_snapshot_load.yaml")
+    RUNS[("rsr", benchmark)] = ("run_document_qa_memory.py", rsr_config)
+
+# RSR's truncate control answers from the direct top-k prefix of the same Mem0
+# state. Keep it separately addressable from reranking.
+RUNS[("rsr_truncate", "locomo")] = (
+    "run_mem0_locomo.py", "mem0_rerank_truncate_locomo_qwen25_7b_snapshot_load_8008.yaml"
+)
+RUNS[("rsr_truncate", "mab_lme")] = (
+    "run_mem0_longmemeval.py", "mem0_rerank_truncate_mab_lme_qwen25_7b_snapshot_load_8010.yaml"
+)
+for benchmark, filename in {
+    "hotpotqa": "mem0_docqa_truncate_hotpotqa_qwen25_7b_snapshot_load_8010.yaml",
+    "nq_rear": "mem0_docqa_truncate_nq_rear_qwen25_7b_snapshot_load_8008.yaml",
+    "twowikimultihopqa": "mem0_docqa_truncate_twowikimultihopqa_qwen25_7b_snapshot_load_8010.yaml",
+    "graphrag_bench_medical": "mem0_docqa_truncate_graphrag_bench_medical_qwen25_7b_snapshot_load_8008.yaml",
+    "graphrag_bench_novel": "mem0_docqa_truncate_graphrag_bench_novel_qwen25_7b_snapshot_load_8008.yaml",
+    "msrs_story": "mem0_docqa_truncate_msrs_story_qwen25_7b_snapshot_load_8008.yaml",
+}.items():
+    RUNS[("rsr_truncate", benchmark)] = ("run_document_qa_memory.py", filename)
+
+
+INSTRUCTRAG_BENCHMARKS = {
+    "locomo": "locomo", "mab_lme": "mab-lme",
+    "hotpotqa": "hotpotqa", "nq_rear": "nq-rear",
+    "twowikimultihopqa": "2wikimultihopqa",
+    "graphrag_bench_medical": "graphrag-bench-medical",
+    "graphrag_bench_novel": "graphrag-bench-novel",
+    "msrs_story": "msrs-story",
+}
+INSTRUCTRAG_VARIANTS = {
+    "instructrag": "baseline", "ir_pr": "i05", "ir_fr": "i06", "efs": "i07",
+}
+for method in INSTRUCTRAG_VARIANTS:
+    for benchmark in INSTRUCTRAG_BENCHMARKS:
+        RUNS[(method, benchmark)] = ("run_instructrag_instances.py", "instructrag_suite.example.yaml")
+
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--method", help="Method name (use --list to see supported combinations)")
+    parser.add_argument("--benchmark", help="Benchmark name (use --list to see supported combinations)")
+    parser.add_argument("--config", type=Path, help="Override the default experiment configuration")
+    parser.add_argument("--user-config", type=Path, help="User paths and service endpoints YAML")
+    parser.add_argument(
+        "--fresh-memory", action="store_true",
+        help="Build TCR/RSR memory state during this run instead of loading a saved snapshot",
+    )
+    parser.add_argument("--list", action="store_true", help="List supported combinations")
+    parser.add_argument("--dry-run", action="store_true", help="Print the selected command without running it")
+    args, extra = parser.parse_known_args(argv)
+    if args.list:
+        for method, benchmark in sorted(RUNS):
+            print(f"{method}\t{benchmark}")
+        return 0
+    if not args.method or not args.benchmark:
+        parser.error("--method and --benchmark are required (or use --list)")
+    pair = (args.method.lower(), args.benchmark.lower())
+    if pair not in RUNS:
+        parser.error(f"unsupported method/benchmark combination: {pair[0]}/{pair[1]}; use --list")
+    runner, default_config = RUNS[pair]
+    if pair[0] in INSTRUCTRAG_VARIANTS and not args.config:
+        parser.error("InstructRAG requires --config with local model, demonstrations and dataset paths")
+    config = args.config.expanduser().resolve() if args.config else ROOT / "configs" / "experiments" / default_config
+    if not config.is_file():
+        parser.error(f"experiment configuration not found: {config}")
+    script = ROOT / "scripts" / runner
+    command = [sys.executable, str(script), "--config", str(config)]
+    generated_config: Path | None = None
+    user = {}
+    if args.user_config:
+        user = yaml.safe_load(args.user_config.expanduser().read_text()) or {}
+        if not isinstance(user, dict):
+            parser.error("--user-config must contain a YAML mapping")
+        paths = user.get("paths", {})
+        # These options are supported by both the document-QA and conversation
+        # runners used by the formal MemGPT route. Other runners keep their
+        # historical configuration and accept their own CLI overrides.
+        output_dir = paths.get("output_dir")
+        if output_dir:
+            command += ["--output-dir", str(Path(output_dir).expanduser())]
+        if paths.get("data_root") and runner == "run_document_qa_memory.py":
+            command += ["--data-root", str(Path(paths["data_root"]).expanduser())]
+    if pair[0] == "memgpt":
+        paths = user.get("paths", {})
+        services = user.get("services", {})
+        models = user.get("models", {})
+        model = str(models.get("llm") or "/raid5/zhiyangli/model/Qwen3.5-27B")
+        memory_model = str(models.get("memory_llm") or model)
+        llm_url = str(services.get("llm_base_url") or "http://127.0.0.1:8013/v1")
+        memory_url = str(services.get("memory_llm_base_url") or llm_url)
+        if services.get("letta_base_url"):
+            command += ["--letta-base-url", str(services["letta_base_url"])]
+        if runner == "run_document_qa_memory.py":
+            command += ["--llm-model", model,
+                        "--llm-base-url", llm_url,
+                        "--memory-llm-model", memory_model,
+                        "--memory-llm-base-url", memory_url]
+            if services.get("memory_embedding_base_url"):
+                command += ["--memory-embedding-base-url", str(services["memory_embedding_base_url"])]
+        else:
+            command += ["--answer-mode", "agent_loop",
+                        "--memory-llm-model", memory_model,
+                        "--memory-llm-base-url", memory_url,
+                        "--llm-model", str(models.get("llm") or "qwen35-27b"),
+                        "--llm-base-url", llm_url]
+    if pair[0] in INSTRUCTRAG_VARIANTS:
+        if any(arg == key or arg.startswith(key + "=") for arg in extra
+               for key in ("--datasets", "--instances")):
+            parser.error("use --method and --benchmark to select one InstructRAG variant and dataset")
+        dataset = INSTRUCTRAG_BENCHMARKS[pair[1]]
+        command += ["--datasets", dataset, "--instances", INSTRUCTRAG_VARIANTS[pair[0]]]
+        # Preserve the common spelling for small samples; the runner uses --n.
+        extra = ["--n" if item == "--n-samples" else
+                 "--n=" + item.split("=", 1)[1] if item.startswith("--n-samples=") else item
+                 for item in extra]
+    if args.fresh_memory:
+        if pair[0] not in {"tcr", "tcr_amem_prompt", "tcr_no_link",
+                           "tcr_no_link_per_query", "rsr", "rsr_truncate"}:
+            parser.error("--fresh-memory is supported for TCR and RSR variants")
+        payload = yaml.safe_load(config.read_text())
+        method = payload.setdefault("method", {})
+        overrides = method.setdefault("overrides", {})
+        state_root = Path(user.get("paths", {}).get("memory_state_dir") or
+                          user.get("paths", {}).get("output_dir") or ROOT / "results")
+        fresh_state_dir = state_root / "memory_states" / pair[0] / pair[1]
+        if pair[0].startswith("tcr"):
+            overrides["memory_snapshot_mode"] = "off"
+            overrides["memory_snapshot_dir"] = None
+        else:
+            overrides["state_mode"] = "build"
+            overrides["state_dir"] = str(fresh_state_dir)
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".yaml", prefix=f"{pair[0]}_{pair[1]}_fresh_",
+            encoding="utf-8", delete=False,
+        ) as stream:
+            yaml.safe_dump(payload, stream, sort_keys=False, allow_unicode=True)
+            generated_config = Path(stream.name)
+        command[command.index(str(config))] = str(generated_config)
+    command += extra
+    print("Running:", shlex.join(command), flush=True)
+    if args.dry_run:
+        if generated_config:
+            generated_config.unlink(missing_ok=True)
+        return 0
+    try:
+        return subprocess.call(command, cwd=ROOT)
+    finally:
+        if generated_config:
+            generated_config.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

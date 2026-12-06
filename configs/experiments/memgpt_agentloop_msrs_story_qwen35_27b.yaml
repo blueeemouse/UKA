@@ -10,6 +10,9 @@ method:
     answer_postprocess: full
 dataset:
   ref: configs/datasets/msrs_story.yaml
+  overrides:
+    n_samples: 260
+    corpus_scope: shared
 llm:
   ref: configs/models/qwen35-27b-vllm.yaml
 embedder:

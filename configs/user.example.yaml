@@ -1,0 +1,14 @@
+# Copy to configs/user.yaml and edit for this machine. Experiment YAMLs remain
+# the source of method parameters, sample policy and corpus scope.
+paths:
+  data_root: /path/to/benchmark
+  output_dir: /path/to/results
+  memory_state_dir: /path/to/memory-states
+models:
+  llm: /path/to/model
+  memory_llm: /path/to/model
+services:
+  llm_base_url: http://127.0.0.1:8013/v1
+  memory_llm_base_url: http://127.0.0.1:8013/v1
+  memory_embedding_base_url: http://127.0.0.1:7999/v1
+  letta_base_url: http://127.0.0.1:8283
