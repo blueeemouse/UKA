@@ -75,6 +75,7 @@ class MemoryBankConfig:
     memory_llm_base_url: str = "http://localhost:8000/v1"
     memory_llm_extra_body: dict[str, Any] | None = None
     memory_embedding_model: str = "./models/all-MiniLM-L6-v2"
+    memory_embedding_device: str | None = None
     memory_embedding_dim: int = 384
     answer_max_tokens: int = 128
     temperature: float = 0.0
@@ -129,7 +130,9 @@ class MemoryBankMemoryMethod(RAGMethod):
         }
 
     @staticmethod
-    def _embedding_device() -> str | None:
+    def _embedding_device(configured_device: str | None = None) -> str | None:
+        if configured_device:
+            return configured_device
         try:
             import torch
 
@@ -142,7 +145,7 @@ class MemoryBankMemoryMethod(RAGMethod):
     def _create_embedder(self, config: MemoryBankConfig):
         from sentence_transformers import SentenceTransformer
 
-        device = self._embedding_device()
+        device = self._embedding_device(config.memory_embedding_device)
         if device:
             return SentenceTransformer(config.memory_embedding_model, device=device)
         return SentenceTransformer(config.memory_embedding_model)

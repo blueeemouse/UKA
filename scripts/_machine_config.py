@@ -153,6 +153,8 @@ def apply_machine_overrides(payload: dict[str, Any], path: Path,
                 section["model"] = models["memory_llm"]
     if local_models.get("embedding"):
         set_recursive(payload, "memory_embedding_model", local_models["embedding"])
+        if devices.get("embedding") is not None:
+            set_recursive(payload, "memory_embedding_device", devices["embedding"])
         for section_name in ("embedder", "embedding"):
             section = payload.get(section_name)
             if isinstance(section, dict):
