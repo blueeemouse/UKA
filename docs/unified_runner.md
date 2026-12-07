@@ -83,7 +83,7 @@ all eight benchmarks:
 | ReasonRAG | all eight | DPO checkpoint, top-3 retrieval; MSRS long-form; conversation category scope |
 | Search-R1 | all eight | v0.3 checkpoint; GraphRAG-Bench obs500; MSRS gen2048 with the standard obs500 budget |
 | StepSearch | all eight | StepSearch-7B checkpoint; benchmark-specific service ports; MSRS long-form |
-| DRAG, GraphRAG, RAPTOR, RAT | all eight | DRAG uses E5-base-v2; GraphRAG runs Local Search and retains unclustered entities; RAPTOR reuses compatible tree manifests or builds on cache miss; RAT uses top-3 for HotpotQA, top-5 for document-QA suites, and top-10 for LOCOMO/MAB-LME |
+| DRAG, GraphRAG, RAPTOR, RAT | all eight | DRAG uses E5-base-v2; GraphRAG runs Local Search and retains unclustered entities; RAPTOR reuses compatible tree manifests or builds on cache miss; RAT uses top-3 per retrieval step on all document-QA benchmarks and top-10 on LOCOMO/MAB-LME |
 
 The Search-R1 MSRS observation-length diagnostic (`*_obs2048.yaml`) is not the
 main-table run and is intentionally not selected by the registry. The
@@ -105,7 +105,13 @@ Local query keeps entities without community assignments and allows 1024 answer
 tokens. RAT builds one dense index for shared corpora and an index per
 question/conversation for local corpora. RAPTOR uses optional
 `qa_tree_manifests` when the mapped tree matches both the corpus and recorded
-hash. If the manifest, entry or compatible
+hash. RAT retrieves once per draft part (up to four steps), so top-k is per
+step; the unified document-QA route uses top-3 consistently. The original
+HotpotQA runner used top-3 while the general benchmark runner defaulted to
+top-5; this unified setting intentionally removes that runner-dependent split.
+RAPTOR keeps the main-table `You are a helpful assistant.` system prompt and
+the short-answer question template; it does not inherit the four classic RAG
+no-guess prompt. If the manifest, entry or compatible
 tree is absent, RAPTOR checks its configured tree cache and builds the tree
 when that cache also misses. Missing-manifest builds key shared corpora by corpus
 content and question-local/conversation-local trees by sample. The four classic methods reuse one dense index for
