@@ -1,5 +1,5 @@
-name: classic_rag_7b
-description: Classic dense RAG configuration; the CLI selects method and benchmark.
+name: rag_7b
+description: Shared configuration for dense RAG methods; the CLI selects method and benchmark.
 llm:
   base_url: http://127.0.0.1:8010/v1
   default_model: /raid5/zhiyangli/model/Qwen2.5-7B
