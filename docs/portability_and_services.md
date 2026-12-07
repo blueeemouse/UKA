@@ -5,16 +5,22 @@ Use one local file for machine-specific settings:
 ```bash
 cp configs/user.example.yaml configs/user.yaml
 # Edit configs/user.yaml
-python run.py --method naive_rag --benchmark hotpotqa --dry-run
+python run.py --method naive_rag --benchmark hotpotqa --show-config
 python run.py --method naive_rag --benchmark hotpotqa
 ```
 
-`configs/user.yaml` is ignored by Git. `run.py` detects it automatically; use
-`--user-config PATH` to select a different local file. The dispatcher creates a
-temporary copy of the repository configs, applies machine settings there, and
-passes the resolved experiment config to the selected runner. This keeps local
-paths and endpoints out of the shared experiment protocol files. The original
-YAMLs remain the source of method parameters, sample ranges, and corpus scope.
+The copy is a one-time local setup step, not a per-run step. `configs/user.yaml`
+is ignored by Git and detected automatically; use `--user-config PATH` if you
+keep it elsewhere. The current dispatcher creates a temporary overlaid config
+tree internally for each invocation; users do not create or maintain those
+temporary files. `--show-config` prints the experiment and referenced configs
+after this overlay and exits before inference.
+
+There are three intentional parameter layers: the experiment and its referenced
+method/dataset/model YAMLs define protocol and method behavior; `user.yaml`
+defines machine paths, services, and devices; command-line options provide
+one-off overrides such as a small sample count. Avoid using machine settings to
+change retrieval policy, prompts, sample ranges, or corpus scope.
 
 ## Machine settings
 

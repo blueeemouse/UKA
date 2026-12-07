@@ -7,12 +7,18 @@ selected method:
 python run.py --list
 python run.py --method memorybank --benchmark locomo --dry-run
 python run.py --method memgpt --benchmark hotpotqa --user-config configs/user.yaml --dry-run
+python run.py --method rerank_rag --benchmark hotpotqa --show-config
 ```
 
 `run.py` selects an existing experiment file and its established runner. It
 does not replace evaluation or make historical configurations portable by
 itself. Runner options such as `--n-samples` and `--output-dir` pass through.
 Use the environment containing that method's dependencies.
+
+`--show-config` prints the selected runner, experiment and referenced YAMLs
+after machine-specific overrides, plus the final runner command, then exits
+without starting inference. Use it to check paths, model/service settings and
+benchmark parameters before a run. Secret-like fields are redacted.
 
 ## MemGPT
 

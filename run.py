@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shlex
 import subprocess
 import sys
@@ -235,6 +236,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--list", action="store_true", help="List supported combinations")
     parser.add_argument("--dry-run", action="store_true", help="Print the selected command without running it")
+    parser.add_argument(
+        "--show-config", action="store_true",
+        help="Print the selected experiment and referenced configs after machine overrides, then exit",
+    )
     args, extra = parser.parse_known_args(argv)
     if args.list:
         for method, benchmark in sorted(RUNS):
@@ -377,6 +382,80 @@ def main(argv: list[str] | None = None) -> int:
             generated_config = Path(stream.name)
         command[command.index(str(config))] = str(generated_config)
     command += extra
+    if args.show_config:
+        config_files: dict[str, dict] = {}
+        temp_prefix = str(machine_tree.name) if machine_tree else None
+
+        def display_path(path: Path) -> str:
+            resolved = path.resolve()
+            if temp_prefix and str(resolved).startswith(temp_prefix):
+                return str(resolved).replace(temp_prefix, "<machine-config-temp>", 1)
+            try:
+                return str(resolved.relative_to(ROOT))
+            except ValueError:
+                return str(resolved)
+
+        def redact(value):
+            if isinstance(value, dict):
+                return {
+                    key: ("***" if any(token in key.lower() for token in
+                                        ("api_key", "password", "secret", "access_token", "auth_token"))
+                          else redact(child))
+                    for key, child in value.items()
+                }
+            if isinstance(value, list):
+                return [redact(child) for child in value]
+            if isinstance(value, str) and temp_prefix:
+                return value.replace(temp_prefix, "<machine-config-temp>")
+            return value
+
+        def collect(path: Path) -> None:
+            resolved = path.resolve()
+            label = display_path(resolved)
+            if label in config_files or not resolved.is_file():
+                return
+            payload = yaml.safe_load(resolved.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                return
+            config_files[label] = redact(payload)
+            refs = []
+
+            def find_refs(value):
+                if isinstance(value, dict):
+                    ref = value.get("ref")
+                    if isinstance(ref, str):
+                        ref_path = Path(ref)
+                        if not ref_path.is_absolute():
+                            ref_path = ROOT / ref_path
+                        refs.append(ref_path)
+                    for child in value.values():
+                        find_refs(child)
+                elif isinstance(value, list):
+                    for child in value:
+                        find_refs(child)
+
+            find_refs(payload)
+            for ref_path in refs:
+                collect(ref_path)
+
+        collect(config)
+        for arg_index, arg in enumerate(command[:-1]):
+            if arg == "--dataset-config":
+                collect(Path(command[arg_index + 1]))
+        summary = {
+            "method": pair[0],
+            "benchmark": pair[1],
+            "runner": display_path(script),
+            "config_sources": config_files,
+            "runner_command": command,
+            "machine_config": redact(user) if user else None,
+        }
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        if generated_config:
+            generated_config.unlink(missing_ok=True)
+        if machine_tree:
+            machine_tree.cleanup()
+        return 0
     print("Running:", shlex.join(command), flush=True)
     if args.dry_run:
         if generated_config:
