@@ -14,7 +14,6 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragbench.data.loaders.longmemeval import load_longmemeval
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.methods.memory.memoryos import MemoryOSConfig, MemoryOSMemoryMethod
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
@@ -28,6 +27,7 @@ from run_amem_longmemeval import (
     _short_model_name,
     _write_resolved_config,
 )
+from _conversation_dataset import load_conversation_samples
 
 
 def _parse_args() -> argparse.Namespace:
@@ -93,8 +93,8 @@ def main() -> int:
     random.seed(seed)
     np.random.seed(seed)
     torch_seed_info = _set_torch_seed(seed)
-    print(f"Loading LongMemEval samples from {dataset_config['path']}")
-    samples = load_longmemeval(dataset_config["path"], n_samples=dataset_config.get("n_samples"))
+    print(f"Loading conversation samples with {dataset_payload['loader']}")
+    samples = load_conversation_samples(dataset_payload, dataset_config)
     if args.max_turns is not None:
         if args.max_turns < 1:
             raise ValueError("--max-turns must be positive")

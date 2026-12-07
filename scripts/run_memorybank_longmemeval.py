@@ -27,10 +27,10 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragbench.data.loaders.longmemeval import load_longmemeval
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.methods.memory.memorybank import MemoryBankConfig, MemoryBankMemoryMethod
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
+from _conversation_dataset import load_conversation_samples
 from ragbench.pipelines.prepare_tracking import prepare_with_metadata
 
 
@@ -218,7 +218,6 @@ def _parse_args() -> argparse.Namespace:
 def main(*, method_class=None, config_class=None, data_loader=None) -> int:
     method_class = method_class or MemoryBankMemoryMethod
     config_class = config_class or MemoryBankConfig
-    data_loader = data_loader or load_longmemeval
     args = _parse_args()
     experiment_path = Path(args.config).resolve()
     experiment = _load_yaml(experiment_path)
@@ -295,9 +294,11 @@ def main(*, method_class=None, config_class=None, data_loader=None) -> int:
     np.random.seed(seed)
     torch_seed_info = _set_torch_seed(seed)
 
-    print(f"Loading LongMemEval samples from {dataset_config['path']}")
-    samples = data_loader(
-        dataset_config["path"], n_samples=dataset_config.get("n_samples")
+    print(f"Loading conversation samples with {dataset_payload['loader']}")
+    samples = (
+        list(data_loader(**dataset_config))
+        if data_loader is not None
+        else load_conversation_samples(dataset_payload, dataset_config)
     )
     print(f"Loaded {len(samples)} samples")
 

@@ -53,11 +53,6 @@ for benchmark in ("locomo", "mab_lme"):
         "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_longmemeval.py",
         f"amem_temporal_snapshot_load_{suffix}.yaml",
     )
-for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
-                  "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
-    RUNS[("tcr", benchmark)] = (
-        "run_document_qa_memory.py", f"amem_temporal_docqa_{benchmark}.yaml"
-    )
 for benchmark in ("locomo", "mab_lme"):
     RUNS[("tcr_amem_prompt", benchmark)] = (
         "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_longmemeval.py",
@@ -71,11 +66,6 @@ for benchmark, suffix in (("locomo", "locomo"), ("mab_lme", "mab_lme")):
     RUNS[("tcr_no_link_per_query", benchmark)] = (
         "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_longmemeval.py",
         f"amem_no_link_temporal_per_query_snapshot_load_{suffix}.yaml",
-    )
-for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
-                  "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
-    RUNS[("tcr_no_link", benchmark)] = (
-        "run_document_qa_memory.py", f"amem_no_link_temporal_docqa_{benchmark}.yaml"
     )
 
 # Conversation benchmark runners retain their method-specific lifecycle.

@@ -26,7 +26,6 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragbench.data.loaders.longmemeval import load_longmemeval
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.methods.memory.mem0_g import Mem0GConfig, Mem0GMemoryMethod
 from ragbench.methods.memory.mem0_g_state import (
@@ -37,6 +36,7 @@ from ragbench.methods.memory.mem0_g_state import (
     write_graph_state,
 )
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
+from _conversation_dataset import load_conversation_samples
 
 
 def _load_yaml(path: str | Path) -> dict[str, Any]:
@@ -272,8 +272,8 @@ def main() -> int:
     np.random.seed(seed)
     torch_seed_info = _set_torch_seed(seed)
 
-    print(f"Loading LongMemEval samples from {dataset_config.get('path', dataset_config.get('data_dir', '?'))}")
-    samples = load_longmemeval(**dataset_config)
+    print(f"Loading conversation samples with {dataset_payload['loader']}")
+    samples = load_conversation_samples(dataset_payload, dataset_config)
     print(f"Loaded {len(samples)} samples")
 
     sample_ids = [str(sample.sample_id or sample.qid) for sample in samples]

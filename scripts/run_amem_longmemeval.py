@@ -28,10 +28,7 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragbench.data.loaders.longmemeval import load_longmemeval  # noqa: E402
-from ragbench.data.loaders.memoryagentbench_longmemeval_s import (  # noqa: E402
-    load_memoryagentbench_longmemeval_s,
-)
+from _conversation_dataset import load_conversation_samples  # noqa: E402
 from ragbench.llm.local_vllm import LocalVLLMClient  # noqa: E402
 from ragbench.methods.memory.amem import AMemConfig, AMemMemoryMethod  # noqa: E402
 from ragbench.pipelines.prepare_tracking import prepare_with_metadata  # noqa: E402
@@ -317,17 +314,8 @@ def main() -> int:
     np.random.seed(seed)
     torch_seed_info = _set_torch_seed(seed)
 
-    dataset_loader = str(dataset_payload.get("loader") or "")
-    if dataset_loader.endswith("memoryagentbench_longmemeval_s:load_memoryagentbench_longmemeval_s"):
-        print(f"Loading MemoryAgentBench LongMemEval-S samples from {dataset_config['path']}")
-        samples = load_memoryagentbench_longmemeval_s(
-            dataset_config["path"], n_samples=dataset_config.get("n_samples")
-        )
-    else:
-        print(f"Loading LongMemEval samples from {dataset_config['path']}")
-        samples = load_longmemeval(
-            dataset_config["path"], n_samples=dataset_config.get("n_samples")
-        )
+    print(f"Loading conversation samples with {dataset_payload['loader']}")
+    samples = load_conversation_samples(dataset_payload, dataset_config)
     max_turns = dataset_config.get("max_turns")
     if max_turns is not None:
         max_turns = int(max_turns)

@@ -27,7 +27,7 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragbench.data.loaders.longmemeval import load_longmemeval
+from _conversation_dataset import load_conversation_samples
 
 
 def _load_yaml(path: str | Path) -> dict[str, Any]:
@@ -173,7 +173,7 @@ def main() -> int:
     np.random.seed(seed)
     torch_seed_info = _set_torch_seed(seed)
 
-    samples = list(load_longmemeval(dataset_config["path"], n_samples=dataset_config.get("n_samples")))
+    samples = load_conversation_samples(dataset_payload, dataset_config)
     loaded_graph_state = None
     if args.load_graph_state:
         state_path = Path(args.load_graph_state).resolve()

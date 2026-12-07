@@ -49,9 +49,9 @@ related variants:
 
 | Instance | Registered benchmarks |
 |---|---|
-| TCR (A-MEM + temporal) | LOCOMO, MAB-LME, six document-QA benchmarks |
+| TCR (A-MEM + temporal) | LOCOMO, MAB-LME |
 | TCR with original A-MEM answer prompt | LOCOMO, MAB-LME |
-| TCR no-link, fixed per-benchmark candidate cap | LOCOMO, MAB-LME, six document-QA benchmarks |
+| TCR no-link, fixed per-benchmark candidate cap | LOCOMO, MAB-LME |
 | TCR no-link, per-question A-MEM candidate count | LOCOMO, MAB-LME |
 | SSR (MemoryBank + score pruning) | LOCOMO, MAB-LME, six document-QA benchmarks |
 | RSR (Mem0 + reranking) | LOCOMO, MAB-LME, six document-QA benchmarks |
@@ -84,14 +84,27 @@ main-table benchmark records and matching resolved experiment configs:
 | StepSearch | all eight | StepSearch-7B checkpoint; benchmark-specific service ports; MSRS long-form |
 
 The Search-R1 MSRS observation-length diagnostic (`*_obs2048.yaml`) is not the
-main-table run and is intentionally not selected by the registry. Other
-main-table RAG families have result records, but their exact configs and
-invocations are not yet reconstructed in this workspace. In particular, the
-Naive/Rerank/SubQuery/Adaptive records do not point to saved config snapshots;
-their historical suite launcher is absent. Keep them out of the registry until
-their model, corpus, dependency and run settings can be tied to the actual
-records. The existing `run_graphrag_bench.py` is not a substitute for all
-eight benchmark protocols.
+main-table run and is intentionally not selected by the registry. The
+provenance inventory contains eight main-table records each for Naive RAG,
+Rerank RAG, SubQuery RAG, Adaptive-RAG, DRAG, GraphRAG, RAPTOR, and RAT. The
+inventory's `config_path` and parameter fields are empty for the classic RAG
+records; for the other four, the recorded run IDs identify model and sample
+scope, but the runner/config snapshots needed to reproduce their complete
+protocols are not present in this checkout. They therefore remain unregistered
+until each benchmark's executor, corpus scope, dependencies, and cache behavior
+can be tied to those records. In particular, `run_graphrag_bench.py` covers
+only its implemented subsets and is not a replacement for all eight protocols.
+ReAct and ETC are intentionally not entry-point targets.
+
+The provenance run IDs record `n=1000` for HotpotQA, NQ-REAR, 2Wiki and both
+GraphRAG-Bench subsets, `n=260` for MSRS-Story, `n=1540` for LOCOMO, and
+`n=300` for MAB-LME. For the classic RAG records, HotpotQA is marked
+`frozen_context`; the other seven are marked `full` (the LOCOMO/MAB-LME runs
+also record the shared GPU-5 execution). These labels describe the recorded
+runs; they do not specify a reusable corpus snapshot or cache key. The MAB-LME
+dataset YAML selects `load_memoryagentbench_longmemeval_s`, while LOCOMO keeps
+its own loader. Existing registered MAB-LME routes resolve that dataset YAML
+through the configured loader or the shared conversation-loader helper.
 
 InstructRAG baseline and IR-PR/IR-FR/EFS currently run independently through
 `run_instructrag_instances.py`; this does not reproduce the historical paired
