@@ -83,7 +83,7 @@ all eight benchmarks:
 | ReasonRAG | all eight | DPO checkpoint, top-3 retrieval; MSRS long-form; conversation category scope |
 | Search-R1 | all eight | v0.3 checkpoint; GraphRAG-Bench obs500; MSRS gen2048 with the standard obs500 budget |
 | StepSearch | all eight | StepSearch-7B checkpoint; benchmark-specific service ports; MSRS long-form |
-| DRAG, GraphRAG, RAPTOR, RAT | all eight | DRAG reuses E5 corpus embeddings; GraphRAG prepares one shared index; RAPTOR reuses compatible tree manifests or builds on cache miss; RAT indexes shared corpora once and local evidence per sample |
+| DRAG, GraphRAG, RAPTOR, RAT | all eight | DRAG uses E5-base-v2; GraphRAG runs Local Search and retains unclustered entities; RAPTOR reuses compatible tree manifests or builds on cache miss; RAT uses top-3 for HotpotQA, top-5 for document-QA suites, and top-10 for LOCOMO/MAB-LME |
 
 The Search-R1 MSRS observation-length diagnostic (`*_obs2048.yaml`) is not the
 main-table run and is intentionally not selected by the registry. The
@@ -100,10 +100,12 @@ model/data paths. ReAct and ETC are intentionally not entry-point targets.
 The advanced runner retains the recorded corpus lifecycle: DRAG calls the E5
 service at `drag.embedding_url` and keeps a bounded cache keyed by corpus text;
 GraphRAG uses one corpus prepare for NQ-REAR, GraphRAG-Bench and MSRS-Story,
-and sample-local workspaces for HotpotQA, 2Wiki, LOCOMO and MAB-LME; RAT builds
-one dense index for shared corpora and an index per question/conversation for
-local corpora. RAPTOR uses optional `qa_tree_manifests` when the mapped tree
-matches both the corpus and recorded hash. If the manifest, entry or compatible
+and sample-local workspaces for HotpotQA, 2Wiki, LOCOMO and MAB-LME; its main-table
+Local query keeps entities without community assignments and allows 1024 answer
+tokens. RAT builds one dense index for shared corpora and an index per
+question/conversation for local corpora. RAPTOR uses optional
+`qa_tree_manifests` when the mapped tree matches both the corpus and recorded
+hash. If the manifest, entry or compatible
 tree is absent, RAPTOR checks its configured tree cache and builds the tree
 when that cache also misses. Missing-manifest builds key shared corpora by corpus
 content and question-local/conversation-local trees by sample. The four classic methods reuse one dense index for

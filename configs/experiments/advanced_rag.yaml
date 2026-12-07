@@ -16,6 +16,10 @@ drag:
   max_answer_debate_rounds: 1
 rat:
   top_k: 5
+  top_k_by_benchmark:
+    hotpotqa: 3
+    locomo: 10
+    mab_lme: 10
   max_steps: 4
   draft_tokens: 384
   query_tokens: 64
@@ -58,8 +62,9 @@ graphrag:
   chunk_size: 600
   chunk_overlap: 80
   index_max_tokens: 4096
-  answer_max_tokens: 128
+  answer_max_tokens: 1024
   community_level: 2
   response_type: Single Short Answer
+  include_unclustered_entities: true
   local_search_prompt: prompts/graphrag_short_answer.txt
 output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results

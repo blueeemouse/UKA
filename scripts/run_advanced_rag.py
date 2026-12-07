@@ -174,6 +174,8 @@ def _build_method(method_name: str, benchmark: str, config: dict[str, Any],
         from ragbench.retrievers.dense import DenseRetriever
 
         settings = dict(config["rat"])
+        top_k_by_benchmark = settings.pop("top_k_by_benchmark", {}) or {}
+        settings["top_k"] = int(top_k_by_benchmark.get(benchmark, settings["top_k"]))
         return RAT(DenseRetriever(**embedding), llm, RATConfig(**settings))
     if method_name == "raptor":
         from ragbench.methods.structure.raptor_qa_adapter import (
