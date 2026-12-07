@@ -1,4 +1,4 @@
-"""Run the four classic RAG baselines on the main-table QA benchmarks."""
+"""Run the four classic RAG baselines on configured document-QA benchmarks."""
 from __future__ import annotations
 
 import argparse

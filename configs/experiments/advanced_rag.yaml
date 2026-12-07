@@ -1,5 +1,5 @@
-name: main_table_advanced_rag_7b
-description: Main-table DRAG, Microsoft GraphRAG, RAPTOR and RAT settings.
+name: advanced_rag_7b
+description: DRAG, Microsoft GraphRAG, RAPTOR and RAT settings.
 llm:
   base_url: http://127.0.0.1:8010/v1
   model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
@@ -23,6 +23,7 @@ rat:
   answer_max_tokens: 128
 raptor:
   source_path: vendor/raptor
+  tree_cache_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/raptor_cache/trees
   qa_tree_manifests:
     hotpotqa: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/hotpotqa.json
     nq_rear: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/nq-rear.json
@@ -49,7 +50,7 @@ raptor:
   msrs_story_qa_prompt_template: "Context:\n{context}\nQuestion: {question}"
   msrs_story_answer_max_tokens: 1024
 graphrag:
-  workspace_root: /raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces/main-table
+  workspace_root: /raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces/advanced-rag
   prompt_dir: /raid5/zhiyangli/CompareMethod/MS-GraphRAG/prompts
   index_method: standard
   skip_community_reports: false

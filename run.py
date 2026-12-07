@@ -33,7 +33,7 @@ for method in ("naive_rag", "rerank_rag", "subquery_rag", "adaptive_rag"):
     RUNS[(method, "mab_lme")] = (f"run_{method}_longmemeval.py", f"{method}_mab_lme.yaml")
     for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
                       "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
-        RUNS[(method, benchmark)] = ("run_main_table_rag.py", "main_table_rag.yaml")
+        RUNS[(method, benchmark)] = ("run_classic_rag.py", "classic_rag.yaml")
 
 # These methods have main-table records for all eight benchmarks. Their
 # lifecycle is distinct from dense retrieval: DRAG and RAT are iterative,
@@ -43,7 +43,7 @@ for method in ("drag", "graphrag", "raptor", "rat"):
                       "twowikimultihopqa", "graphrag_bench_medical",
                       "graphrag_bench_novel", "msrs_story"):
         RUNS[(method, benchmark)] = (
-            "run_main_table_advanced_rag.py", "main_table_advanced_rag.yaml"
+            "run_advanced_rag.py", "advanced_rag.yaml"
         )
 
 # Formal MemGPT/Letta results used the paper-aligned agent loop and the eight
@@ -252,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"experiment configuration not found: {config}")
     script = ROOT / "scripts" / runner
     command = [sys.executable, str(script), "--config", str(config)]
-    if runner in {"run_main_table_rag.py", "run_main_table_advanced_rag.py"}:
+    if runner in {"run_classic_rag.py", "run_advanced_rag.py"}:
         command += ["--method", pair[0], "--benchmark", pair[1]]
     generated_config: Path | None = None
     user = {}
@@ -292,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
                         "--memory-llm-base-url", memory_url,
                         "--llm-model", str(models.get("llm") or "qwen35-27b"),
                         "--llm-base-url", llm_url]
-    if runner == "run_main_table_rag.py":
+    if runner == "run_classic_rag.py":
         models = user.get("models", {})
         services = user.get("services", {})
         if models.get("llm"):
@@ -301,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
             command += ["--llm-base-url", str(services["llm_base_url"])]
         if models.get("embedding"):
             command += ["--embed-model", str(models["embedding"])]
-    if runner == "run_main_table_advanced_rag.py":
+    if runner == "run_advanced_rag.py":
         models = user.get("models", {})
         services = user.get("services", {})
         if models.get("llm"):

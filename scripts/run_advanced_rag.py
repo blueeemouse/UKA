@@ -1,4 +1,4 @@
-"""Run main-table DRAG, Microsoft GraphRAG, RAPTOR and RAT baselines."""
+"""Run DRAG, Microsoft GraphRAG, RAPTOR and RAT baselines."""
 from __future__ import annotations
 
 import argparse
@@ -177,16 +177,16 @@ def _build_method(method_name: str, benchmark: str, config: dict[str, Any],
         return RAT(DenseRetriever(**embedding), llm, RATConfig(**settings))
     if method_name == "raptor":
         from ragbench.methods.structure.raptor_qa_adapter import (
-            RAPTORMainTableQA, RAPTORMainTableQAConfig,
+            RAPTORCachedQA, RAPTORCachedQAConfig,
         )
         from ragbench.retrievers.dense import DenseRetriever
 
         settings = dict(config["raptor"])
-        manifests = settings.pop("qa_tree_manifests")
+        manifests = settings.pop("qa_tree_manifests", {}) or {}
         msrs_system = settings.pop("msrs_story_qa_system_prompt")
         msrs_template = settings.pop("msrs_story_qa_prompt_template")
         msrs_tokens = settings.pop("msrs_story_answer_max_tokens")
-        settings["qa_tree_manifest"] = manifests[benchmark]
+        settings["qa_tree_manifest"] = manifests.get(benchmark)
         if benchmark == "msrs_story":
             settings.update(
                 qa_system_prompt=msrs_system,
@@ -194,18 +194,20 @@ def _build_method(method_name: str, benchmark: str, config: dict[str, Any],
                 answer_max_tokens=int(msrs_tokens),
             )
         settings.update(
+            cache_namespace=f"advanced-{benchmark}",
             embedding_model_id=embedding["model_name_or_path"],
+            shared_corpus=benchmark in SHARED_CORPUS,
         )
-        return RAPTORMainTableQA(
+        return RAPTORCachedQA(
             embedding_model=DenseRetriever(**embedding), answer_llm=llm,
-            config=RAPTORMainTableQAConfig(**settings),
+            config=RAPTORCachedQAConfig(**settings),
         )
     from ragbench.methods.structure.graphrag_ms import GraphRAGConfig, MicrosoftGraphRAG
 
     settings = dict(config["graphrag"])
     settings.update(
         dataset_name=benchmark,
-        run_id=f"main-table-{benchmark}",
+        run_id=f"advanced-{benchmark}",
         graphrag_llm_model=model,
         graphrag_llm_base_url=base_url,
         embedding_model=embedding["model_name_or_path"],

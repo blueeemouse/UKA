@@ -109,41 +109,51 @@ class RAPTORSourceReadQA(RAPTORSourceRead):
 
 
 @dataclass
-class RAPTORMainTableQAConfig(RAPTORConfig):
-    """Settings for loading the verified trees used by the main-table QA run."""
+class RAPTORCachedQAConfig(RAPTORConfig):
+    """Optional manifest for reusing previously built question trees."""
 
     qa_tree_manifest: str | None = None
+    shared_corpus: bool = False
 
 
-class RAPTORMainTableQA(RAPTOR):
-    """Reuse a qid-mapped, hash-verified tree and never build a replacement."""
+class RAPTORCachedQA(RAPTOR):
+    """Reuse a compatible manifest tree, otherwise use the normal tree cache/build path."""
 
-    name = "raptor_main_table_qa"
+    name = "raptor_cached_qa"
 
-    def __init__(self, *args: Any, config: RAPTORMainTableQAConfig | None = None, **kwargs: Any):
-        selected = config or RAPTORMainTableQAConfig()
-        if not selected.qa_tree_manifest:
-            raise ValueError("RAPTOR main-table QA requires qa_tree_manifest")
+    def __init__(self, *args: Any, config: RAPTORCachedQAConfig | None = None, **kwargs: Any):
+        selected = config or RAPTORCachedQAConfig()
         super().__init__(*args, config=selected, **kwargs)
         import json
 
-        manifest_path = _resolve_path(selected.qa_tree_manifest, "")
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if not isinstance(manifest, list):
-            raise ValueError(f"Expected a tree manifest list: {manifest_path}")
+        self._qa_tree_manifest_path: Path | None = None
+        manifest = []
+        if selected.qa_tree_manifest:
+            manifest_path = _resolve_path(selected.qa_tree_manifest, "")
+            if manifest_path.is_file():
+                try:
+                    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    if (isinstance(payload, list)
+                            and all(isinstance(item, dict) and item.get("qid") for item in payload)
+                            and len({str(item["qid"]) for item in payload}) == len(payload)):
+                        manifest = payload
+                        self._qa_tree_manifest_path = manifest_path
+                except (OSError, json.JSONDecodeError):
+                    pass
         self._qa_trees = {str(item["qid"]): item for item in manifest}
-        if len(self._qa_trees) != len(manifest):
-            raise ValueError(f"Duplicate qid in RAPTOR tree manifest: {manifest_path}")
         self._qa_sample_trees: dict[str, dict[str, Any]] = {}
         self._qa_source_trees: dict[str, dict[str, Any]] = {}
+        sample_tree_conflicts: set[str] = set()
         for item in manifest:
             sample_id = item.get("sample_id")
             if sample_id is not None:
                 key = str(sample_id)
                 previous = self._qa_sample_trees.get(key)
                 if previous and previous.get("tree_path") != item.get("tree_path"):
-                    raise ValueError(f"Sample {key} maps to multiple RAPTOR trees")
-                self._qa_sample_trees[key] = item
+                    self._qa_sample_trees.pop(key, None)
+                    sample_tree_conflicts.add(key)
+                elif key not in sample_tree_conflicts:
+                    self._qa_sample_trees[key] = item
             source_qid = item.get("source_qid")
             if source_qid is not None:
                 self._qa_source_trees[str(source_qid)] = item
@@ -151,6 +161,7 @@ class RAPTORMainTableQA(RAPTOR):
 
     def prepare_sample(self, sample: Any) -> None:
         import hashlib
+        import json
 
         from .raptor import _load_raptor_api, _sample_text, _selected_docs
 
@@ -163,14 +174,37 @@ class RAPTORMainTableQA(RAPTOR):
                 item = self._qa_source_trees.get(str(source_qid))
         if item is None:
             item = self._qa_sample_trees.get(str(sample.sample_id or sample.qid))
-        if item is None:
-            raise KeyError(f"No prebuilt RAPTOR tree for qid={sample.qid}")
-        tree_path = Path(item["tree_path"])
-        if not tree_path.is_file():
-            raise FileNotFoundError(f"Prebuilt RAPTOR tree is missing: {tree_path}")
-        actual_hash = hashlib.sha256(tree_path.read_bytes()).hexdigest()
-        if actual_hash != item.get("sha256"):
-            raise RuntimeError(f"Prebuilt RAPTOR tree hash mismatch: {tree_path}")
+        actual_hash = None
+        if item is not None:
+            tree_path = Path(item.get("tree_path", ""))
+            corpus_hash = hashlib.sha256(json.dumps(
+                [(doc.doc_id, doc.title, doc.text) for doc in sample.context_docs],
+                ensure_ascii=False,
+            ).encode()).hexdigest()
+            try:
+                if (tree_path.is_file()
+                        and (not item.get("corpus_hash") or item["corpus_hash"] == corpus_hash)):
+                    actual_hash = hashlib.sha256(tree_path.read_bytes()).hexdigest()
+                    if actual_hash != item.get("sha256"):
+                        actual_hash = None
+            except OSError:
+                actual_hash = None
+
+        if item is None or actual_hash is None:
+            # The base implementation reuses a compatible local cache and builds
+            # a tree only when no compatible cache is available.
+            cache_sample = sample
+            if self.config.shared_corpus:
+                import copy
+
+                cache_sample = copy.copy(sample)
+                corpus_hash = hashlib.sha256(json.dumps(
+                    [(doc.doc_id, doc.title, doc.text) for doc in sample.context_docs],
+                    ensure_ascii=False,
+                ).encode()).hexdigest()
+                cache_sample.sample_id = f"shared-{corpus_hash}"
+            super().prepare_sample(cache_sample)
+            return
 
         started = time.perf_counter()
         self._ra = None
@@ -201,7 +235,7 @@ class RAPTORMainTableQA(RAPTOR):
             tree_cache_digest=None, tree_load_latency_ms=load_ms, tree_original_build=None,
         )
         self._prepare_meta.update({
-            "tree_cache_source": "verified_main_table_manifest",
+            "tree_cache_source": "verified_manifest",
             "tree_manifest": str(self._qa_tree_manifest_path),
             "tree_sha256": actual_hash,
             "corpus_hash": item.get("corpus_hash"),

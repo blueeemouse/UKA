@@ -83,7 +83,7 @@ all eight benchmarks:
 | ReasonRAG | all eight | DPO checkpoint, top-3 retrieval; MSRS long-form; conversation category scope |
 | Search-R1 | all eight | v0.3 checkpoint; GraphRAG-Bench obs500; MSRS gen2048 with the standard obs500 budget |
 | StepSearch | all eight | StepSearch-7B checkpoint; benchmark-specific service ports; MSRS long-form |
-| DRAG, GraphRAG, RAPTOR, RAT | all eight | DRAG reuses E5 corpus embeddings; GraphRAG prepares one shared index; RAPTOR verifies and reuses main-table tree manifests; RAT indexes shared corpora once and local evidence per sample |
+| DRAG, GraphRAG, RAPTOR, RAT | all eight | DRAG reuses E5 corpus embeddings; GraphRAG prepares one shared index; RAPTOR reuses compatible tree manifests or builds on cache miss; RAT indexes shared corpora once and local evidence per sample |
 
 The Search-R1 MSRS observation-length diagnostic (`*_obs2048.yaml`) is not the
 main-table run and is intentionally not selected by the registry. The
@@ -102,10 +102,12 @@ service at `drag.embedding_url` and keeps a bounded cache keyed by corpus text;
 GraphRAG uses one corpus prepare for NQ-REAR, GraphRAG-Bench and MSRS-Story,
 and sample-local workspaces for HotpotQA, 2Wiki, LOCOMO and MAB-LME; RAT builds
 one dense index for shared corpora and an index per question/conversation for
-local corpora. RAPTOR requires the eight hash-checked
-`qa_tree_manifests` and fails if a tree is missing or differs, so dispatch does
-not silently rebuild thousands of trees. The four classic methods reuse one
-dense index for shared-corpus datasets, build per-question indexes for HotpotQA
+local corpora. RAPTOR uses optional `qa_tree_manifests` when the mapped tree
+matches both the corpus and recorded hash. If the manifest, entry or compatible
+tree is absent, RAPTOR checks its configured tree cache and builds the tree
+when that cache also misses. Missing-manifest builds key shared corpora by corpus
+content and question-local/conversation-local trees by sample. The four classic methods reuse one dense index for
+shared-corpus datasets, build per-question indexes for HotpotQA
 and 2Wiki, and Rerank loads a CrossEncoder. HotpotQA defaults to the recorded
 frozen-context reuse; `--retrieval-mode retrieve` explicitly requests a fresh
 retrieval pass.
