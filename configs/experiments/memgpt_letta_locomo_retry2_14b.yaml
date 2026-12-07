@@ -21,4 +21,4 @@ dataset_name: locomo-retry2
 metrics: []
 seed: 42
 include_categories: [1, 2, 3, 4]
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

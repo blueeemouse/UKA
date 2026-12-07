@@ -8,4 +8,4 @@ dataset: {ref: configs/datasets/frames_localwiki.yaml}
 llm: {ref: configs/models/qwen25-7b-instruct-vllm.yaml}
 seed: 42
 dataset_name: frames_localwiki
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

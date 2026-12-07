@@ -53,7 +53,7 @@ class IRCoTConfig:
     distractor_count: int = 2
     reader: str = 'cot'
     model_context_tokens: int = 8000
-    tokenizer_model: str = '/raid5/zhiyangli/model/Qwen2.5-7B-Instruct'
+    tokenizer_model: str = './models/Qwen2.5-7B-Instruct'
     excluded_qids: tuple[str, ...] = ()
     chunk_mode: str = 'paragraph'
     spacy_model: str = 'en_core_web_sm'

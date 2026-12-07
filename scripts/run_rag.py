@@ -46,8 +46,9 @@ def _read_yaml(path: Path) -> dict[str, Any]:
 
 
 def _dataset_samples(benchmark: str, n_samples: int | None, chunk_chars: int,
-                     chunk_overlap_chars: int) -> list[Sample]:
-    payload = _read_yaml(ROOT / "configs" / "datasets" / DATASETS[benchmark])
+                     chunk_overlap_chars: int,
+                     dataset_config: Path | None = None) -> list[Sample]:
+    payload = _read_yaml(dataset_config or ROOT / "configs" / "datasets" / DATASETS[benchmark])
     settings = dict(payload.get("config") or {})
     loader_name = settings.pop("loader", None) or payload.get("loader")
     if n_samples is not None:
@@ -221,6 +222,8 @@ def _build_method(method_name: str, llm: LocalVLLMClient,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--dataset-config", type=Path,
+                        help="Machine-overlaid dataset YAML selected by run.py.")
     parser.add_argument("--method", choices=sorted(METHOD_LABELS), required=True)
     parser.add_argument("--benchmark", choices=sorted(DATASETS), required=True)
     parser.add_argument("--retrieval-mode", choices=("reuse", "retrieve"), default=None,
@@ -248,6 +251,7 @@ def main() -> int:
         args.benchmark, n_samples,
         int((config.get("msrs_story") or {}).get("chunk_chars", 1800)),
         int((config.get("msrs_story") or {}).get("chunk_overlap_chars", 200)),
+        args.dataset_config,
     )
     if not samples:
         raise ValueError(f"No samples loaded for {args.benchmark}")

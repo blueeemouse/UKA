@@ -4,14 +4,14 @@ class: ragbench.methods.structure.raptor_qa_adapter:RAPTORSourceReadQA
 config_class: ragbench.methods.structure.raptor_qa_adapter:RAPTORSourceReadQAConfig
 config:
   method_name: raptor_i03_source_read_qa
-  qa_tree_dir: /raid5/zhiyangli/LLM-KnowledgeArena/runs/shared7b_20260912/indexes/raptor/hotpotqa
+  qa_tree_dir: ./runs/shared7b_20260912/indexes/raptor/hotpotqa
   source_path: vendor/raptor
-  numba_cache_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/raptor_cache/numba
-  tiktoken_cache_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/raptor_cache/tiktoken
+  numba_cache_dir: ./results/raptor_cache/numba
+  tiktoken_cache_dir: ./results/raptor_cache/tiktoken
   tree_cache_dir: null
   cache_namespace: null
   rebuild_trees: false
-  hf_home: /raid5/zhiyangli/model/huggingface-cache
+  hf_home: ./models/huggingface-cache
   top_k: 0
   retrieval_max_tokens: 2000
   tree_top_k: 5

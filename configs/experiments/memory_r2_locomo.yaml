@@ -4,7 +4,7 @@ method:
   ref: configs/methods/memory_r2.yaml
   overrides:
     memory_snapshot_mode: save
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/cache/memory-r2/locomo
+    memory_snapshot_dir: ./results/cache/memory-r2/locomo
 dataset:
   ref: configs/datasets/locomo.yaml
 llm:
@@ -12,4 +12,4 @@ llm:
 metrics: []
 seed: 42
 include_categories: [1, 2, 3, 4]
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

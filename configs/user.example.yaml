@@ -1,15 +1,98 @@
-# Copy to configs/user.yaml and edit for this machine. Experiment YAMLs remain
-# the source of method parameters, sample policy and corpus scope.
+# Copy to configs/user.yaml and edit this one file for the local machine.
+# run.py applies these values to a temporary copy of the selected experiment
+# and referenced configs; shared experiment YAMLs keep the benchmark protocol.
 paths:
-  data_root: /path/to/benchmark
-  output_dir: /path/to/results
-  memory_state_dir: /path/to/memory-states
+  data_root: ./data/benchmark
+  model_root: ./models
+  output_dir: ./results
+  instructrag_demos: 2WikiMultihopQA/demos.json
+  graphrag_prompt_dir: ./third_party/MS-GraphRAG/prompts
+  method_repos:
+    drag: ./third_party/Debate-Augmented-RAG
+    instructrag: ./third_party/InstructRAG
+
+# These dataset paths are relative to paths.data_root. Change the root once if
+# the datasets are stored elsewhere; use absolute paths for a different layout.
+datasets:
+  hotpotqa:
+    path: HotpotQA/distractor/validation-00000-of-00001.parquet
+  nq_rear:
+    path: HippoRAG2/nq_rear.json
+    corpus_path: HippoRAG2/nq_rear_corpus.json
+  twowikimultihopqa:
+    path: 2WikiMultihopQA/dev.parquet
+  graphrag_bench_medical:
+    root: GraphRAG-Bench
+  graphrag_bench_novel:
+    root: GraphRAG-Bench
+  msrs_story:
+    root: MSRS/data
+  locomo:
+    path: locomo/data/locomo10.json
+  mab_lme:
+    path: MemoryAgentBench/data/longmemeval_s.jsonl
+  # InstructRAG's public runner has a distinct dataset schema.
+  instructrag:
+    hotpotqa: HotpotQA/distractor/validation-00000-of-00001.parquet
+    twowiki_root: 2WikiMultihopQA
+    nq_questions: HippoRAG2/nq_rear.json
+    nq_corpus: HippoRAG2/nq_rear_corpus.json
+    graphrag_root: GraphRAG-Bench
+    msrs_root: MSRS/data
+    locomo: locomo/data/locomo10.json
+    mab_lme: MemoryAgentBench/data/longmemeval_s.jsonl
+
 models:
-  llm: /path/to/model
-  memory_llm: /path/to/model
+  # Model identifier exposed by the remote OpenAI-compatible LLM server.
+  llm: Qwen2.5-7B-Instruct
+  memory_llm: Qwen2.5-7B-Instruct
+  embedding: all-MiniLM-L6-v2
+  reranker: bge-reranker-v2-m3
+  tokenizer: Qwen2.5-7B-Instruct
+  # Local tokenizer/config paths for policy checkpoint prompt formatting.
+  checkpoints:
+    reasonrag: Qwen2.5-7B-Instruct-ReasonRAG
+    search_r1: SearchR1-nq_hotpotqa_train-qwen2.5-7b-it-em-grpo-v0.3
+    stepsearch: StepSearch-7B-Instruct
+  # Model identifiers exposed by separately served policy endpoints.
+  methods:
+    reasonrag: Qwen2.5-7B-Instruct-ReasonRAG
+    search_r1: SearchR1-Qwen2.5-7B-Instruct
+    stepsearch: StepSearch-7B-Instruct
+
 services:
-  llm_base_url: http://127.0.0.1:8013/v1
-  memory_llm_base_url: http://127.0.0.1:8013/v1
+  llm_base_url: http://127.0.0.1:8000/v1
+  memory_llm_base_url: http://127.0.0.1:8000/v1
   memory_embedding_base_url: http://127.0.0.1:7999/v1
   drag_embedding_url: http://127.0.0.1:7027/encode
   letta_base_url: http://127.0.0.1:8283
+  methods:
+    reasonrag: http://127.0.0.1:8001/v1
+    search_r1: http://127.0.0.1:8002/v1
+    stepsearch: http://127.0.0.1:8003/v1
+  # Per-method databases or additional endpoints, keyed by config path relative
+  # to configs/ (for example methods/zep.yaml).
+  config_overrides: {}
+
+# Devices refer to this machine's local accelerator visibility, not the GPU
+# serving the remote LLM. Use cpu or cuda:N as appropriate.
+devices:
+  embedding: cpu
+  reranker: cpu
+  method: null
+
+artifacts:
+  raptor_cache_dir: raptor_cache/trees
+  raptor_numba_cache_dir: raptor_cache/numba
+  raptor_tiktoken_cache_dir: raptor_cache/tiktoken
+  hf_cache_dir: huggingface-cache
+  # Leave empty to build/reuse through the cache; add benchmark: manifest path
+  # entries only when compatible manifests are available on this machine.
+  raptor_manifests: {}
+  graphrag_workspace_root: graphrag-workspaces/advanced-rag
+  memory_state_dir: memory-states
+  nltk_data_dir: resources/nltk_data
+
+# Optional escape hatch for method-specific values not covered above. Keys are
+# paths relative to configs/, for example methods/zep.yaml.
+overrides: {}

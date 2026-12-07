@@ -6,8 +6,8 @@ method:
   overrides:
     enable_async: true
     memory_snapshot_mode: load
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261030/mab_lme
-    memory_llm_model: /raid5/zhiyangli/model/Qwen3.5-27B
+    memory_snapshot_dir: ./results/magma_snapshots/enable_async_20261030/mab_lme
+    memory_llm_model: ./models/Qwen3.5-27B
     memory_llm_base_url: http://localhost:8013/v1
 dataset: {ref: configs/datasets/mab_lme.yaml}
 llm: {ref: configs/models/qwen35-27b-vllm.yaml}
@@ -16,4 +16,4 @@ retriever:
   top_k: 10
 metrics: []
 seed: 42
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

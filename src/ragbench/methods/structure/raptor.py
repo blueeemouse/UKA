@@ -25,7 +25,7 @@ from ...llm.base import LLMClient
 
 
 DEFAULT_RAPTOR_SOURCE = str(Path(__file__).resolve().parents[4] / "vendor" / "raptor")
-DEFAULT_RAPTOR_CACHE_ROOT = "/raid5/zhiyangli/LLM-KnowledgeArena-Results/raptor_cache"
+DEFAULT_RAPTOR_CACHE_ROOT = "./results/raptor_cache"
 DEFAULT_NUMBA_CACHE = f"{DEFAULT_RAPTOR_CACHE_ROOT}/numba"
 FALLBACK_NUMBA_CACHE = "/tmp/raptor_numba_cache"
 DEFAULT_TIKTOKEN_CACHE = f"{DEFAULT_RAPTOR_CACHE_ROOT}/tiktoken"
@@ -51,7 +51,7 @@ class RAPTORConfig:
     cache_namespace: str | None = None
     rebuild_trees: bool = False
     embedding_model_id: str | None = None
-    hf_home: str | None = "/raid5/zhiyangli/model/huggingface-cache"
+    hf_home: str | None = "./models/huggingface-cache"
     # Query top_k=0 is the main runner's convention: the adapter expands it to
     # all tree nodes before calling the upstream retriever.
     top_k: int = 0

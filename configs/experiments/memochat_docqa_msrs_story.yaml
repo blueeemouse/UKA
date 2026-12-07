@@ -3,7 +3,7 @@ description: MemoChat document-QA smoke/evaluation configuration for MSRS-Story.
 method:
   ref: configs/methods/memochat_docqa.yaml
   overrides:
-    memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+    memory_llm_model: ./models/Qwen2.5-7B-Instruct
     answer_max_tokens: 1024
 dataset: {ref: configs/datasets/msrs_story.yaml}
 llm:
@@ -11,4 +11,4 @@ llm:
   overrides: {base_url: http://localhost:8007/v1}
 seed: 42
 dataset_name: msrs_story
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

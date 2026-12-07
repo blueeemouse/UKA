@@ -80,7 +80,7 @@ class MemoChatDocumentQAConfig(MemoChatConfig):
     top_k: int = 5
     answer_system_prompt: str = DOCUMENT_QA_SYSTEM_PROMPT
     prompt_template: str = DOCUMENT_QA_ANSWER_PROMPT
-    memory_llm_model: str = "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"
+    memory_llm_model: str = "Qwen2.5-7B-Instruct"
     ingest_document_token_budget: int | None = None
     ingest_tokenizer_model: str | None = None
     # ``None`` preserves the historical conversation/DocQA behavior.  The

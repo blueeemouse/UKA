@@ -547,8 +547,8 @@ def create_graphiti(method_config: dict[str, Any]):
     from ._robust_openai_client import RobustOpenAIGenericClient
 
     llm_base = str(method_config.get("memory_llm_base_url", "http://localhost:8004/v1")).rstrip("/")
-    llm_model = str(method_config.get("memory_llm_model", "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"))
-    emb_model = str(method_config.get("memory_embedding_model", "/raid5/zhiyangli/model/all-MiniLM-L6-v2"))
+    llm_model = str(method_config.get("memory_llm_model", "Qwen2.5-7B-Instruct"))
+    emb_model = str(method_config.get("memory_embedding_model", "./models/all-MiniLM-L6-v2"))
     emb_url = str(method_config.get("memory_embedding_base_url", "http://localhost:7999/v1")).rstrip("/")
     emb_dim = int(method_config.get("memory_embedding_dim", 384))
     mem_temp = float(method_config.get("memory_llm_temperature", 0.0))
@@ -661,7 +661,7 @@ async def async_run(
             maintenance_hook.uninstall()
         raise
     llm_base = str(method_config.get("memory_llm_base_url", "http://localhost:8004/v1")).rstrip("/")
-    llm_model = str(method_config.get("memory_llm_model", "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"))
+    llm_model = str(method_config.get("memory_llm_model", "Qwen2.5-7B-Instruct"))
     ac = AsyncOpenAI(api_key="EMPTY", base_url=llm_base)
     raw_extraction_budget = method_config.get("extraction_input_budget_tokens")
     extraction_budgeter = (

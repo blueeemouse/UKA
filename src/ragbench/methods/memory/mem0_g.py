@@ -81,7 +81,7 @@ class Mem0GConfig:
     memory_llm_extra_body: dict[str, Any] | None = None
     memory_llm_max_tokens: int = 2000
     graph_llm_max_tokens: int = 2000
-    memory_embedding_model: str = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
+    memory_embedding_model: str = "./models/all-MiniLM-L6-v2"
     memory_embedding_dim: int = 384
     answer_max_tokens: int = 128
     temperature: float = 0.0

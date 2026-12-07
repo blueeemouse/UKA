@@ -3,7 +3,7 @@ method:
   ref: configs/methods/magma_docqa.yaml
   overrides:
     memory_snapshot_mode: save
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/msrs_story/qwen25-7b-instruct
+    memory_snapshot_dir: ./results/magma_snapshots/msrs_story/qwen25-7b-instruct
     answer_max_tokens: 1024
 dataset: {ref: configs/datasets/msrs_story.yaml}
 llm:
@@ -12,4 +12,4 @@ llm:
     base_url: http://localhost:8010/v1
 seed: 42
 dataset_name: msrs_story
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

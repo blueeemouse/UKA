@@ -1,7 +1,7 @@
 """Run MemGPT/Letta on LongMemEval from a lightweight experiment YAML.
 
 Example:
-    /home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/python scripts/run_memgpt_letta_longmemeval.py \
+    .venv-letta/bin/python scripts/run_memgpt_letta_longmemeval.py \
         --config configs/experiments/memgpt_letta_longmemeval_demo.yaml
 """
 

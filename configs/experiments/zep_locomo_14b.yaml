@@ -3,7 +3,7 @@ description: Zep (Graphiti) run on LOCOMO using local Qwen2.5-14B-Instruct vLLM 
 method:
   ref: configs/methods/zep.yaml
   overrides:
-    memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-14B-Instruct
+    memory_llm_model: ./models/Qwen2.5-14B-Instruct
     memory_llm_base_url: http://localhost:8008/v1
     memory_embedding_base_url: http://localhost:7998/v1
     neo4j_uri: bolt://localhost:7695
@@ -15,4 +15,4 @@ llm:
 metrics: []
 seed: 42
 include_categories: [1, 2, 3, 4]
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

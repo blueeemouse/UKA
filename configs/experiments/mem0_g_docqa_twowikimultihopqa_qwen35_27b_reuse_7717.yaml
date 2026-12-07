@@ -4,7 +4,7 @@ method:
   ref: configs/methods/mem0_g_docqa_neo4j_2wiki_7717.yaml
   overrides:
     vector_state_mode: load
-    vector_state_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/mem0_snapshots/2wikimultihopqa_dev/qwen35-27b
+    vector_state_dir: ./results/mem0_snapshots/2wikimultihopqa_dev/qwen35-27b
     vector_state_collection_name: mem0_docqa
     memory_llm_model: qwen35-27b
     memory_llm_base_url: http://localhost:8013/v1
@@ -14,4 +14,4 @@ llm: {ref: configs/models/qwen35-27b-vllm.yaml}
 embedder: {ref: configs/models/all-minilm-l6-v2.yaml}
 seed: 42
 dataset_name: 2wikimultihopqa-dev
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

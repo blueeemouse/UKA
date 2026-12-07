@@ -4,7 +4,7 @@ dataset_name: mab_lme
 method:
   ref: configs/methods/zep.yaml
   overrides:
-    memory_llm_model: /raid5/zhiyangli/model/Meta-Llama-3-70B-Instruct
+    memory_llm_model: ./models/Meta-Llama-3-70B-Instruct
     memory_llm_base_url: http://localhost:8010/v1
     # Graphiti's default 16K completion reservation is incompatible with the
     # Llama service's 8K total context window.
@@ -19,4 +19,4 @@ llm: {ref: configs/models/llama3-70b-instruct-vllm.yaml}
 metrics: []
 seed: 42
 include_categories: null
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

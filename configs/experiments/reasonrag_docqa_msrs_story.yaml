@@ -17,4 +17,4 @@ retriever:
   top_k: 3
 seed: 42
 dataset_name: msrs_story
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

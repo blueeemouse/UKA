@@ -5,7 +5,7 @@ method:
   overrides:
     direct_candidate_limit: 8
     memory_snapshot_mode: "save"
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/amem_snapshots/2wikimultihopqa/qwen25-7b-instruct-temporal-docqa
+    memory_snapshot_dir: ./results/amem_snapshots/2wikimultihopqa/qwen25-7b-instruct-temporal-docqa
 dataset:
   ref: configs/datasets/twowikimultihopqa.yaml
 llm:
@@ -14,4 +14,4 @@ embedder:
   ref: configs/models/all-minilm-l6-v2.yaml
 seed: 42
 dataset_name: 2wikimultihopqa-dev
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

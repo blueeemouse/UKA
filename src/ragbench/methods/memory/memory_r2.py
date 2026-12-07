@@ -53,9 +53,9 @@ Return only valid JSON in this form: {\"facts\":[{\"speaker\":\"source label\",\
 @dataclass
 class MemoryR2Config:
     method_name: str = "memory_r2"
-    manager_model: str = "/raid5/lhz/models/Memory-R2"
+    manager_model: str = "./models/Memory-R2"
     manager_base_url: str = "http://localhost:8015/v1"
-    memory_embedding_model: str = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
+    memory_embedding_model: str = "./models/all-MiniLM-L6-v2"
     memory_embedding_device: str = "cuda"
     chunk_turns: int = 0
     # Manager-stage candidate budget.  This is deliberately independent of

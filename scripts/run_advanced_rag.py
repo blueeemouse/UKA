@@ -106,8 +106,9 @@ def _attach_msrs_long_form_metrics(output_dir: Path, run_id: str) -> None:
     metrics_path.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _load_samples(benchmark: str, n_samples: int | None) -> list[Sample]:
-    payload = _yaml(ROOT / "configs" / "datasets" / BENCHMARKS[benchmark])
+def _load_samples(benchmark: str, n_samples: int | None,
+                  dataset_config: Path | None = None) -> list[Sample]:
+    payload = _yaml(dataset_config or ROOT / "configs" / "datasets" / BENCHMARKS[benchmark])
     settings = dict(payload.get("config") or {})
     if n_samples is not None:
         settings["n_samples"] = n_samples
@@ -220,6 +221,8 @@ def _build_method(method_name: str, benchmark: str, config: dict[str, Any],
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--dataset-config", type=Path,
+                        help="Machine-overlaid dataset YAML selected by run.py.")
     parser.add_argument("--method", choices=METHODS, required=True)
     parser.add_argument("--benchmark", choices=sorted(BENCHMARKS), required=True)
     parser.add_argument("--n-samples", type=int)
@@ -246,7 +249,7 @@ def main() -> int:
         config["drag"]["embedding_url"] = args.drag_embedding_url
     if args.device:
         config["embedding"]["device"] = args.device
-    samples = _load_samples(args.benchmark, args.n_samples)
+    samples = _load_samples(args.benchmark, args.n_samples, args.dataset_config)
     if not samples:
         raise ValueError(f"No samples loaded for {args.benchmark}")
     method = _build_method(args.method, args.benchmark, config, model, base_url)

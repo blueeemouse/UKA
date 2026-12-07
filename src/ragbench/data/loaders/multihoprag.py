@@ -14,7 +14,7 @@ from typing import Any
 from ...core.types import Document, Sample
 
 
-DEFAULT_ROOT = Path("/raid5/zhiyangli/benchmark/MultiHopRAG")
+DEFAULT_ROOT = Path("./data/benchmark/MultiHopRAG")
 
 
 def _clean_text(value: Any) -> str:

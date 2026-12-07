@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 import yaml
+from scripts._machine_config import make_machine_config_tree
 
 ROOT = Path(__file__).resolve().parent
 
@@ -245,53 +246,77 @@ def main(argv: list[str] | None = None) -> int:
     if pair not in RUNS:
         parser.error(f"unsupported method/benchmark combination: {pair[0]}/{pair[1]}; use --list")
     runner, default_config = RUNS[pair]
-    if pair[0] in INSTRUCTRAG_VARIANTS and not args.config:
-        parser.error("InstructRAG requires --config with local model, demonstrations and dataset paths")
-    config = args.config.expanduser().resolve() if args.config else ROOT / "configs" / "experiments" / default_config
-    if not config.is_file():
-        parser.error(f"experiment configuration not found: {config}")
+    source_config = args.config.expanduser().resolve() if args.config else ROOT / "configs" / "experiments" / default_config
+    if not source_config.is_file():
+        parser.error(f"experiment configuration not found: {source_config}")
+    machine_config_path = (
+        args.user_config.expanduser().resolve() if args.user_config else
+        ROOT / "configs" / "user.yaml"
+    )
+    if not args.user_config and not machine_config_path.is_file():
+        machine_config_path = None
+    machine_tree = None
+    config = source_config
+    user = {}
+    if machine_config_path:
+        try:
+            user = yaml.safe_load(machine_config_path.read_text(encoding="utf-8")) or {}
+            if not isinstance(user, dict):
+                parser.error("--user-config must contain a YAML mapping")
+            machine_tree, config = make_machine_config_tree(ROOT, source_config, machine_config_path)
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            parser.error(f"could not prepare machine configuration: {exc}")
     script = ROOT / "scripts" / runner
     command = [sys.executable, str(script), "--config", str(config)]
     if runner in {"run_rag.py", "run_advanced_rag.py"}:
         command += ["--method", pair[0], "--benchmark", pair[1]]
     generated_config: Path | None = None
-    user = {}
-    if args.user_config:
-        user = yaml.safe_load(args.user_config.expanduser().read_text()) or {}
-        if not isinstance(user, dict):
-            parser.error("--user-config must contain a YAML mapping")
+    if machine_config_path:
         paths = user.get("paths", {})
-        # These options are supported by both the document-QA and conversation
-        # runners used by the formal MemGPT route. Other runners keep their
-        # historical configuration and accept their own CLI overrides.
         output_dir = paths.get("output_dir")
-        if output_dir:
+        if output_dir and "--output-dir" in script.read_text(encoding="utf-8"):
             command += ["--output-dir", str(Path(output_dir).expanduser())]
         if paths.get("data_root") and runner == "run_document_qa_memory.py":
             command += ["--data-root", str(Path(paths["data_root"]).expanduser())]
+        if runner in {"run_rag.py", "run_advanced_rag.py"}:
+            dataset_name = {
+                "twowikimultihopqa": "twowikimultihopqa",
+                "graphrag_bench_medical": "graphrag_bench_medical",
+                "graphrag_bench_novel": "graphrag_bench_novel",
+            }.get(pair[1], pair[1])
+            dataset_config = Path(machine_tree.name) / "configs" / "datasets" / f"{dataset_name}.yaml"
+            command += ["--dataset-config", str(dataset_config)]
     if pair[0] == "memgpt":
         paths = user.get("paths", {})
         services = user.get("services", {})
         models = user.get("models", {})
-        model = str(models.get("llm") or "/raid5/zhiyangli/model/Qwen3.5-27B")
-        memory_model = str(models.get("memory_llm") or model)
-        llm_url = str(services.get("llm_base_url") or "http://127.0.0.1:8013/v1")
-        memory_url = str(services.get("memory_llm_base_url") or llm_url)
+        model = models.get("llm")
+        memory_model = models.get("memory_llm") or model
+        llm_url = services.get("llm_base_url")
+        memory_url = services.get("memory_llm_base_url") or llm_url
         if services.get("letta_base_url"):
             command += ["--letta-base-url", str(services["letta_base_url"])]
         if runner == "run_document_qa_memory.py":
-            command += ["--llm-model", model,
-                        "--llm-base-url", llm_url,
-                        "--memory-llm-model", memory_model,
-                        "--memory-llm-base-url", memory_url]
+            if model:
+                command += ["--llm-model", str(model)]
+            if llm_url:
+                command += ["--llm-base-url", str(llm_url)]
+            if memory_model:
+                command += ["--memory-llm-model", str(memory_model)]
+            if memory_url:
+                command += ["--memory-llm-base-url", str(memory_url)]
             if services.get("memory_embedding_base_url"):
                 command += ["--memory-embedding-base-url", str(services["memory_embedding_base_url"])]
         else:
-            command += ["--answer-mode", "agent_loop",
-                        "--memory-llm-model", memory_model,
-                        "--memory-llm-base-url", memory_url,
-                        "--llm-model", str(models.get("llm") or "qwen35-27b"),
-                        "--llm-base-url", llm_url]
+            command += ["--answer-mode", "agent_loop"]
+            if memory_model:
+                command += ["--memory-llm-model", str(memory_model)]
+            if memory_url:
+                command += ["--memory-llm-base-url", str(memory_url)]
+            if model:
+                command += ["--llm-model", str(model)]
+            if llm_url:
+                command += ["--llm-base-url", str(llm_url)]
     if runner == "run_rag.py":
         models = user.get("models", {})
         services = user.get("services", {})
@@ -318,6 +343,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("use --method and --benchmark to select one InstructRAG variant and dataset")
         dataset = INSTRUCTRAG_BENCHMARKS[pair[1]]
         command += ["--datasets", dataset, "--instances", INSTRUCTRAG_VARIANTS[pair[0]]]
+        if user.get("services", {}).get("llm_base_url"):
+            command += ["--base-url", str(user["services"]["llm_base_url"])]
         # Preserve the common spelling for small samples; the runner uses --n.
         extra = ["--n" if item == "--n-samples" else
                  "--n=" + item.split("=", 1)[1] if item.startswith("--n-samples=") else item
@@ -329,8 +356,12 @@ def main(argv: list[str] | None = None) -> int:
         payload = yaml.safe_load(config.read_text())
         method = payload.setdefault("method", {})
         overrides = method.setdefault("overrides", {})
-        state_root = Path(user.get("paths", {}).get("memory_state_dir") or
-                          user.get("paths", {}).get("output_dir") or ROOT / "results")
+        state_root_value = (user.get("artifacts", {}).get("memory_state_dir") or
+                            user.get("paths", {}).get("memory_state_dir") or
+                            user.get("paths", {}).get("output_dir") or ROOT / "results")
+        state_root = Path(state_root_value).expanduser()
+        if not state_root.is_absolute() and user.get("artifacts", {}).get("memory_state_dir"):
+            state_root = Path(user.get("paths", {}).get("output_dir", ROOT / "results")).expanduser() / state_root
         fresh_state_dir = state_root / "memory_states" / pair[0] / pair[1]
         if pair[0].startswith("tcr"):
             overrides["memory_snapshot_mode"] = "off"
@@ -350,12 +381,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         if generated_config:
             generated_config.unlink(missing_ok=True)
+        if machine_tree:
+            machine_tree.cleanup()
         return 0
     try:
         return subprocess.call(command, cwd=ROOT)
     finally:
         if generated_config:
             generated_config.unlink(missing_ok=True)
+        if machine_tree:
+            machine_tree.cleanup()
 
 
 if __name__ == "__main__":

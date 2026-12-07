@@ -15,4 +15,4 @@ llm:
     base_url: http://127.0.0.1:8006/v1
 seed: 42
 dataset_name: nq_rear
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

@@ -2,15 +2,15 @@ name: advanced_rag_7b
 description: DRAG, Microsoft GraphRAG, RAPTOR and RAT settings.
 llm:
   base_url: http://127.0.0.1:8010/v1
-  model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-  hotpotqa_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-  rat_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+  model: ./models/Qwen2.5-7B-Instruct
+  hotpotqa_model: ./models/Qwen2.5-7B-Instruct
+  rat_model: ./models/Qwen2.5-7B-Instruct
 embedding:
-  model_name_or_path: /raid5/zhiyangli/model/all-MiniLM-L6-v2
+  model_name_or_path: ./models/all-MiniLM-L6-v2
   device: cpu
 drag:
-  repo: /raid5/zhiyangli/CompareMethod/Debate-Augmented-RAG
-  embedding_model: /raid5/zhiyangli/model/e5-base-v2
+  repo: ./third_party/Debate-Augmented-RAG
+  embedding_model: ./models/e5-base-v2
   embedding_url: http://127.0.0.1:7027/encode
   max_query_debate_rounds: 1
   max_answer_debate_rounds: 1
@@ -26,16 +26,16 @@ rat:
   answer_max_tokens: 128
 raptor:
   source_path: vendor/raptor
-  tree_cache_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/raptor_cache/trees
+  tree_cache_dir: ./results/raptor_cache/trees
   qa_tree_manifests:
-    hotpotqa: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/hotpotqa.json
-    nq_rear: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/nq-rear.json
-    graphrag_bench_medical: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/graphrag-bench-medical.json
-    graphrag_bench_novel: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/graphrag-bench-novel.json
-    twowikimultihopqa: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/2wikimultihopqa.json
-    msrs_story: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/msrs-story.json
-    locomo: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/locomo.json
-    mab_lme: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/mab-lme.json
+    hotpotqa: ./runs/raptor_unknown_all_20261019/manifests/hotpotqa.json
+    nq_rear: ./runs/raptor_unknown_all_20261019/manifests/nq-rear.json
+    graphrag_bench_medical: ./runs/raptor_unknown_all_20261019/manifests/graphrag-bench-medical.json
+    graphrag_bench_novel: ./runs/raptor_unknown_all_20261019/manifests/graphrag-bench-novel.json
+    twowikimultihopqa: ./runs/raptor_unknown_all_20261019/manifests/2wikimultihopqa.json
+    msrs_story: ./runs/raptor_unknown_all_20261019/manifests/msrs-story.json
+    locomo: ./runs/raptor_unknown_all_20261019/manifests/locomo.json
+    mab_lme: ./runs/raptor_unknown_all_20261019/manifests/mab-lme.json
   top_k: 0
   retrieval_max_tokens: 2000
   tree_top_k: 5
@@ -53,8 +53,8 @@ raptor:
   msrs_story_qa_prompt_template: "Context:\n{context}\nQuestion: {question}"
   msrs_story_answer_max_tokens: 1024
 graphrag:
-  workspace_root: /raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces/advanced-rag
-  prompt_dir: /raid5/zhiyangli/CompareMethod/MS-GraphRAG/prompts
+  workspace_root: ./results/graphrag-workspaces/advanced-rag
+  prompt_dir: ./third_party/MS-GraphRAG/prompts
   index_method: standard
   skip_community_reports: false
   query_method: local
@@ -66,4 +66,4 @@ graphrag:
   response_type: Single Short Answer
   include_unclustered_entities: true
   local_search_prompt: prompts/graphrag_short_answer.txt
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

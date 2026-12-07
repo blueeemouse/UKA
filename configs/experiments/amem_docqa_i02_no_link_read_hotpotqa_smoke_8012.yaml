@@ -5,7 +5,7 @@ method:
   overrides:
     direct_candidate_limit: 8
     answer_input_budget_tokens: 28000
-    answer_tokenizer_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+    answer_tokenizer_model: ./models/Qwen2.5-7B-Instruct
 dataset:
   ref: configs/datasets/hotpotqa.yaml
 llm:

@@ -3,7 +3,7 @@ description: "Baseline A-MEM plus temporal annotations on GraphRAG-Bench medical
 method:
   ref: configs/methods/amem_temporal_docqa.yaml
   overrides:
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/amem_snapshots/graphrag_bench_medical/qwen25-7b-instruct-temporal-docqa
+    memory_snapshot_dir: ./results/amem_snapshots/graphrag_bench_medical/qwen25-7b-instruct-temporal-docqa
 dataset:
   ref: configs/datasets/graphrag_bench_medical.yaml
 llm:
@@ -14,4 +14,4 @@ embedder:
   ref: configs/models/all-minilm-l6-v2.yaml
 seed: 42
 dataset_name: graphrag_bench_medical
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

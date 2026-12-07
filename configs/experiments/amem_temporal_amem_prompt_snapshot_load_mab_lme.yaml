@@ -4,7 +4,7 @@ method:
   ref: configs/methods/amem_temporal_amem_prompt.yaml
   overrides:
     memory_snapshot_mode: load
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/amem_snapshots/mab_lme/qwen25-7b-instruct-temporal
+    memory_snapshot_dir: ./results/amem_snapshots/mab_lme/qwen25-7b-instruct-temporal
 dataset:
   ref: configs/datasets/mab_lme.yaml
 llm:
@@ -18,4 +18,4 @@ retriever:
 seed: 42
 metrics: []
 dataset_name: mab_lme
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

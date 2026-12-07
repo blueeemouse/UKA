@@ -6,7 +6,7 @@ method:
     direct_candidate_limit: 24
     answer_max_tokens: 1024
     memory_snapshot_mode: "save"
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/amem_snapshots/msrs_story/qwen25-7b-instruct-temporal-docqa
+    memory_snapshot_dir: ./results/amem_snapshots/msrs_story/qwen25-7b-instruct-temporal-docqa
 dataset:
   ref: configs/datasets/msrs_story.yaml
 llm:
@@ -15,4 +15,4 @@ embedder:
   ref: configs/models/all-minilm-l6-v2.yaml
 seed: 42
 dataset_name: msrs_story
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

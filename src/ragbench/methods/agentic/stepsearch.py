@@ -181,7 +181,7 @@ class StepSearchConfig:
     # window while reserving room for the current generation.
     max_context_tokens: int = 32768
     temperature: float = 0.0
-    checkpoint_path: str = "/raid5/zhiyangli/model/StepSearch-7B-Instruct"
+    checkpoint_path: str = "./models/StepSearch-7B-Instruct"
     memory_mode: bool = False
     answer_style: str = "concise"
     stop_sequences: tuple[str, ...] = ("</search>", "</answer>")

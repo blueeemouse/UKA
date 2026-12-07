@@ -10,4 +10,4 @@ retriever: {top_k: 10}
 seed: 42
 include_categories: [1, 2, 3, 4]
 dataset_name: locomo
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

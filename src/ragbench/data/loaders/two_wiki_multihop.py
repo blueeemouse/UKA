@@ -16,7 +16,7 @@ import pandas as pd
 from ragbench.core.types import Document, Sample
 
 
-DEFAULT_ROOT = Path("/raid5/zhiyangli/benchmark/2WikiMultihopQA")
+DEFAULT_ROOT = Path("./data/benchmark/2WikiMultihopQA")
 DEFAULT_SPLIT = "dev"
 
 

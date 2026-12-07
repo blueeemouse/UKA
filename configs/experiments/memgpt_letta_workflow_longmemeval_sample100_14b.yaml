@@ -17,4 +17,4 @@ dataset_name: longmemeval-sample100
 metrics: []
 seed: 42
 include_categories: null
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

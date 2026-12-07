@@ -14,7 +14,7 @@ import pandas as pd
 from ragbench.core.types import Document, Sample
 
 
-DEFAULT_ROOT = Path("/raid5/zhiyangli/benchmark/bamboogle")
+DEFAULT_ROOT = Path("./data/benchmark/bamboogle")
 DEFAULT_PARQUET = DEFAULT_ROOT / "data" / "test-00000-of-00001-fd9def31e0acf72c.parquet"
 
 

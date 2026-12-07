@@ -33,13 +33,13 @@ class AMemConfig:
     top_k: int = 10
     retriever_type: str = "dense"
     memory_llm_backend: str = "openai"
-    memory_llm_model: str = "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"
+    memory_llm_model: str = "Qwen2.5-7B-Instruct"
     memory_llm_api_key: str = "EMPTY"
     memory_llm_base_url: str = "http://localhost:8000/v1"
     memory_llm_extra_body: dict[str, Any] | None = None
     memory_llm_temperature: float = 0.7
     memory_llm_max_tokens: int = 2000
-    memory_embedding_model: str = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
+    memory_embedding_model: str = "./models/all-MiniLM-L6-v2"
     answer_max_tokens: int = 128
     temperature: float = 0.0
     prompt_template: str = DEFAULT_ANSWER_PROMPT

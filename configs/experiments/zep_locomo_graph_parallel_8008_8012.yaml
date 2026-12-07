@@ -4,7 +4,7 @@ method:
   ref: configs/methods/zep.yaml
   overrides:
     method_name: zep
-    memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+    memory_llm_model: ./models/Qwen2.5-7B-Instruct
     memory_llm_base_url: http://localhost:8008/v1
     memory_embedding_base_url: http://localhost:7994/v1
     neo4j_enabled: true
@@ -19,9 +19,9 @@ dataset:
 llm:
   ref: configs/models/qwen25-7b-instruct-vllm.yaml
   overrides:
-    model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+    model: ./models/Qwen2.5-7B-Instruct
     base_url: http://localhost:8008/v1
 metrics: []
 seed: 42
 include_categories: [1, 2, 3, 4]
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

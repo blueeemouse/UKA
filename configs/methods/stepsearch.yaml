@@ -11,5 +11,5 @@ config:
   max_observation_tokens: 800
   max_context_tokens: 32768
   temperature: 0.0
-  checkpoint_path: /raid5/zhiyangli/model/StepSearch-7B-Instruct
+  checkpoint_path: ./models/StepSearch-7B-Instruct
   answer_style: concise

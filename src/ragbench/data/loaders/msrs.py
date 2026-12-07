@@ -15,7 +15,7 @@ from typing import Any
 
 from ...core.types import Document, Sample
 
-DEFAULT_ROOT = Path("/raid5/lhz/bench-audit/msrs-code/data")
+DEFAULT_ROOT = Path("./data/benchmark/MSRS/data")
 
 
 def _read_json(path: Path) -> dict[str, Any]:

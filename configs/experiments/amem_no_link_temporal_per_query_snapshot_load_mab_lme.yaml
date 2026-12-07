@@ -4,9 +4,9 @@ method:
   ref: configs/methods/amem_no_link_temporal_per_query.yaml
   overrides:
     memory_snapshot_mode: load
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/amem_snapshots/mab_lme/qwen25-7b-instruct-temporal
+    memory_snapshot_dir: ./results/amem_snapshots/mab_lme/qwen25-7b-instruct-temporal
     direct_candidate_limit: 10
-    candidate_counts_path: /raid5/zhiyangli/LLM-KnowledgeArena-Results/metadata/amem_context_counts_mab_lme.json
+    candidate_counts_path: ./results/metadata/amem_context_counts_mab_lme.json
 dataset:
   ref: configs/datasets/mab_lme.yaml
 llm:
@@ -20,4 +20,4 @@ retriever:
 seed: 42
 metrics: []
 dataset_name: mab_lme
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

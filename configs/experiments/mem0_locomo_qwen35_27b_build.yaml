@@ -4,7 +4,7 @@ method:
   ref: configs/methods/mem0.yaml
   overrides:
     state_mode: build
-    state_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/mem0_snapshots/locomo/qwen35-27b
+    state_dir: ./results/mem0_snapshots/locomo/qwen35-27b
     memory_llm_model: qwen35-27b
     memory_llm_base_url: http://localhost:8013/v1
     memory_llm_extra_body: {chat_template_kwargs: {enable_thinking: false}}
@@ -15,4 +15,4 @@ retriever: {top_k: 10}
 metrics: []
 seed: 42
 include_categories: [1, 2, 3, 4]
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

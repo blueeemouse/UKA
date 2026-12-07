@@ -16,4 +16,4 @@ metrics: []
 seed: 42
 include_categories: null
 run_id: memgpt_letta__longmemeval-s__qwen25-7b-instruct
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

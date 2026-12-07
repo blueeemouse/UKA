@@ -47,10 +47,10 @@ Answer:"""
 class ZepConfig:
     method_name: str = "zep"
     top_k: int = 10
-    memory_llm_model: str = "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"
+    memory_llm_model: str = "Qwen2.5-7B-Instruct"
     memory_llm_base_url: str = "http://localhost:8002/v1"
     memory_llm_api_key: str = "EMPTY"
-    memory_embedding_model: str = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
+    memory_embedding_model: str = "./models/all-MiniLM-L6-v2"
     memory_embedding_base_url: str = "http://localhost:7999/v1"
     memory_embedding_api_key: str = "EMPTY"
     memory_embedding_dim: int = 384

@@ -10,7 +10,7 @@ from typing import Any
 from ...core.types import Document, Sample
 
 
-DEFAULT_ROOT = Path("/raid5/zhiyangli/benchmark/GraphRAG-Bench")
+DEFAULT_ROOT = Path("./data/benchmark/GraphRAG-Bench")
 
 
 def _read_json(path: str | Path) -> Any:

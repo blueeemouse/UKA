@@ -105,13 +105,14 @@ def _make_run_id(
 def _load_samples(dataset: dict[str, Any], data_root: str | None = None):
     config = dict(dataset["config"])
     if data_root:
-        old_root = Path("/raid5/zhiyangli/benchmark")
+        old_root = ROOT / "data" / "benchmark"
         new_root = Path(data_root).expanduser()
         for key, value in list(config.items()):
             if isinstance(value, str):
-                candidate = Path(value)
+                candidate = Path(value).expanduser()
                 try:
-                    config[key] = str(new_root / candidate.relative_to(old_root))
+                    relative = candidate.resolve().relative_to(old_root.resolve())
+                    config[key] = str(new_root / relative)
                 except ValueError:
                     pass
     loader = str(config.pop("loader"))

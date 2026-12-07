@@ -184,10 +184,9 @@ Letta 源码按第三方方法约定放到：
 third_party/letta
 ```
 
-基础环境建议在主工作区创建，路径为 `/home/lhz/code/LLM-KnowledgeArena/.venv-letta`。不要在临时 worktree 中创建正式虚拟环境，避免多个 worktree 各自维护一套依赖。
+在仓库根目录创建独立环境，避免与其它方法的 Letta 依赖冲突：
 
 ```bash
-cd /home/lhz/code/LLM-KnowledgeArena
 git submodule update --init --recursive third_party/letta
 uv venv .venv-letta --python 3.11
 uv pip install --python .venv-letta/bin/python -e "third_party/letta" -e ".[memory-letta]"
@@ -206,28 +205,32 @@ Letta 需要先启动本地 REST server。`letta_base_url` 指向这个 server�
 当前 Letta commit 的 server 路径实际需要 PostgreSQL，并且 archival memory 需要 pgvector。smoke 使用 Docker 启动本地 pgvector PostgreSQL：
 
 ```bash
+export LETTA_PG_DATA_DIR="${LETTA_PG_DATA_DIR:-$PWD/data/letta-pgvector}"
+export LETTA_PG_PORT="${LETTA_PG_PORT:-5432}"
+mkdir -p "$LETTA_PG_DATA_DIR"
+
 sg docker -c 'docker pull pgvector/pgvector:pg16'
 
-sg docker -c 'docker run -d \
+sg docker -c "docker run -d \
   --name letta-pgvector \
   -e POSTGRES_USER=letta \
   -e POSTGRES_PASSWORD=letta \
   -e POSTGRES_DB=letta \
-  -p 127.0.0.1:5432:5432 \
-  -v /raid5/zhiyangli/letta-pgvector-data:/var/lib/postgresql/data \
-  pgvector/pgvector:pg16'
+  -p 127.0.0.1:${LETTA_PG_PORT}:5432 \
+  -v '${LETTA_PG_DATA_DIR}:/var/lib/postgresql/data' \
+  pgvector/pgvector:pg16"
 
 sg docker -c 'docker exec letta-pgvector \
   psql -U letta -d letta -c "CREATE EXTENSION IF NOT EXISTS vector;"'
 
-LETTA_PG_URI='postgresql://letta:letta@localhost:5432/letta' \
-  /home/lhz/code/LLM-KnowledgeArena/.venv-letta/bin/alembic upgrade head
+LETTA_PG_URI="postgresql://letta:letta@localhost:${LETTA_PG_PORT}/letta" \
+  .venv-letta/bin/alembic upgrade head
 ```
 
 启动 Letta server 时固定同一个数据库连接串：
 
 ```bash
-LETTA_PG_URI='postgresql://letta:letta@localhost:5432/letta' \
+LETTA_PG_URI="postgresql://letta:letta@localhost:${LETTA_PG_PORT}/letta" \
 OPENAI_API_KEY='EMPTY' \
   .venv-letta/bin/letta server --host 127.0.0.1 --port 8283
 ```
@@ -251,8 +254,9 @@ embedding_base_url: 本地 OpenAI-compatible embedding API，例如 http://local
 本项目提供一个最小 OpenAI-compatible embedding server，用于把本地 SentenceTransformer 模型包装成 Letta 可调用的 `/v1/embeddings` API：
 
 ```bash
+EMBEDDING_MODEL="${EMBEDDING_MODEL:-./models/all-MiniLM-L6-v2}"
 .venv-letta/bin/python scripts/serve_openai_embeddings.py \
-  --model /raid5/zhiyangli/model/all-MiniLM-L6-v2 \
+  --model "$EMBEDDING_MODEL" \
   --host 127.0.0.1 \
   --port 7999
 ```

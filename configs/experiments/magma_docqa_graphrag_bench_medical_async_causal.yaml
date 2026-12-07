@@ -5,7 +5,7 @@ method:
   overrides:
     enable_async: true
     memory_snapshot_mode: save
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261027/graphrag_bench_medical
+    memory_snapshot_dir: ./results/magma_snapshots/enable_async_20261027/graphrag_bench_medical
 dataset: {ref: configs/datasets/graphrag_bench_medical.yaml}
 llm:
   ref: configs/models/qwen25-7b-instruct-vllm.yaml
@@ -13,4 +13,4 @@ llm:
     base_url: http://localhost:8006/v1
 seed: 42
 dataset_name: graphrag_bench_medical
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

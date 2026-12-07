@@ -3,7 +3,7 @@ description: Direct Mem0 dense top-3 control for HotpotQA; reuse the existing Me
 method:
   ref: configs/methods/mem0_docqa_truncate.yaml
   overrides:
-    state_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/mem0_rerank_snapshots/hotpotqa/qwen25-7b-instruct
+    state_dir: ./results/mem0_rerank_snapshots/hotpotqa/qwen25-7b-instruct
     memory_llm_base_url: http://localhost:8010/v1
 dataset: {ref: configs/datasets/hotpotqa.yaml}
 llm:
@@ -12,4 +12,4 @@ llm:
 embedder: {ref: configs/models/all-minilm-l6-v2.yaml}
 seed: 42
 dataset_name: hotpotqa
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

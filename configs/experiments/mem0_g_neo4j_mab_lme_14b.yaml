@@ -19,4 +19,4 @@ retriever:
   top_k: 10
 metrics: []
 seed: 42
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

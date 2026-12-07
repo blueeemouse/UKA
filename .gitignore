@@ -42,6 +42,7 @@ htmlcov/
 .env.local
 *.key
 *.pem
+configs/user.yaml
 
 # Data — large, downloaded artifacts; never commit
 data/raw/**

@@ -7,7 +7,7 @@ method:
     method_name: memgpt_letta
     answer_mode: agent_loop
     agent_type: memgpt_agent
-    memory_llm_model: /raid5/zhiyangli/model/Qwen3.5-27B
+    memory_llm_model: ./models/Qwen3.5-27B
     memory_llm_base_url: http://localhost:8013/v1
     memory_embedding_base_url: http://localhost:7999/v1
     request_timeout_s: 300.0
@@ -22,4 +22,4 @@ retriever:
 metrics: []
 seed: 42
 include_categories: null
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

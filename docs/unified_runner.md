@@ -139,20 +139,14 @@ historical distinction and validation limits.
 
 ## User paths and services
 
-Copy `configs/user.example.yaml` to `configs/user.yaml` and set the machine's
-data root, model paths, service endpoints and output directory. Pass it with
-`--user-config`. The entry point applies output directory and MemGPT model and
-service overrides, plus `services.drag_embedding_url` for DRAG's E5 service.
-For MemGPT document-QA runs, `paths.data_root` rebases the
-historical `/raid5/zhiyangli/benchmark/...` dataset paths while retaining each
-dataset's relative layout. Conversation benchmark inputs still use the
-runner's `--data-path` option if their location differs. Method parameters,
-scope and sample policy stay in the experiment YAML; `--config` can select a
-machine-specific experiment file where the historical method config requires
-additional path changes (for example an embedding model or a saved snapshot).
-This is a partial override layer, not a universal machine configuration. See
-[`portability_and_services.md`](portability_and_services.md) for the fields
-that are currently applied and the external service/environment setup.
+Copy `configs/user.example.yaml` to `configs/user.yaml` and set local datasets,
+models/checkpoints, devices, output/cache paths, and service endpoints in that
+single file. `run.py` uses it automatically; `--user-config PATH` selects a
+different file. The dispatcher applies the values to a temporary config tree
+before invoking the selected method runner. Details and the MemGPT/Docker
+service setup are in [`portability_and_services.md`](portability_and_services.md)
+and [`envs/README.md`](../envs/README.md).
 
-The example values are placeholders. TCR/RSR configs that load snapshots still
-require those snapshots unless `--fresh-memory` is selected.
+TCR/RSR configs that load snapshots still require compatible snapshots unless
+`--fresh-memory` is selected; use the machine config's artifact settings for
+their local state paths.

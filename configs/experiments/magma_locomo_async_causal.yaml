@@ -5,7 +5,7 @@ method:
   overrides:
     enable_async: true
     memory_snapshot_mode: save
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261030/locomo
+    memory_snapshot_dir: ./results/magma_snapshots/enable_async_20261030/locomo
 dataset:
   ref: configs/datasets/locomo.yaml
 llm:
@@ -19,4 +19,4 @@ retriever:
 metrics: []
 seed: 42
 include_categories: [1, 2, 3, 4]
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

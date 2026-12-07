@@ -5,7 +5,7 @@ method:
   overrides:
     enable_async: true
     memory_snapshot_mode: save
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261030/msrs_story
+    memory_snapshot_dir: ./results/magma_snapshots/enable_async_20261030/msrs_story
     answer_max_tokens: 1024
 dataset: {ref: configs/datasets/msrs_story.yaml}
 llm:
@@ -14,4 +14,4 @@ llm:
     base_url: http://localhost:8006/v1
 seed: 42
 dataset_name: msrs_story
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

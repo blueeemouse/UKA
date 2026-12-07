@@ -5,7 +5,7 @@ method:
   ref: configs/methods/zep.yaml
   overrides:
     method_name: zep
-    memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+    memory_llm_model: ./models/Qwen2.5-7B-Instruct
     memory_llm_base_url: http://localhost:8009/v1
     memory_embedding_base_url: http://localhost:7994/v1
     neo4j_uri: bolt://localhost:7700
@@ -24,4 +24,4 @@ retriever:
   top_k: 10
 metrics: []
 seed: 42
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

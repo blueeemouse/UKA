@@ -18,7 +18,7 @@ class Mem0RerankDocumentQAConfig(Mem0DocumentQAConfig):
 
     candidate_top_k: int = 5
     rerank_top_k: int = 3
-    reranker_model: str = "/raid5/zhiyangli/model/bge-reranker-v2-m3"
+    reranker_model: str = "./models/bge-reranker-v2-m3"
     reranker_device: str | None = None
     reranker_batch_size: int = 32
     reranker_max_length: int = 512

@@ -22,6 +22,7 @@ def main(argv=None):
     p.add_argument('--instances', nargs='+', choices=VARIANTS, default=list(VARIANTS))
     p.add_argument('--n', type=int, default=3, help='First N questions per dataset')
     p.add_argument('--ports', nargs='+', type=int, default=[7010], help='One local endpoint port (serial runner)')
+    p.add_argument('--base-url', help='OpenAI-compatible endpoint; overrides --ports')
     p.add_argument('--output-dir', type=Path, required=True)
     p.add_argument('--model')
     p.add_argument('--repo')
@@ -63,7 +64,7 @@ def main(argv=None):
         for variant in a.instances:
             method = create_instructrag_method(
                 variant, repo=a.repo, demos_path=a.demos,
-                base_url=f'http://127.0.0.1:{a.ports[0]}/v1', model=a.model,
+                base_url=a.base_url or f'http://127.0.0.1:{a.ports[0]}/v1', model=a.model,
                 long=ds.startswith('graphrag-bench') or ds == 'msrs-story',
             )
             run_id = f'instructrag_{variant}__{ds}'

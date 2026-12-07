@@ -38,9 +38,9 @@ def check_nltk_resources() -> None:
             "Missing NLTK resources for memory evaluation: "
             + ", ".join(missing)
             + ". Download them before evaluation, for example: "
-            "NLTK_DATA=/raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data "
+            "NLTK_DATA=./results/resources/nltk_data "
             ".venv-eval/bin/python -m nltk.downloader "
-            "-d /raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data "
+            "-d ./results/resources/nltk_data "
             "punkt punkt_tab wordnet"
         )
 

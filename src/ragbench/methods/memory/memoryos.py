@@ -17,7 +17,7 @@ from ...llm.base import LLMClient
 
 
 # MemoryData MEMORY_ANSWER_TEMPLATES for locomo_qa / longmemeval (identical text):
-# /home/lhz/code/all_mem/MemoryData/benchmark/memoryagentbench/prompts/benchmark_templates.py:92-101
+# MemoryData/benchmark/memoryagentbench/prompts/benchmark_templates.py:92-101
 DEFAULT_ANSWER_PROMPT = (
     "The retrieved memories below are chat history between you and a user. "
     "Based on that history, answer the question as concisely as you can, "
@@ -27,7 +27,7 @@ DEFAULT_ANSWER_PROMPT = (
 )
 
 # MemoryData SYSTEM_MESSAGE used for all benchmark answer calls:
-# /home/lhz/code/all_mem/MemoryData/benchmark/memoryagentbench/prompts/benchmark_templates.py:2
+# MemoryData/benchmark/memoryagentbench/prompts/benchmark_templates.py:2
 DEFAULT_ANSWER_SYSTEM = (
     "You are a helpful assistant that can read the context and memorize it "
     "for future retrieval."
@@ -61,12 +61,12 @@ class MemoryOSConfig:
     segment_threshold: float = 0.1
     page_threshold: float = 0.1
     knowledge_threshold: float = 0.1
-    memory_llm_model: str = "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct"
+    memory_llm_model: str = "Qwen2.5-7B-Instruct"
     memory_llm_api_key: str = "EMPTY"
     memory_llm_base_url: str = "http://localhost:8000/v1"
     memory_llm_extra_body: dict[str, Any] | None = None
     memory_llm_max_tokens: int = 512
-    memory_embedding_model: str = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
+    memory_embedding_model: str = "./models/all-MiniLM-L6-v2"
     answer_max_tokens: int = 128
     temperature: float = 0.0
     prompt_template: str = DEFAULT_ANSWER_PROMPT

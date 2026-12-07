@@ -11,4 +11,4 @@ config:
   max_context_tokens: 32768
   max_observation_tokens: 500
   temperature: 0.0
-  checkpoint_path: /raid5/zhiyangli/model/SearchR1-nq_hotpotqa_train-qwen2.5-7b-it-em-grpo-v0.3
+  checkpoint_path: ./models/SearchR1-nq_hotpotqa_train-qwen2.5-7b-it-em-grpo-v0.3

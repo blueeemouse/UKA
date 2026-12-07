@@ -8,10 +8,10 @@ config:
   enable_graph: false
   method_name: mem0
   memory_llm_provider: vllm
-  memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-14B-Instruct
+  memory_llm_model: ./models/Qwen2.5-14B-Instruct
   memory_llm_api_key: EMPTY
   memory_llm_base_url: http://localhost:8008/v1
-  memory_embedding_model: /raid5/zhiyangli/model/all-MiniLM-L6-v2
+  memory_embedding_model: ./models/all-MiniLM-L6-v2
   memory_embedding_dim: 384
   answer_max_tokens: 128
   temperature: 0.0

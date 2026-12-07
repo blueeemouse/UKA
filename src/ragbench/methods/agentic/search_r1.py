@@ -85,7 +85,7 @@ class SearchR1Config:
     max_generation_tokens: int = 1024
     max_context_tokens: int = 32768
     max_observation_tokens: int = 500
-    checkpoint_path: str = "/raid5/zhiyangli/model/SearchR1-nq_hotpotqa_train-qwen2.5-7b-it-em-grpo-v0.3"
+    checkpoint_path: str = "./models/SearchR1-nq_hotpotqa_train-qwen2.5-7b-it-em-grpo-v0.3"
     # Deterministic evaluation setting. The upstream demo uses sampling with
     # temperature=0.7, but benchmark runs use the project's temperature=0
     # convention unless a deliberate ablation overrides it.

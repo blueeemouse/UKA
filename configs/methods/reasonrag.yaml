@@ -5,6 +5,7 @@ class: ragbench.methods.agentic.reasonrag:ReasonRAG
 config_class: ragbench.methods.agentic.reasonrag:ReasonRAGConfig
 config:
   method_name: reasonrag
+  checkpoint_path: ./models/Qwen2.5-7B-Instruct-ReasonRAG
   top_k: 3
   max_iterations: 8
   max_generation_tokens: 256

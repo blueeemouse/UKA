@@ -3,8 +3,8 @@ description: "I11 GraphRAG: retain entity seed lookup but replace graph-adjacenc
 class: ragbench.methods.structure.graphrag_ms:MicrosoftGraphRAG
 config:
   method_name: graphrag_ms_i11_no_graph_expansion
-  workspace_root: /raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces
-  prompt_dir: /raid5/zhiyangli/CompareMethod/MS-GraphRAG/prompts
+  workspace_root: ./results/graphrag-workspaces
+  prompt_dir: ./third_party/MS-GraphRAG/prompts
   index_method: standard
   skip_community_reports: false
   query_method: local

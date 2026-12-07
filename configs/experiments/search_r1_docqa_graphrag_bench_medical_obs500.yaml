@@ -11,4 +11,4 @@ embedder:
 seed: 42
 dataset_name: graphrag_bench_medical
 corpus_scope: shared
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

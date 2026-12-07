@@ -15,8 +15,8 @@ retriever:
   retrieve_top_k: 20
   rerank_top_k: 10
 reranker:
-  model_name_or_path: /raid5/zhiyangli/model/bge-reranker-v2-m3
+  model_name_or_path: ./models/bge-reranker-v2-m3
   device: cuda
 metrics: []
 seed: 42
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

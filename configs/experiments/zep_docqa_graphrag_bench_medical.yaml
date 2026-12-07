@@ -12,4 +12,4 @@ llm:
   overrides: {base_url: http://localhost:8006/v1}
 seed: 42
 dataset_name: graphrag_bench_medical
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

@@ -13,7 +13,7 @@ config:
   context_episodes_limit: 1
   context_communities_limit: 0
   skip_community: true
-  memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+  memory_llm_model: ./models/Qwen2.5-7B-Instruct
   memory_llm_base_url: http://localhost:8009/v1
   memory_llm_temperature: 0.0
   # Graphiti's edge extractor requests 16K by default.  Keep the full
@@ -23,8 +23,8 @@ config:
   # This is the current-document portion of the full extraction budget;
   # the remaining room is for Graphiti's prompt/schema and output.
   ingest_document_token_budget: 26000
-  ingest_tokenizer_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
-  memory_embedding_model: /raid5/zhiyangli/model/all-MiniLM-L6-v2
+  ingest_tokenizer_model: ./models/Qwen2.5-7B-Instruct
+  memory_embedding_model: ./models/all-MiniLM-L6-v2
   memory_embedding_base_url: http://localhost:7994/v1
   memory_embedding_dim: 384
   neo4j_enabled: true

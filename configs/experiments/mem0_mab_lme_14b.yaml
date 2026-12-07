@@ -4,7 +4,7 @@ dataset_name: mab_lme
 method:
   ref: configs/methods/mem0.yaml
   overrides:
-    memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-14B-Instruct
+    memory_llm_model: ./models/Qwen2.5-14B-Instruct
     memory_llm_base_url: http://localhost:8008/v1
 dataset:
   ref: configs/datasets/mab_lme.yaml
@@ -18,4 +18,4 @@ retriever:
   top_k: 10
 metrics: []
 seed: 42
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

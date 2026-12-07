@@ -5,7 +5,7 @@ method:
   ref: configs/methods/memory_r2.yaml
   overrides:
     memory_snapshot_mode: save
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/cache/memory-r2/mab-lme
+    memory_snapshot_dir: ./results/cache/memory-r2/mab-lme
 dataset:
   ref: configs/datasets/mab_lme.yaml
 llm:
@@ -14,4 +14,4 @@ retriever:
   top_k: 10
 metrics: []
 seed: 42
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

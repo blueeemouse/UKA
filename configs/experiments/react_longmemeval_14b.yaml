@@ -11,4 +11,4 @@ llm:
     base_url: http://localhost:8009/v1
 metrics: []
 seed: 42
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

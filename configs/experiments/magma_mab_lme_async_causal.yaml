@@ -6,7 +6,7 @@ method:
   overrides:
     enable_async: true
     memory_snapshot_mode: save
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/enable_async_20261030/mab_lme
+    memory_snapshot_dir: ./results/magma_snapshots/enable_async_20261030/mab_lme
 dataset:
   ref: configs/datasets/mab_lme.yaml
 llm:
@@ -19,4 +19,4 @@ retriever:
   top_k: 10
 metrics: []
 seed: 42
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

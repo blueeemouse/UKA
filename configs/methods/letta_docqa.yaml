@@ -20,7 +20,7 @@ config:
   workflow_curator_enabled: false
   answer_request_input_budget_tokens: 32000
   max_archival_tokens: 8192
-  memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+  memory_llm_model: ./models/Qwen2.5-7B-Instruct
   memory_llm_base_url: http://localhost:8008/v1
   memory_llm_endpoint_type: openai
   memory_llm_context_window: 32768

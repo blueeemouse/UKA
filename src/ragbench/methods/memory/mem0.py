@@ -61,7 +61,7 @@ class Mem0Config:
     # Extra request fields for Qwen/vLLM chat templates, e.g. disabling
     # thinking for Qwen3.5 while keeping the historical default unchanged.
     memory_llm_extra_body: dict[str, Any] | None = None
-    memory_embedding_model: str = "/raid5/zhiyangli/model/all-MiniLM-L6-v2"
+    memory_embedding_model: str = "./models/all-MiniLM-L6-v2"
     memory_embedding_dim: int = 384
     answer_max_tokens: int = 128
     temperature: float = 0.0

@@ -4,12 +4,12 @@ class: ragbench.methods.structure.raptor:RAPTOR
 config:
   method_name: raptor
   source_path: vendor/raptor
-  numba_cache_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/raptor_cache/numba
-  tiktoken_cache_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/raptor_cache/tiktoken
-  tree_cache_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/raptor_cache/trees
+  numba_cache_dir: ./results/raptor_cache/numba
+  tiktoken_cache_dir: ./results/raptor_cache/tiktoken
+  tree_cache_dir: ./results/raptor_cache/trees
   cache_namespace: null
   rebuild_trees: false
-  hf_home: /raid5/zhiyangli/model/huggingface-cache
+  hf_home: ./models/huggingface-cache
   top_k: 0
   retrieval_max_tokens: 2000
   tree_top_k: 5

@@ -6,4 +6,4 @@ dataset: {ref: configs/datasets/mab_lme.yaml}
 llm: {ref: configs/models/llama3-70b-instruct-vllm.yaml}
 metrics: []
 seed: 42
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

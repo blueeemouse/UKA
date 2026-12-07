@@ -1,82 +1,96 @@
-# Portability, configuration, and external services
+# Machine configuration and method services
 
-This repository has experiment configurations and a `run.py` dispatcher, but it
-does not yet have a complete machine-independent configuration layer. Before
-running an experiment on a new machine, check the selected dataset YAML, method
-YAML, model files, output paths, and any required service endpoints.
+Use one local file for machine-specific settings:
 
-## What `configs/user.yaml` currently controls
+```bash
+cp configs/user.example.yaml configs/user.yaml
+# Edit configs/user.yaml
+python run.py --method naive_rag --benchmark hotpotqa --dry-run
+python run.py --method naive_rag --benchmark hotpotqa
+```
 
-Copy `configs/user.example.yaml` to `configs/user.yaml` and provide local paths
-and endpoints. The dispatcher currently applies only a subset of those values:
+`configs/user.yaml` is ignored by Git. `run.py` detects it automatically; use
+`--user-config PATH` to select a different local file. The dispatcher creates a
+temporary copy of the repository configs, applies machine settings there, and
+passes the resolved experiment config to the selected runner. This keeps local
+paths and endpoints out of the shared experiment protocol files. The original
+YAMLs remain the source of method parameters, sample ranges, and corpus scope.
 
-| User setting | Applied to | Current limitation |
-|---|---|---|
-| `paths.output_dir` | all routes that accept `--output-dir` | Does not relocate method artifacts or caches whose paths are embedded in a method config. |
-| `paths.data_root` | MemGPT document-QA routes | Other methods and conversation datasets still use their dataset/experiment config or runner arguments. |
-| `models.llm`, `services.llm_base_url`, `models.embedding` | four classic RAG methods and advanced RAG methods | Does not override every model or embedding field in every method configuration. |
-| `services.drag_embedding_url` | DRAG | DRAG still needs its embedding service running and reachable. |
-| MemGPT model/service values | MemGPT routes | `letta_base_url` is for the Letta REST server, not the LLM endpoint. |
+## Machine settings
 
-Therefore, editing only `configs/user.yaml` is not sufficient for every route
-today. Treat the selected `configs/experiments/*.yaml` and `configs/datasets/*.yaml`
-as part of the machine setup when they contain local paths. Do not edit shared
-experiment parameters just to change a machine path without recording that
-change; a future configuration-layer improvement should separate portable
-experiment protocol from local paths and endpoints.
+| Setting | Purpose |
+|---|---|
+| `paths.output_dir` | Predictions, metrics, traces, workspaces, and default fresh-memory state. |
+| `paths.data_root`, `paths.model_root` | Root directories for datasets and local model/tokenizer files. Relative dataset/model values are resolved under these roots. |
+| `datasets.<benchmark>` | Optional dataset-specific paths relative to `paths.data_root`, or absolute paths; supports `path`, `root`, and `corpus_path` fields. |
+| `datasets.instructrag` | InstructRAG's distinct dataset path schema. |
+| `models.llm` | Model identifier served by the configured general LLM endpoint. |
+| `models.memory_llm` | MemGPT memory/controller model identifier. |
+| `models.embedding`, `models.reranker` | Local SentenceTransformer and CrossEncoder paths. Rerank RAG continues to load its CrossEncoder. |
+| `models.checkpoints.{reasonrag,search_r1,stepsearch}` | Local policy checkpoint/tokenizer paths used by training-based agentic RAG. |
+| `models.methods.{reasonrag,search_r1,stepsearch}` | Model identifiers served by each method-specific remote policy endpoint. |
+| `services.llm_base_url` | General OpenAI-compatible LLM endpoint. |
+| `services.methods.<method>` | Dedicated endpoint for a separately served ReasonRAG, Search-R1, or StepSearch policy. |
+| `services.config_overrides` | Per-method database or service fields, keyed by config path relative to `configs/`. |
+| `services.drag_embedding_url`, `memory_embedding_base_url`, `letta_base_url` | DRAG E5, memory embedding, and Letta REST endpoints. |
+| `devices.embedding`, `devices.reranker`, `devices.method` | Local compute device for embedding, CrossEncoder, or a method-specific local component (`cpu`, `cuda:0`, etc.). These do not select GPUs on a remote LLM server. |
+| `artifacts.raptor_cache_dir`, `raptor_numba_cache_dir`, `raptor_tiktoken_cache_dir`, `raptor_manifests`, `hf_cache_dir`, `graphrag_workspace_root`, `memory_state_dir`, `nltk_data_dir` | Local reusable indexes, trees, workspaces, Hugging Face cache, and memory state. Relative values use the output root, except `hf_cache_dir`, which uses the model root. |
+| `paths.method_repos`, `graphrag_prompt_dir` | External method checkout and GraphRAG prompt directory. |
 
-Known path-bearing files include:
+For a less common machine-specific field, `overrides` can patch a value in the
+copied config tree without changing the shared file. Keys are relative to
+`configs/`, for example:
 
-* `configs/datasets/*.yaml`: dataset parquet/JSON files and shared corpus roots.
-* `configs/experiments/rag.yaml`: LLM, embedding, reranker and output paths.
-* `configs/experiments/advanced_rag.yaml`: DRAG checkout/embedding model,
-  RAPTOR tree cache and optional manifests, GraphRAG workspace/prompt paths,
-  model settings and output path.
-* Other method experiment YAMLs: model snapshots, memory snapshots and
-  method-specific artifacts. Search the selected config for `/raid5/`, `/home/`,
-  `/mnt/`, or `127.0.0.1` before running on another host.
+```yaml
+overrides:
+  methods/zep.yaml:
+    config:
+      neo4j_uri: bolt://127.0.0.1:7687
+```
 
-## Services and method environments
+Use `services.config_overrides` for per-method service endpoints and keep
+`overrides` for other local-only path values.
 
-The model server is external to the benchmark runner. Start it separately and
-set the endpoint/model in the runner's supported overrides or selected
-experiment YAML. The serving host may be a different machine; in that case,
-use its reachable address instead of `127.0.0.1`.
+Dataset entries may be a path string (sets `config.path`) or a mapping. For
+example, NQ-REAR needs both its question file and shared corpus:
 
-| Method family | Extra runtime requirement | Setup notes |
-|---|---|---|
-| Naive RAG, Rerank RAG, SubQuery RAG, Adaptive-RAG | Dense embedding model; Rerank additionally loads a local CrossEncoder checkpoint | See `docs/method_notes/naive_rag.md`, `rerank_rag.md`, `subquery_rag.md`, and `adaptive_rag.md`. The reranker is not an HTTP service; its model path and device must be available to the runner. |
-| DRAG | E5 embedding HTTP service | See `configs/experiments/advanced_rag.yaml` and `docs/method_notes/drag_hotpotqa_smoke.md`; configure the service endpoint and ensure the service has the expected E5 model. |
-| Microsoft GraphRAG | GraphRAG-specific Python environment and reachable embedding endpoint; indexing also calls the configured LLM service | See `docs/method_notes/graphrag_ms.md` and the GraphRAG section in `envs/README.md`. Indexing can be expensive and creates workspaces, so configure storage before launching. |
-| RAPTOR | RAPTOR-specific Python environment and embedding/LLM endpoints; tree cache or a compatible manifest for reuse | See `docs/method_notes/raptor.md` and `envs/README.md`. If no compatible tree is available, the runner builds one and writes to the configured cache. |
-| RAT | Dense embedding model and LLM endpoint; index lifecycle follows corpus scope | See `docs/method_notes/rat.md` and `configs/experiments/advanced_rag.yaml`. RAT performs iterative retrieval; it does not require a separate retrieval server. |
-| MemGPT / Letta-based methods | Letta REST service; PostgreSQL/pgvector Docker container for the documented setup | See the Letta section in `envs/README.md` and the relevant `docs/method_notes/letta*.md`. These services are separate from the LLM server. |
-| Other memory methods | Varies: some use Neo4j, FalkorDB, PostgreSQL, or additional model services | Follow the matching `docs/method_notes/*.md`; the setup is method-specific and is not launched by `run.py`. |
+```yaml
+datasets:
+  nq_rear:
+    path: /data/HippoRAG2/nq_rear.json
+    corpus_path: /data/HippoRAG2/nq_rear_corpus.json
+```
 
-`run.py --dry-run` only prints the selected runner command. It does not install
-dependencies, validate that models or datasets exist, probe endpoints, start
-Docker containers, or build indexes/trees. Before a representative run, prepare
-the method environment and services, inspect the dry-run command, then perform
-a small-sample execution with the chosen output and cache directories.
+The InstructRAG suite uses the checked-in
+`configs/experiments/instructrag_suite.example.yaml` template by default. Its
+model, repository, demonstrations, and dataset paths are overlaid from
+`configs/user.yaml`; no separate per-machine experiment file is required. A
+custom `--config` remains available for protocol changes.
 
-## Open-source readiness gaps
+## External model and method services
 
-The method notes contain historical commands and local-machine evidence, but
-some still use paths such as `/raid5/...` and machine-specific ports. The
-environment guide also includes legacy machine-specific examples. These are
-useful provenance, not copy-paste installation instructions for a fresh host.
-Before publishing a reproducibility release, the remaining work is to:
+The LLM endpoint is started separately and may run on another host. Set its
+reachable URL and served model identifier in the machine config. `run.py
+--dry-run` prints the resolved command; it does not start services, verify model
+availability, or install dependencies.
 
-1. Make dataset and output roots configurable consistently across all runners.
-2. Move machine-local model, cache, manifest, workspace, and service settings
-   out of shared experiment protocol YAMLs, or document their exact override
-   mechanism per runner.
-3. Replace historical absolute paths in the active setup instructions with
-   repository-relative paths, environment variables, or clearly marked local
-   placeholders.
-4. Provide service startup instructions for each supported method, including
-   Docker image/version, ports, persistent data mount, health check, and
-   shutdown/cleanup guidance where applicable.
-5. State the Python environment and pinned dependency file for every route in
-   `run.py --list`.
+DRAG requires the E5 embedding HTTP service at `services.drag_embedding_url`.
+GraphRAG requires its method environment and reachable LLM/embedding endpoints;
+indexing writes to `artifacts.graphrag_workspace_root`. RAPTOR uses embedding
+and LLM endpoints and either loads a compatible tree from the configured
+manifest/cache or builds a tree under `artifacts.raptor_cache_dir`. RAT uses the
+LLM endpoint and local embedding device; its retrieval loop runs inside the
+benchmark runner. Setup and protocol details remain in the corresponding
+`docs/method_notes/*.md` files and `envs/README.md`.
 
+## MemGPT / Letta and Docker
+
+Letta is a separate REST service, not the LLM endpoint. The setup instructions
+in `envs/README.md` document the Letta Python environment, `pgvector/pgvector:pg16`
+Docker image, PostgreSQL initialization, the `LETTA_PG_URI`, and the Letta server
+command. The embedding HTTP service is documented there as well. Set
+`services.letta_base_url` and `services.memory_embedding_base_url` in the
+machine config, then start the services separately before running MemGPT.
+Historical Docker data mounts in the method notes should be changed to a local
+persistent directory on a new host; the benchmark runner does not start or stop
+Docker containers.

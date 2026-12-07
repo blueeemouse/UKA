@@ -3,7 +3,7 @@ method:
   ref: configs/methods/magma_docqa.yaml
   overrides:
     memory_snapshot_mode: save
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/magma_snapshots/2wikimultihopqa/qwen25-7b-instruct
+    memory_snapshot_dir: ./results/magma_snapshots/2wikimultihopqa/qwen25-7b-instruct
 dataset: {ref: configs/datasets/twowikimultihopqa.yaml}
 llm:
   ref: configs/models/qwen25-7b-instruct-vllm.yaml
@@ -11,4 +11,4 @@ llm:
     base_url: http://localhost:8010/v1
 seed: 42
 dataset_name: twowikimultihopqa
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

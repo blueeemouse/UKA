@@ -11,4 +11,4 @@ llm:
   overrides: {base_url: http://localhost:8007/v1}
 seed: 42
 dataset_name: hotpotqa
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

@@ -16,7 +16,7 @@ class Mem0RerankConfig(Mem0Config):
     """Keep six reranked memories from each speaker's dense top ten."""
 
     rerank_top_k: int = 6
-    reranker_model: str = "/raid5/zhiyangli/model/bge-reranker-v2-m3"
+    reranker_model: str = "./models/bge-reranker-v2-m3"
     reranker_device: str | None = "cuda:0"
     reranker_batch_size: int = 32
     reranker_max_length: int = 512

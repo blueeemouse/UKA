@@ -4,9 +4,9 @@ class: ragbench.methods.memory.memory_r2:MemoryR2MemoryMethod
 config_class: ragbench.methods.memory.memory_r2:MemoryR2Config
 config:
   method_name: memory_r2_docqa
-  manager_model: /raid5/lhz/models/Memory-R2
+  manager_model: ./models/Memory-R2
   manager_base_url: http://localhost:8008/v1
-  memory_embedding_model: /raid5/zhiyangli/model/all-MiniLM-L6-v2
+  memory_embedding_model: ./models/all-MiniLM-L6-v2
   memory_embedding_device: cuda
   chunk_turns: 0
   candidate_per_fact_top_k: 5

@@ -4,7 +4,7 @@ method:
   ref: configs/methods/amem_i01_raw_key.yaml
   overrides:
     memory_snapshot_mode: load
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/amem_snapshots/locomo/qwen25-7b-instruct
+    memory_snapshot_dir: ./results/amem_snapshots/locomo/qwen25-7b-instruct
 dataset:
   ref: configs/datasets/locomo.yaml
 llm:
@@ -16,4 +16,4 @@ retriever:
 seed: 42
 include_categories: [1, 2, 3, 4]
 dataset_name: locomo
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

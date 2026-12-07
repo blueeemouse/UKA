@@ -15,4 +15,4 @@ dataset_name: locomo
 include_categories: [1, 2, 3, 4]
 # LOCOMO can require multi-fact / multi-hop memory answers.
 answer_max_tokens: 256
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

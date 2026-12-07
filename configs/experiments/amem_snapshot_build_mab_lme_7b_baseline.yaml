@@ -5,7 +5,7 @@ method:
   ref: configs/methods/amem.yaml
   overrides:
     memory_snapshot_mode: save
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/amem_snapshots/mab_lme/qwen25-7b-instruct-baseline
+    memory_snapshot_dir: ./results/amem_snapshots/mab_lme/qwen25-7b-instruct-baseline
 dataset:
   ref: configs/datasets/mab_lme.yaml
 llm:
@@ -16,4 +16,4 @@ retriever:
   top_k: 10
 metrics: []
 seed: 42
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

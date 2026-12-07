@@ -14,4 +14,4 @@ seed: 42
 dataset_name: mab_lme
 # LongMemEval-S can require multi-fact memory answers.
 answer_max_tokens: 256
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

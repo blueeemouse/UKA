@@ -4,9 +4,9 @@ method:
   ref: configs/methods/amem_no_link_temporal_per_query.yaml
   overrides:
     memory_snapshot_mode: load
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/amem_snapshots/locomo/qwen25-7b-instruct-temporal
+    memory_snapshot_dir: ./results/amem_snapshots/locomo/qwen25-7b-instruct-temporal
     direct_candidate_limit: 10
-    candidate_counts_path: /raid5/zhiyangli/LLM-KnowledgeArena-Results/metadata/amem_context_counts_locomo.json
+    candidate_counts_path: ./results/metadata/amem_context_counts_locomo.json
 dataset:
   ref: configs/datasets/locomo.yaml
 llm:
@@ -20,4 +20,4 @@ retriever:
 seed: 42
 include_categories: [1, 2, 3, 4]
 dataset_name: locomo
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

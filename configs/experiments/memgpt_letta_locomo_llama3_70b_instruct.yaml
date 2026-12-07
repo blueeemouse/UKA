@@ -9,7 +9,7 @@ method:
   ref: configs/methods/letta_retrieval.yaml
   overrides:
     letta_base_url: http://127.0.0.1:8284
-    memory_llm_model: /raid5/zhiyangli/model/Meta-Llama-3-70B-Instruct
+    memory_llm_model: ./models/Meta-Llama-3-70B-Instruct
     memory_llm_base_url: http://localhost:8010/v1
     memory_llm_context_window: 8192
     memory_embedding_base_url: http://localhost:7999/v1
@@ -22,4 +22,4 @@ retriever: {top_k: 10}
 metrics: []
 seed: 42
 include_categories: [1, 2, 3, 4]
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

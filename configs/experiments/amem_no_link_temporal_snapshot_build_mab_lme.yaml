@@ -7,7 +7,7 @@ method:
     direct_candidate_limit: 32
     memory_llm_base_url: http://localhost:8008/v1
     memory_snapshot_mode: save
-    memory_snapshot_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/amem_snapshots/mab_lme/qwen25-7b-instruct-temporal
+    memory_snapshot_dir: ./results/amem_snapshots/mab_lme/qwen25-7b-instruct-temporal
 dataset:
   ref: configs/datasets/mab_lme.yaml
 llm:
@@ -20,4 +20,4 @@ retriever:
   top_k: 10
 metrics: []
 seed: 42
-output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
+output_dir: ./results

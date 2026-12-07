@@ -28,7 +28,7 @@ from ...llm.base import LLMClient
 from .graphrag_usage_meter import GraphRAGUsageMeter
 
 
-DEFAULT_PROMPT_DIR = "/raid5/zhiyangli/CompareMethod/MS-GraphRAG/prompts"
+DEFAULT_PROMPT_DIR = "./third_party/MS-GraphRAG/prompts"
 DEFAULT_EMBEDDING_BASE_URL = "http://localhost:7999/v1"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_SYSTEM_PROMPT = (
@@ -52,7 +52,7 @@ _STOPWORDS = {
 @dataclass
 class GraphRAGConfig:
     method_name: str = "graphrag_ms"
-    workspace_root: str = "/raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces"
+    workspace_root: str = "./results/graphrag-workspaces"
     # Optional immutable index location for ablations.  The answer run keeps
     # its own run_id, while preparation loads the baseline workspace here.
     index_workspace_root: str | None = None
@@ -77,7 +77,7 @@ class GraphRAGConfig:
     community_report_llm_base_url: str | None = None
     community_report_llm_api_key: str | None = None
     community_report_max_tokens: int = 4096
-    embedding_model: str = "/raid5/zhiyangli/models/all-MiniLM-L6-v2"
+    embedding_model: str = "./models/all-MiniLM-L6-v2"
     embedding_base_url: str = DEFAULT_EMBEDDING_BASE_URL
     embedding_api_key: str = "EMPTY"
     answer_max_tokens: int = 128
@@ -694,8 +694,8 @@ class MicrosoftGraphRAG(RAGMethod):
         env = os.environ.copy()
         nltk_paths = [
             str(Path.cwd() / "workspaces" / "nltk_data"),
-            "/raid5/zhiyangli/nltk_data",
-            "/raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data",
+            str(Path.cwd() / "data" / "nltk_data"),
+            str(Path.cwd() / "results" / "resources" / "nltk_data"),
         ]
         if self.config.nltk_data:
             nltk_paths.insert(0, self.config.nltk_data)

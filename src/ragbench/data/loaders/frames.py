@@ -11,7 +11,7 @@ from urllib.parse import unquote, urlparse
 from ...core.types import Document, Sample
 
 
-DEFAULT_ROOT = Path("/raid5/zhiyangli/benchmark/frames-benchmark")
+DEFAULT_ROOT = Path("./data/benchmark/frames-benchmark")
 DEFAULT_ARTICLE_CACHE = DEFAULT_ROOT / "wiki_articles.jsonl"
 
 

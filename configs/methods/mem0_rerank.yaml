@@ -5,7 +5,7 @@ config_class: ragbench.methods.memory.mem0_rerank:Mem0RerankConfig
 config:
   top_k: 10
   rerank_top_k: 6
-  reranker_model: /raid5/zhiyangli/model/bge-reranker-v2-m3
+  reranker_model: ./models/bge-reranker-v2-m3
   reranker_device: cuda:0
   reranker_batch_size: 32
   reranker_max_length: 512
@@ -14,13 +14,13 @@ config:
   enable_graph: false
   method_name: mem0_rerank
   memory_llm_provider: vllm
-  memory_llm_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+  memory_llm_model: ./models/Qwen2.5-7B-Instruct
   memory_llm_api_key: EMPTY
   memory_llm_base_url: http://localhost:8008/v1
-  memory_embedding_model: /raid5/zhiyangli/model/all-MiniLM-L6-v2
+  memory_embedding_model: ./models/all-MiniLM-L6-v2
   memory_embedding_dim: 384
   answer_max_tokens: 128
   temperature: 0.0
   reset_on_init: false
   state_mode: build
-  state_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results/mem0_rerank_snapshots/locomo/qwen25-7b-instruct
+  state_dir: ./results/mem0_rerank_snapshots/locomo/qwen25-7b-instruct

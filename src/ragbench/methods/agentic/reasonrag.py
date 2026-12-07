@@ -225,6 +225,9 @@ def _document_record(doc: Document) -> dict[str, Any]:
 @dataclass
 class ReasonRAGConfig:
     method_name: str = "reasonrag"
+    # Local tokenizer/config files for prompt formatting; model inference stays
+    # on the configured OpenAI-compatible endpoint.
+    checkpoint_path: str | None = None
     top_k: int = 3
     max_iterations: int = 8
     max_generation_tokens: int = 256
@@ -280,7 +283,9 @@ class ReasonRAG(RAGMethod):
         self.retriever = retriever
         self._tokenizer = tokenizer
         self._last_prepare_stats: dict[str, Any] = {}
-        self.checkpoint_path = str(getattr(self.llm, "model", "") or "")
+        self.checkpoint_path = str(
+            self.config.checkpoint_path or getattr(self.llm, "model", "") or ""
+        )
         self._validate_instruct_checkpoint(self.checkpoint_path)
         if self.config.top_k <= 0 or self.config.max_iterations <= 0:
             raise ValueError("top_k and max_iterations must be positive")
