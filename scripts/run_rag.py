@@ -40,6 +40,19 @@ METHOD_LABELS = {
     "subquery_rag": "SubQuery RAG",
     "adaptive_rag": "Adaptive-RAG",
 }
+_SECRET_KEY_PARTS = ("api_key", "password", "secret", "access_token", "auth_token")
+
+
+def _redact_config(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: ("***" if any(part in key.lower() for part in _SECRET_KEY_PARTS)
+                  else _redact_config(child))
+            for key, child in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_config(child) for child in value]
+    return value
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -252,11 +265,17 @@ def main() -> int:
     if args.reranker_device:
         settings["reranker_device"] = args.reranker_device
     n_samples = args.n_samples
+    dataset_config_path = args.dataset_config or ROOT / "configs" / "datasets" / DATASETS[args.benchmark]
+    dataset_payload = _read_yaml(dataset_config_path)
+    dataset_settings = dict(dataset_payload.get("config") or {})
+    if n_samples is not None:
+        dataset_settings["n_samples"] = n_samples
+    dataset_payload["config"] = dataset_settings
     samples = _dataset_samples(
         args.benchmark, n_samples,
         int((config.get("msrs_story") or {}).get("chunk_chars", 1800)),
         int((config.get("msrs_story") or {}).get("chunk_overlap_chars", 200)),
-        args.dataset_config,
+        dataset_config_path,
     )
     if not samples:
         raise ValueError(f"No samples loaded for {args.benchmark}")
@@ -330,6 +349,39 @@ def main() -> int:
     run_method(method, samples, output_dir, run_id, save_traces=True, judge_llm=None)
     if args.benchmark == "msrs_story":
         _attach_msrs_long_form_metrics(output_dir, run_id)
+    logs_dir = output_dir / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    resolved = {
+        "run_id": run_id,
+        "method": args.method,
+        "benchmark": args.benchmark,
+        "experiment_config_path": str(config_path),
+        "dataset_config_path": str(dataset_config_path.resolve()),
+        "resolved": {
+            "experiment": config,
+            "dataset": dataset_payload,
+            "run_config": {
+                "invocation": {
+                    "command": [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]],
+                    "cwd": str(Path.cwd()),
+                },
+                "n_samples": len(samples),
+                "retrieval_mode": retrieval_mode,
+                "model": llm_config["model"],
+                "llm_base_url": llm_config["base_url"],
+                "embedding_model": args.embed_model or config["embedder"]["model_name_or_path"],
+                "embedding_device": settings.get("device"),
+                "reranker_model": settings.get("reranker_model"),
+                "reranker_device": settings.get("reranker_device"),
+                "output_dir": str(output_dir),
+            },
+        },
+    }
+    config_path_out = logs_dir / f"{run_id}.config.json"
+    config_path_out.write_text(
+        json.dumps(_redact_config(resolved), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     return 0
 
 

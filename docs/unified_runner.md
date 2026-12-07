@@ -27,6 +27,9 @@ after machine-specific overrides, plus the final runner command, then exits
 without starting inference. Use it to check paths, model/service settings and
 benchmark parameters before a run. Secret-like fields are redacted.
 
+The classic RAG runner writes its resolved configuration and command to
+`results/logs/<run_id>.config.json`, alongside predictions and metrics.
+
 ## MemGPT
 
 The formal serial queue is `scripts/run_memgpt_qwen35_27b_serial.sh` from the
