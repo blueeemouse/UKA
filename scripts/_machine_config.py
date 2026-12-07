@@ -25,6 +25,17 @@ def load_machine_config(path: Path, repo_root: Path) -> dict[str, Any]:
     value = yaml.safe_load(machine_path.read_text(encoding="utf-8")) or {}
     if not isinstance(value, dict):
         raise ValueError(f"Machine config must contain a YAML mapping: {machine_path}")
+    artifacts = value.get("artifacts", {}) or {}
+    tiktoken_cache = (artifacts.get("tiktoken_cache_dir") or
+                      artifacts.get("raptor_tiktoken_cache_dir"))
+    if tiktoken_cache and not os.environ.get("TIKTOKEN_CACHE_DIR"):
+        cache_path = Path(tiktoken_cache).expanduser()
+        if not cache_path.is_absolute():
+            output_root = Path((value.get("paths", {}) or {}).get("output_dir") or "results").expanduser()
+            if not output_root.is_absolute():
+                output_root = repo_root / output_root
+            cache_path = output_root / cache_path
+        os.environ["TIKTOKEN_CACHE_DIR"] = str(cache_path.resolve())
     return value
 
 
@@ -224,9 +235,11 @@ def apply_machine_overrides(payload: dict[str, Any], path: Path,
         if value:
             set_recursive(payload, key, value)
 
+    tiktoken_cache = (artifacts.get("raptor_tiktoken_cache_dir") or
+                      artifacts.get("tiktoken_cache_dir"))
     for key, value in (("tree_cache_dir", artifacts.get("raptor_cache_dir")),
                        ("numba_cache_dir", artifacts.get("raptor_numba_cache_dir")),
-                       ("tiktoken_cache_dir", artifacts.get("raptor_tiktoken_cache_dir")),
+                       ("tiktoken_cache_dir", tiktoken_cache),
                        ("workspace_root", artifacts.get("graphrag_workspace_root")),
                        ("nltk_data", artifacts.get("nltk_data_dir")),
                        ("prompt_dir", paths.get("graphrag_prompt_dir"))):
@@ -237,11 +250,14 @@ def apply_machine_overrides(payload: dict[str, Any], path: Path,
     if isinstance(raptor_config, dict):
         for key, artifact_key, root in (
             ("numba_cache_dir", "raptor_numba_cache_dir", paths.get("output_dir")),
-            ("tiktoken_cache_dir", "raptor_tiktoken_cache_dir", paths.get("output_dir")),
             ("hf_home", "hf_cache_dir", paths.get("model_root")),
         ):
             if artifacts.get(artifact_key):
                 raptor_config[key] = _resolve_under(root, artifacts[artifact_key])
+        if tiktoken_cache:
+            raptor_config["tiktoken_cache_dir"] = _resolve_under(
+                paths.get("output_dir"), tiktoken_cache
+            )
     graphrag_config = payload.get("graphrag")
     if isinstance(graphrag_config, dict) and artifacts.get("nltk_data_dir"):
         graphrag_config["nltk_data"] = _resolve_under(

@@ -42,11 +42,11 @@ and corpus scope in the experiment.
 | `services.config_overrides` | Per-method database or service fields, keyed by config path relative to `configs/`. |
 | `services.drag_embedding_url`, `memory_embedding_base_url`, `letta_base_url` | DRAG E5, memory embedding, and Letta REST endpoints. |
 | `devices.embedding`, `devices.reranker`, `devices.method` | Local compute device for embedding, CrossEncoder, or a method-specific local component (`cpu`, `cuda:0`, etc.). These do not select GPUs on a remote LLM server. |
-| `artifacts.raptor_cache_dir`, `raptor_numba_cache_dir`, `raptor_tiktoken_cache_dir`, `raptor_manifests`, `hf_cache_dir`, `graphrag_workspace_root`, `memory_state_dir`, `nltk_data_dir` | Local reusable indexes, trees, workspaces, Hugging Face cache, and memory state. Relative values use the output root, except `hf_cache_dir`, which uses the model root. |
+| `artifacts.tiktoken_cache_dir`, `raptor_cache_dir`, `raptor_numba_cache_dir`, `raptor_manifests`, `hf_cache_dir`, `graphrag_workspace_root`, `memory_state_dir`, `nltk_data_dir` | Local tokenizer downloads, reusable indexes, trees, workspaces, Hugging Face cache, and memory state. Relative values use the output root, except `hf_cache_dir`, which uses the model root. |
 | `paths.method_repos`, `graphrag_prompt_dir` | External method checkout and GraphRAG prompt directory. |
 
 For a less common machine-specific field, `overrides` can patch a value in the
-copied config tree without changing the shared file. Keys are relative to
+loaded config mapping without changing the shared file. Keys are relative to
 `configs/`, for example:
 
 ```yaml

@@ -83,9 +83,9 @@ devices:
   method: null
 
 artifacts:
+  tiktoken_cache_dir: tiktoken-cache
   raptor_cache_dir: raptor_cache/trees
   raptor_numba_cache_dir: raptor_cache/numba
-  raptor_tiktoken_cache_dir: raptor_cache/tiktoken
   hf_cache_dir: huggingface-cache
   # Leave empty to build/reuse through the cache; add benchmark: manifest path
   # entries only when compatible manifests are available on this machine.
