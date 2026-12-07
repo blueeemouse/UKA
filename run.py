@@ -26,6 +26,26 @@ RUNS = {
     ("ssr", "hotpotqa"): ("run_document_qa_memory.py", "memorybank_score_pruning_docqa_hotpotqa.yaml"),
 }
 
+# Main-table classic RAG: conversation benchmarks retain their method-specific
+# runners; document-QA benchmarks share the scope-aware config-driven adapter.
+for method in ("naive_rag", "rerank_rag", "subquery_rag", "adaptive_rag"):
+    RUNS[(method, "locomo")] = (f"run_{method}_locomo.py", f"{method}_locomo.yaml")
+    RUNS[(method, "mab_lme")] = (f"run_{method}_longmemeval.py", f"{method}_mab_lme.yaml")
+    for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
+                      "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
+        RUNS[(method, benchmark)] = ("run_main_table_rag.py", "main_table_rag.yaml")
+
+# These methods have main-table records for all eight benchmarks. Their
+# lifecycle is distinct from dense retrieval: DRAG and RAT are iterative,
+# RAPTOR builds a sample tree, and Microsoft GraphRAG builds a local index.
+for method in ("drag", "graphrag", "raptor", "rat"):
+    for benchmark in ("locomo", "mab_lme", "hotpotqa", "nq_rear",
+                      "twowikimultihopqa", "graphrag_bench_medical",
+                      "graphrag_bench_novel", "msrs_story"):
+        RUNS[(method, benchmark)] = (
+            "run_main_table_advanced_rag.py", "main_table_advanced_rag.yaml"
+        )
+
 # Formal MemGPT/Letta results used the paper-aligned agent loop and the eight
 # per-benchmark Qwen3.5-27B experiment files below. Scope and sample defaults
 # live in the dataset/experiment YAMLs (see docs/unified_runner.md).
@@ -232,6 +252,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"experiment configuration not found: {config}")
     script = ROOT / "scripts" / runner
     command = [sys.executable, str(script), "--config", str(config)]
+    if runner in {"run_main_table_rag.py", "run_main_table_advanced_rag.py"}:
+        command += ["--method", pair[0], "--benchmark", pair[1]]
     generated_config: Path | None = None
     user = {}
     if args.user_config:
@@ -270,6 +292,26 @@ def main(argv: list[str] | None = None) -> int:
                         "--memory-llm-base-url", memory_url,
                         "--llm-model", str(models.get("llm") or "qwen35-27b"),
                         "--llm-base-url", llm_url]
+    if runner == "run_main_table_rag.py":
+        models = user.get("models", {})
+        services = user.get("services", {})
+        if models.get("llm"):
+            command += ["--llm-model", str(models["llm"])]
+        if services.get("llm_base_url"):
+            command += ["--llm-base-url", str(services["llm_base_url"])]
+        if models.get("embedding"):
+            command += ["--embed-model", str(models["embedding"])]
+    if runner == "run_main_table_advanced_rag.py":
+        models = user.get("models", {})
+        services = user.get("services", {})
+        if models.get("llm"):
+            command += ["--llm-model", str(models["llm"])]
+        if services.get("llm_base_url"):
+            command += ["--llm-base-url", str(services["llm_base_url"])]
+        if models.get("embedding"):
+            command += ["--embed-model", str(models["embedding"])]
+        if services.get("drag_embedding_url"):
+            command += ["--drag-embedding-url", str(services["drag_embedding_url"])]
     if pair[0] in INSTRUCTRAG_VARIANTS:
         if any(arg == key or arg.startswith(key + "=") for arg in extra
                for key in ("--datasets", "--instances")):

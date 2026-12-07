@@ -2,8 +2,9 @@
 
 ## 投稿实验统一入口
 
-当前投稿实验入口及已核验的路由、MemGPT agent-loop 范围、用户路径配置和
-快照 build/load 说明见 [`docs/unified_runner.md`](docs/unified_runner.md)。
+当前投稿实验入口及已核验的路由（包括四种经典 RAG、DRAG、GraphRAG、RAPTOR、
+RAT 与 MemGPT agent-loop）、用户路径配置和快照 build/load 说明见
+[`docs/unified_runner.md`](docs/unified_runner.md)。
 首次配置时复制 `configs/user.example.yaml` 并按本机环境修改，不要直接使用
 示例中的占位路径运行正式实验。`run.py --list` 只列出已核对 runner 和配置的
 方法/数据集组合；主表 RAG 记录与当前入口登记情况见统一入口文档。

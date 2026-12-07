@@ -74,27 +74,41 @@ available only for LOCOMO/MAB-LME and requires the corresponding
 `candidate_counts_path` artifact; `--fresh-memory` rebuilds the memory but
 does not generate this comparison metadata.
 
-The unified entry point currently registers three RAG families with all eight
-main-table benchmark records and matching resolved experiment configs:
+The unified entry point registers the following main-table RAG families across
+all eight benchmarks:
 
 | Method | Registered benchmarks | Protocol detail retained |
 |---|---|---|
+| Naive RAG, Rerank RAG, SubQuery RAG, Adaptive-RAG | all eight | Main-branch no-guess prompts; CrossEncoder for Rerank; HotpotQA supports frozen-context reuse or fresh retrieval |
 | ReasonRAG | all eight | DPO checkpoint, top-3 retrieval; MSRS long-form; conversation category scope |
 | Search-R1 | all eight | v0.3 checkpoint; GraphRAG-Bench obs500; MSRS gen2048 with the standard obs500 budget |
 | StepSearch | all eight | StepSearch-7B checkpoint; benchmark-specific service ports; MSRS long-form |
+| DRAG, GraphRAG, RAPTOR, RAT | all eight | DRAG reuses E5 corpus embeddings; GraphRAG prepares one shared index; RAPTOR verifies and reuses main-table tree manifests; RAT indexes shared corpora once and local evidence per sample |
 
 The Search-R1 MSRS observation-length diagnostic (`*_obs2048.yaml`) is not the
 main-table run and is intentionally not selected by the registry. The
-provenance inventory contains eight main-table records each for Naive RAG,
-Rerank RAG, SubQuery RAG, Adaptive-RAG, DRAG, GraphRAG, RAPTOR, and RAT. The
-inventory's `config_path` and parameter fields are empty for the classic RAG
-records; for the other four, the recorded run IDs identify model and sample
-scope, but the runner/config snapshots needed to reproduce their complete
-protocols are not present in this checkout. They therefore remain unregistered
-until each benchmark's executor, corpus scope, dependencies, and cache behavior
-can be tied to those records. In particular, `run_graphrag_bench.py` covers
-only its implemented subsets and is not a replacement for all eight protocols.
-ReAct and ETC are intentionally not entry-point targets.
+provenance inventory contains eight main-table records for each of these
+families. Several original records have no serialized config, so the migrated
+YAML keeps parameters recovered from the main-branch runners and artifact
+metadata. The common runner uses the configured dataset loaders; LOCOMO and
+MAB-LME keep their distinct loaders. DRAG uses its official implementation and
+E5 retrieval, RAPTOR uses the vendored upstream tree builder, RAT uses the
+local-evidence iterative pipeline, and GraphRAG uses the Microsoft GraphRAG
+adapter. These routes still require each method's pinned environment and local
+model/data paths. ReAct and ETC are intentionally not entry-point targets.
+
+The advanced runner retains the recorded corpus lifecycle: DRAG calls the E5
+service at `drag.embedding_url` and keeps a bounded cache keyed by corpus text;
+GraphRAG uses one corpus prepare for NQ-REAR, GraphRAG-Bench and MSRS-Story,
+and sample-local workspaces for HotpotQA, 2Wiki, LOCOMO and MAB-LME; RAT builds
+one dense index for shared corpora and an index per question/conversation for
+local corpora. RAPTOR requires the eight hash-checked
+`qa_tree_manifests` and fails if a tree is missing or differs, so dispatch does
+not silently rebuild thousands of trees. The four classic methods reuse one
+dense index for shared-corpus datasets, build per-question indexes for HotpotQA
+and 2Wiki, and Rerank loads a CrossEncoder. HotpotQA defaults to the recorded
+frozen-context reuse; `--retrieval-mode retrieve` explicitly requests a fresh
+retrieval pass.
 
 The provenance run IDs record `n=1000` for HotpotQA, NQ-REAR, 2Wiki and both
 GraphRAG-Bench subsets, `n=260` for MSRS-Story, `n=1540` for LOCOMO, and
@@ -118,7 +132,8 @@ historical distinction and validation limits.
 Copy `configs/user.example.yaml` to `configs/user.yaml` and set the machine's
 data root, model paths, service endpoints and output directory. Pass it with
 `--user-config`. The entry point applies output directory and MemGPT model and
-service overrides. For MemGPT document-QA runs, `paths.data_root` rebases the
+service overrides, plus `services.drag_embedding_url` for DRAG's E5 service.
+For MemGPT document-QA runs, `paths.data_root` rebases the
 historical `/raid5/zhiyangli/benchmark/...` dataset paths while retaining each
 dataset's relative layout. Conversation benchmark inputs still use the
 runner's `--data-path` option if their location differs. Method parameters,

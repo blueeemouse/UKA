@@ -1,0 +1,64 @@
+name: main_table_advanced_rag_7b
+description: Main-table DRAG, Microsoft GraphRAG, RAPTOR and RAT settings.
+llm:
+  base_url: http://127.0.0.1:8010/v1
+  model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+  hotpotqa_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+  rat_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+embedding:
+  model_name_or_path: /raid5/zhiyangli/model/all-MiniLM-L6-v2
+  device: cpu
+drag:
+  repo: /raid5/zhiyangli/CompareMethod/Debate-Augmented-RAG
+  embedding_model: /raid5/zhiyangli/model/e5-base-v2
+  embedding_url: http://127.0.0.1:7027/encode
+  max_query_debate_rounds: 1
+  max_answer_debate_rounds: 1
+rat:
+  top_k: 5
+  max_steps: 4
+  draft_tokens: 384
+  query_tokens: 64
+  revise_tokens: 512
+  answer_max_tokens: 128
+raptor:
+  source_path: vendor/raptor
+  qa_tree_manifests:
+    hotpotqa: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/hotpotqa.json
+    nq_rear: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/nq-rear.json
+    graphrag_bench_medical: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/graphrag-bench-medical.json
+    graphrag_bench_novel: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/graphrag-bench-novel.json
+    twowikimultihopqa: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/2wikimultihopqa.json
+    msrs_story: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/msrs-story.json
+    locomo: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/locomo.json
+    mab_lme: /raid5/zhiyangli/LLM-KnowledgeArena/runs/raptor_unknown_all_20261019/manifests/mab-lme.json
+  top_k: 0
+  retrieval_max_tokens: 2000
+  tree_top_k: 5
+  answer_max_tokens: 128
+  summary_max_tokens: 100
+  tree_max_tokens: 100
+  tree_num_layers: 5
+  tree_threshold: 0.5
+  collapse_tree: true
+  leaf_only: false
+  preselect_top_docs: null
+  qa_system_prompt: You are a helpful assistant. Do not guess. If the context is insufficient to support an answer, reply only with "unknown".
+  qa_prompt_template: "using the folloing information {context}. Answer the following question in less than 5-7 words, if possible: {question}"
+  msrs_story_qa_system_prompt: Write a coherent, evidence-grounded summary answering the question. Include relevant details from the supplied sources. Do not force a short entity answer. Do not invent facts. Return only the answer, without source identifiers. Do not guess. If the context is insufficient to support an answer, reply only with "unknown".
+  msrs_story_qa_prompt_template: "Context:\n{context}\nQuestion: {question}"
+  msrs_story_answer_max_tokens: 1024
+graphrag:
+  workspace_root: /raid5/zhiyangli/LLM-KnowledgeArena-Results/graphrag-workspaces/main-table
+  prompt_dir: /raid5/zhiyangli/CompareMethod/MS-GraphRAG/prompts
+  index_method: standard
+  skip_community_reports: false
+  query_method: local
+  chunk_size: 600
+  chunk_overlap: 80
+  index_max_tokens: 4096
+  answer_max_tokens: 128
+  community_level: 2
+  response_type: Single Short Answer
+  local_search_prompt: prompts/graphrag_short_answer.txt
+output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results

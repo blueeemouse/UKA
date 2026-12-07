@@ -1,0 +1,26 @@
+name: main_table_rag_7b
+description: Main-table classic dense RAG protocol; the CLI selects method and benchmark.
+llm:
+  base_url: http://127.0.0.1:8010/v1
+  default_model: /raid5/zhiyangli/model/Qwen2.5-7B
+  hotpotqa_model: /raid5/zhiyangli/model/Qwen2.5-7B-Instruct
+embedder:
+  model_name_or_path: /raid5/zhiyangli/model/all-MiniLM-L6-v2
+retrieval:
+  top_k: 5
+  retrieve_top_k: 10
+  rerank_top_k: 5
+  max_tokens: 192
+  multi_step_max_steps: 2
+  device: cuda:5
+  reranker_device: cuda:5
+reranker:
+  model_name_or_path: /raid5/zhiyangli/model/bge-reranker-v2-m3
+hotpotqa:
+  retrieval_mode: reuse
+  provenance_file: docs/main_table_methods_provenance.json
+msrs_story:
+  chunk_chars: 1800
+  chunk_overlap_chars: 200
+  answer_max_tokens: 1024
+output_dir: /raid5/zhiyangli/LLM-KnowledgeArena-Results
