@@ -99,3 +99,36 @@
 - 代码更新不会改变先前生成的报告或论文数字；已经保存的简化答案可用
   重评分脚本重算。后续仍需核对表格构建、实例 runner、LLM judge 输入及所有
   方法和数据集的完整结果。
+
+## 主表 RAG 协议：待作者确认
+
+1. **RAT 的文档 QA 每步 top-k。** 可读到的 HotpotQA 专用 runner 默认
+   `top_k=3`；通用 `run_graphrag_bench.py` 也支持 RAT，并默认 `top_k=5`。
+   `runs/shared7b_20260912/job.py` 对通用 benchmark 调用该 runner 的
+   `_build_method`，因此 NQ-REAR、GraphRAG-Bench、2Wiki 和 MSRS 的历史执行
+   很可能继承 top-5；HotpotQA 则走专用 top-3 runner。RAT 会按草稿部分多次
+   生成查询、检索和修订，`top_k` 是每一步的文档数，不是整个问题的总数。
+   请主分支作者确认这些历史主表单元格的真实参数，以及后续统一协议应选
+   文档 QA 每步 top-3 还是 top-5。当前统一配置暂定所有文档 QA 每步 top-3，
+   LOCOMO/MAB-LME top-10；这统一了协议，但非 HotpotQA 文档 QA 可能不同于
+   历史通用 runner 的 top-5。
+
+   核对线索：`scripts/run_rat_hotpotqa.py`、
+   `scripts/run_graphrag_bench.py`、
+   `runs/shared7b_20260912/job.py`、
+   `docs/main_table_methods_plain_guide.md`。
+
+2. **RAPTOR 是否使用 no-guess prompt。** 当前可读的 `scripts/run_raptor_eval.py`
+   使用 `You are a helpful assistant.` system prompt 和短答案问题模板，没有显式
+   的 no-guess 指令；主表说明也称 no-guess 并非所有方法共用。不过，后来的
+   `runs/raptor_unknown_all_20261019/config.json` 明确配置了回答不足时输出
+   `unknown`，统一配置中的 `qa_tree_manifests` 路径也指向该批次的 manifests。
+   这条线索尚不足以确定主表 RAPTOR 答案是否使用过 no-guess，也不能仅凭
+   manifest 路径推断历史答案 prompt。请另一位作者核对主表运行记录对应的
+   config、trace 或 prompt hash，再决定当前 RAPTOR 配置应保留普通提示词还是
+   no-guess 版本；确认前当前统一配置保留普通提示词。
+
+   核对线索：`scripts/run_raptor_eval.py`、
+   `runs/raptor_unknown_all_20261019/config.json`、
+   `configs/experiments/advanced_rag.yaml` 和
+   `docs/main_table_methods_plain_guide.md`。
