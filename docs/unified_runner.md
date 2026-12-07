@@ -150,6 +150,9 @@ runner's `--data-path` option if their location differs. Method parameters,
 scope and sample policy stay in the experiment YAML; `--config` can select a
 machine-specific experiment file where the historical method config requires
 additional path changes (for example an embedding model or a saved snapshot).
+This is a partial override layer, not a universal machine configuration. See
+[`portability_and_services.md`](portability_and_services.md) for the fields
+that are currently applied and the external service/environment setup.
 
 The example values are placeholders. TCR/RSR configs that load snapshots still
 require those snapshots unless `--fresh-memory` is selected.
