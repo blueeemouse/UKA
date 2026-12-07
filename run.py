@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import yaml
-from scripts._machine_config import make_machine_config_tree
+from scripts._machine_config import apply_machine_overrides
 
 ROOT = Path(__file__).resolve().parent
 
@@ -35,7 +35,7 @@ for method in ("naive_rag", "rerank_rag", "subquery_rag", "adaptive_rag"):
     RUNS[(method, "mab_lme")] = (f"run_{method}_longmemeval.py", f"{method}_mab_lme.yaml")
     for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
                       "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
-        RUNS[(method, benchmark)] = ("run_rag.py", "rag.yaml")
+        RUNS[(method, benchmark)] = ("run_rag.py", f"{method}_docqa.yaml")
 
 # These methods have main-table records for all eight benchmarks. Their
 # lifecycle is distinct from dense retrieval: DRAG and RAT are iterative,
@@ -45,7 +45,7 @@ for method in ("drag", "graphrag", "raptor", "rat"):
                       "twowikimultihopqa", "graphrag_bench_medical",
                       "graphrag_bench_novel", "msrs_story"):
         RUNS[(method, benchmark)] = (
-            "run_advanced_rag.py", "advanced_rag.yaml"
+            "run_advanced_rag.py", f"{method}_rag.yaml"
         )
 
 # Formal MemGPT/Letta results used the paper-aligned agent loop and the eight
@@ -251,6 +251,18 @@ def main(argv: list[str] | None = None) -> int:
     if pair not in RUNS:
         parser.error(f"unsupported method/benchmark combination: {pair[0]}/{pair[1]}; use --list")
     runner, default_config = RUNS[pair]
+    fresh_methods = {"tcr", "tcr_amem_prompt", "tcr_no_link",
+                     "tcr_no_link_per_query", "rsr", "rsr_truncate"}
+    if args.fresh_memory and pair[0] not in fresh_methods:
+        parser.error("--fresh-memory is supported for TCR and RSR variants")
+    if args.fresh_memory:
+        os.environ["RAGBENCH_FRESH_MEMORY"] = "1"
+        os.environ["RAGBENCH_FRESH_MEMORY_METHOD"] = pair[0]
+        os.environ["RAGBENCH_FRESH_MEMORY_BENCHMARK"] = pair[1]
+    else:
+        for key in ("RAGBENCH_FRESH_MEMORY", "RAGBENCH_FRESH_MEMORY_METHOD",
+                    "RAGBENCH_FRESH_MEMORY_BENCHMARK"):
+            os.environ.pop(key, None)
     source_config = args.config.expanduser().resolve() if args.config else ROOT / "configs" / "experiments" / default_config
     if not source_config.is_file():
         parser.error(f"experiment configuration not found: {source_config}")
@@ -260,7 +272,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     if not args.user_config and not machine_config_path.is_file():
         machine_config_path = None
-    machine_tree = None
     config = source_config
     user = {}
     if machine_config_path:
@@ -268,128 +279,41 @@ def main(argv: list[str] | None = None) -> int:
             user = yaml.safe_load(machine_config_path.read_text(encoding="utf-8")) or {}
             if not isinstance(user, dict):
                 parser.error("--user-config must contain a YAML mapping")
-            machine_tree, config = make_machine_config_tree(ROOT, source_config, machine_config_path)
+            os.environ["RAGBENCH_USER_CONFIG"] = str(machine_config_path)
         except (OSError, ValueError, yaml.YAMLError) as exc:
             parser.error(f"could not prepare machine configuration: {exc}")
+    else:
+        os.environ.pop("RAGBENCH_USER_CONFIG", None)
     script = ROOT / "scripts" / runner
     command = [sys.executable, str(script), "--config", str(config)]
     if runner in {"run_rag.py", "run_advanced_rag.py"}:
         command += ["--method", pair[0], "--benchmark", pair[1]]
-    generated_config: Path | None = None
-    if machine_config_path:
-        paths = user.get("paths", {})
-        output_dir = paths.get("output_dir")
-        if output_dir and "--output-dir" in script.read_text(encoding="utf-8"):
-            command += ["--output-dir", str(Path(output_dir).expanduser())]
-        if paths.get("data_root") and runner == "run_document_qa_memory.py":
-            command += ["--data-root", str(Path(paths["data_root"]).expanduser())]
-        if runner in {"run_rag.py", "run_advanced_rag.py"}:
-            dataset_name = {
-                "twowikimultihopqa": "twowikimultihopqa",
-                "graphrag_bench_medical": "graphrag_bench_medical",
-                "graphrag_bench_novel": "graphrag_bench_novel",
-            }.get(pair[1], pair[1])
-            dataset_config = Path(machine_tree.name) / "configs" / "datasets" / f"{dataset_name}.yaml"
-            command += ["--dataset-config", str(dataset_config)]
-    if pair[0] == "memgpt":
-        paths = user.get("paths", {})
-        services = user.get("services", {})
-        models = user.get("models", {})
-        model = models.get("llm")
-        memory_model = models.get("memory_llm") or model
-        llm_url = services.get("llm_base_url")
-        memory_url = services.get("memory_llm_base_url") or llm_url
-        if services.get("letta_base_url"):
-            command += ["--letta-base-url", str(services["letta_base_url"])]
-        if runner == "run_document_qa_memory.py":
-            if model:
-                command += ["--llm-model", str(model)]
-            if llm_url:
-                command += ["--llm-base-url", str(llm_url)]
-            if memory_model:
-                command += ["--memory-llm-model", str(memory_model)]
-            if memory_url:
-                command += ["--memory-llm-base-url", str(memory_url)]
-            if services.get("memory_embedding_base_url"):
-                command += ["--memory-embedding-base-url", str(services["memory_embedding_base_url"])]
-        else:
-            command += ["--answer-mode", "agent_loop"]
-            if memory_model:
-                command += ["--memory-llm-model", str(memory_model)]
-            if memory_url:
-                command += ["--memory-llm-base-url", str(memory_url)]
-            if model:
-                command += ["--llm-model", str(model)]
-            if llm_url:
-                command += ["--llm-base-url", str(llm_url)]
-    if runner == "run_rag.py":
-        models = user.get("models", {})
-        services = user.get("services", {})
-        if models.get("llm"):
-            command += ["--llm-model", str(models["llm"])]
-        if services.get("llm_base_url"):
-            command += ["--llm-base-url", str(services["llm_base_url"])]
-        if models.get("embedding"):
-            command += ["--embed-model", str(models["embedding"])]
-    if runner == "run_advanced_rag.py":
-        models = user.get("models", {})
-        services = user.get("services", {})
-        if models.get("llm"):
-            command += ["--llm-model", str(models["llm"])]
-        if services.get("llm_base_url"):
-            command += ["--llm-base-url", str(services["llm_base_url"])]
-        if models.get("embedding"):
-            command += ["--embed-model", str(models["embedding"])]
-        if services.get("drag_embedding_url"):
-            command += ["--drag-embedding-url", str(services["drag_embedding_url"])]
+    if runner in {"run_rag.py", "run_advanced_rag.py"}:
+        dataset_name = {
+            "twowikimultihopqa": "twowikimultihopqa",
+            "graphrag_bench_medical": "graphrag_bench_medical",
+            "graphrag_bench_novel": "graphrag_bench_novel",
+        }.get(pair[1], pair[1])
+        dataset_config = ROOT / "configs" / "datasets" / f"{dataset_name}.yaml"
+        command += ["--dataset-config", str(dataset_config)]
     if pair[0] in INSTRUCTRAG_VARIANTS:
         if any(arg == key or arg.startswith(key + "=") for arg in extra
                for key in ("--datasets", "--instances")):
             parser.error("use --method and --benchmark to select one InstructRAG variant and dataset")
         dataset = INSTRUCTRAG_BENCHMARKS[pair[1]]
         command += ["--datasets", dataset, "--instances", INSTRUCTRAG_VARIANTS[pair[0]]]
+        command += ["--output-dir", str(user.get("paths", {}).get("output_dir", ROOT / "results"))]
         if user.get("services", {}).get("llm_base_url"):
             command += ["--base-url", str(user["services"]["llm_base_url"])]
         # Preserve the common spelling for small samples; the runner uses --n.
         extra = ["--n" if item == "--n-samples" else
                  "--n=" + item.split("=", 1)[1] if item.startswith("--n-samples=") else item
                  for item in extra]
-    if args.fresh_memory:
-        if pair[0] not in {"tcr", "tcr_amem_prompt", "tcr_no_link",
-                           "tcr_no_link_per_query", "rsr", "rsr_truncate"}:
-            parser.error("--fresh-memory is supported for TCR and RSR variants")
-        payload = yaml.safe_load(config.read_text())
-        method = payload.setdefault("method", {})
-        overrides = method.setdefault("overrides", {})
-        state_root_value = (user.get("artifacts", {}).get("memory_state_dir") or
-                            user.get("paths", {}).get("memory_state_dir") or
-                            user.get("paths", {}).get("output_dir") or ROOT / "results")
-        state_root = Path(state_root_value).expanduser()
-        if not state_root.is_absolute() and user.get("artifacts", {}).get("memory_state_dir"):
-            state_root = Path(user.get("paths", {}).get("output_dir", ROOT / "results")).expanduser() / state_root
-        fresh_state_dir = state_root / "memory_states" / pair[0] / pair[1]
-        if pair[0].startswith("tcr"):
-            overrides["memory_snapshot_mode"] = "off"
-            overrides["memory_snapshot_dir"] = None
-        else:
-            overrides["state_mode"] = "build"
-            overrides["state_dir"] = str(fresh_state_dir)
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".yaml", prefix=f"{pair[0]}_{pair[1]}_fresh_",
-            encoding="utf-8", delete=False,
-        ) as stream:
-            yaml.safe_dump(payload, stream, sort_keys=False, allow_unicode=True)
-            generated_config = Path(stream.name)
-        command[command.index(str(config))] = str(generated_config)
     command += extra
     if args.show_config:
         config_files: dict[str, dict] = {}
-        temp_prefix = str(machine_tree.name) if machine_tree else None
-
         def display_path(path: Path) -> str:
             resolved = path.resolve()
-            if temp_prefix and str(resolved).startswith(temp_prefix):
-                return str(resolved).replace(temp_prefix, "<machine-config-temp>", 1)
             try:
                 return str(resolved.relative_to(ROOT))
             except ValueError:
@@ -405,8 +329,6 @@ def main(argv: list[str] | None = None) -> int:
                 }
             if isinstance(value, list):
                 return [redact(child) for child in value]
-            if isinstance(value, str) and temp_prefix:
-                return value.replace(temp_prefix, "<machine-config-temp>")
             return value
 
         def collect(path: Path) -> None:
@@ -417,6 +339,7 @@ def main(argv: list[str] | None = None) -> int:
             payload = yaml.safe_load(resolved.read_text(encoding="utf-8"))
             if not isinstance(payload, dict):
                 return
+            payload = apply_machine_overrides(payload, resolved, ROOT)
             config_files[label] = redact(payload)
             refs = []
 
@@ -438,38 +361,71 @@ def main(argv: list[str] | None = None) -> int:
             for ref_path in refs:
                 collect(ref_path)
 
+        def deep_merge(base: dict, update: dict) -> dict:
+            result = dict(base)
+            for key, value in update.items():
+                if isinstance(value, dict) and isinstance(result.get(key), dict):
+                    result[key] = deep_merge(result[key], value)
+                else:
+                    result[key] = value
+            return result
+
+        def resolve_refs(value):
+            if isinstance(value, list):
+                return [resolve_refs(item) for item in value]
+            if not isinstance(value, dict):
+                return value
+            if isinstance(value.get("ref"), str):
+                ref_path = Path(value["ref"])
+                if not ref_path.is_absolute():
+                    ref_path = ROOT / ref_path
+                collect(ref_path)
+                base = yaml.safe_load(ref_path.read_text(encoding="utf-8")) or {}
+                base = apply_machine_overrides(base, ref_path, ROOT)
+                overrides = value.get("overrides") or {}
+                if isinstance(overrides, dict) and isinstance(base.get("config"), dict):
+                    base["config"] = deep_merge(base["config"], overrides)
+                extras = {key: child for key, child in value.items()
+                          if key not in {"ref", "overrides"}}
+                return resolve_refs(deep_merge(base, extras))
+            return {key: resolve_refs(child) for key, child in value.items()}
+
         collect(config)
+        experiment_payload = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
+        experiment_payload = apply_machine_overrides(experiment_payload, config, ROOT)
+        resolved_experiment = resolve_refs(experiment_payload)
+        resolved_datasets = {}
         for arg_index, arg in enumerate(command[:-1]):
             if arg == "--dataset-config":
-                collect(Path(command[arg_index + 1]))
+                dataset_path = Path(command[arg_index + 1])
+                collect(dataset_path)
+                dataset_payload = yaml.safe_load(dataset_path.read_text(encoding="utf-8")) or {}
+                resolved_datasets[dataset_path.stem] = apply_machine_overrides(
+                    dataset_payload, dataset_path, ROOT
+                )
         summary = {
             "method": pair[0],
             "benchmark": pair[1],
             "runner": display_path(script),
             "config_sources": config_files,
+            "resolved_experiment": redact(resolved_experiment),
+            "resolved_datasets": redact(resolved_datasets),
             "runner_command": command,
             "machine_config": redact(user) if user else None,
         }
         print(json.dumps(summary, ensure_ascii=False, indent=2))
-        if generated_config:
-            generated_config.unlink(missing_ok=True)
-        if machine_tree:
-            machine_tree.cleanup()
         return 0
     print("Running:", shlex.join(command), flush=True)
+    if args.fresh_memory:
+        print("Fresh memory state: enabled (configuration is applied in memory)", flush=True)
     if args.dry_run:
-        if generated_config:
-            generated_config.unlink(missing_ok=True)
-        if machine_tree:
-            machine_tree.cleanup()
         return 0
-    try:
-        return subprocess.call(command, cwd=ROOT)
-    finally:
-        if generated_config:
-            generated_config.unlink(missing_ok=True)
-        if machine_tree:
-            machine_tree.cleanup()
+    environment = os.environ.copy()
+    if machine_config_path:
+        environment["RAGBENCH_USER_CONFIG"] = str(machine_config_path)
+    else:
+        environment.pop("RAGBENCH_USER_CONFIG", None)
+    return subprocess.call(command, cwd=ROOT, env=environment)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,25 @@
+name: graphrag_rag
+description: Unified graphrag runner settings.
+llm:
+  base_url: http://127.0.0.1:8010/v1
+  model: ./models/Qwen2.5-7B-Instruct
+  hotpotqa_model: ./models/Qwen2.5-7B-Instruct
+  rat_model: ./models/Qwen2.5-7B-Instruct
+embedding:
+  model_name_or_path: ./models/all-MiniLM-L6-v2
+  device: cpu
+graphrag:
+  workspace_root: ./results/graphrag-workspaces/advanced-rag
+  prompt_dir: ./third_party/MS-GraphRAG/prompts
+  index_method: standard
+  skip_community_reports: false
+  query_method: local
+  chunk_size: 600
+  chunk_overlap: 80
+  index_max_tokens: 4096
+  answer_max_tokens: 1024
+  community_level: 2
+  response_type: Single Short Answer
+  include_unclustered_entities: true
+  local_search_prompt: prompts/graphrag_short_answer.txt
+output_dir: ./results

@@ -1,13 +1,300 @@
-"""Build a temporary config tree with machine-local overrides applied."""
+"""Apply local machine settings to experiment configs in memory."""
 from __future__ import annotations
 
 import copy
-import shutil
-import tempfile
+import os
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+
+def _machine_config_path() -> Path | None:
+    configured = os.environ.get("RAGBENCH_USER_CONFIG")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    default = Path(__file__).resolve().parents[1] / "configs" / "user.yaml"
+    return default if default.is_file() else None
+
+
+def load_machine_config(path: Path, repo_root: Path) -> dict[str, Any]:
+    """Load local machine settings without generating or copying config files."""
+    machine_path = _machine_config_path()
+    if machine_path is None:
+        return {}
+    value = yaml.safe_load(machine_path.read_text(encoding="utf-8")) or {}
+    if not isinstance(value, dict):
+        raise ValueError(f"Machine config must contain a YAML mapping: {machine_path}")
+    return value
+
+
+def apply_machine_overrides(payload: dict[str, Any], path: Path,
+                            repo_root: Path) -> dict[str, Any]:
+    """Apply machine-only settings to one YAML mapping in memory."""
+    machine = load_machine_config(path, repo_root)
+    fresh_memory = os.environ.get("RAGBENCH_FRESH_MEMORY") == "1"
+    if not machine and not fresh_memory:
+        return payload
+    payload = copy.deepcopy(payload)
+    paths = machine.get("paths", {}) or {}
+    models = machine.get("models", {}) or {}
+    services = machine.get("services", {}) or {}
+    devices = machine.get("devices", {}) or {}
+    artifacts = machine.get("artifacts", {}) or {}
+    relative = None
+    try:
+        relative = path.resolve().relative_to(repo_root.resolve() / "configs").as_posix()
+    except ValueError:
+        relative = path.name
+
+    def replace_roots(value: Any) -> Any:
+        replacements = (
+            ("/raid5/zhiyangli/LLM-KnowledgeArena-Results", paths.get("output_dir")),
+            ("/raid5/lhz/LLM-KnowledgeArena-Results", paths.get("output_dir")),
+            ("/raid5/zhiyangli/benchmark", paths.get("data_root")),
+            ("/raid5/zhiyangli/model", paths.get("model_root")),
+            ("./results", paths.get("output_dir")), ("results", paths.get("output_dir")),
+            ("./data/benchmark", paths.get("data_root")), ("data/benchmark", paths.get("data_root")),
+            ("./models", paths.get("model_root")), ("models", paths.get("model_root")),
+        )
+        if isinstance(value, dict):
+            return {key: replace_roots(child) for key, child in value.items()}
+        if isinstance(value, list):
+            return [replace_roots(child) for child in value]
+        if isinstance(value, str):
+            for prefix, root in replacements:
+                if root and (value == prefix or value.startswith(prefix + "/")):
+                    return str(Path(root).expanduser() / value[len(prefix):].lstrip("/"))
+        return value
+
+    payload = replace_roots(payload)
+    stem = Path(relative).stem.lower().replace("-", "_")
+    local_models = {
+        key: _resolve_under(paths.get("model_root"), models.get(key))
+        for key in ("embedding", "drag_embedding", "reranker", "tokenizer")
+    }
+    if relative.startswith("datasets/"):
+        aliases = {"2wikimultihopqa": "twowikimultihopqa", "mab_lme": "mab_lme"}
+        override = (machine.get("datasets", {}) or {}).get(stem)
+        if override is None:
+            override = (machine.get("datasets", {}) or {}).get(aliases.get(stem, ""))
+        if override is not None:
+            _set_existing_path_fields(payload, _resolve_dataset_paths(
+                override, paths.get("data_root"), in_dataset_map=True
+            ))
+    if relative.startswith("experiments/") and paths.get("output_dir"):
+        payload["output_dir"] = paths["output_dir"]
+    if relative.startswith("experiments/") and fresh_memory:
+        method_name = os.environ.get("RAGBENCH_FRESH_MEMORY_METHOD", "")
+        benchmark = os.environ.get("RAGBENCH_FRESH_MEMORY_BENCHMARK", "")
+        method_config = payload.setdefault("method", {})
+        overrides = method_config.setdefault("overrides", {})
+        if method_name.startswith("tcr"):
+            overrides["memory_snapshot_mode"] = "off"
+            overrides["memory_snapshot_dir"] = None
+        elif method_name in {"rsr", "rsr_truncate"}:
+            configured_state_root = artifacts.get("memory_state_dir") or paths.get("memory_state_dir")
+            if configured_state_root:
+                state_root = Path(configured_state_root).expanduser()
+                if not state_root.is_absolute():
+                    state_root = Path(paths.get("output_dir", repo_root / "results")).expanduser() / state_root
+                state_dir = state_root / method_name / benchmark
+            else:
+                state_root = Path(paths.get("output_dir", repo_root / "results")).expanduser()
+                state_dir = state_root / "memory_states" / method_name / benchmark
+            overrides["state_mode"] = "build"
+            overrides["state_dir"] = str(state_dir)
+    if Path(relative).name == "instructrag_suite.example.yaml":
+        if models.get("llm"):
+            payload["model"] = models["llm"]
+        repo = (paths.get("method_repos", {}) or {}).get("instructrag")
+        if repo:
+            payload["instructrag_repo"] = repo
+        demos = paths.get("instructrag_demos")
+        if demos:
+            payload["demos"] = _resolve_under(paths.get("data_root"), demos)
+        instructrag_data = (machine.get("datasets", {}) or {}).get("instructrag", {}) or {}
+        if isinstance(instructrag_data, dict):
+            current = payload.setdefault("datasets", {})
+            for key, value in instructrag_data.items():
+                if key in current and value is not None:
+                    current[key] = _resolve_under(paths.get("data_root"), value)
+
+    def set_recursive(value: Any, key: str, replacement: Any) -> None:
+        _replace_key(value, key, replacement)
+
+    # Machine-level model and service settings apply only to existing fields,
+    # which keeps experiment-specific protocol parameters intact.
+    if models.get("llm"):
+        for key in ("llm_model", "answer_llm_model", "default_model", "hotpotqa_model", "rat_model"):
+            set_recursive(payload, key, models["llm"])
+        for section_name in ("llm", "answer_llm"):
+            section = payload.get(section_name)
+            if isinstance(section, dict):
+                for key in ("model", "default_model", "hotpotqa_model", "rat_model"):
+                    if key in section:
+                        section[key] = models["llm"]
+    if models.get("memory_llm"):
+        set_recursive(payload, "memory_llm_model", models["memory_llm"])
+        for section_name in ("memory_llm",):
+            section = payload.get(section_name)
+            if isinstance(section, dict) and "model" in section:
+                section["model"] = models["memory_llm"]
+    if local_models.get("embedding"):
+        set_recursive(payload, "memory_embedding_model", local_models["embedding"])
+        for section_name in ("embedder", "embedding"):
+            section = payload.get(section_name)
+            if isinstance(section, dict):
+                for key in ("model", "model_name_or_path"):
+                    if key in section:
+                        section[key] = local_models["embedding"]
+        if relative.startswith("models/") and any(tag in stem for tag in ("embed", "minilm")):
+            config = payload.get("config")
+            if isinstance(config, dict) and "model_name_or_path" in config:
+                config["model_name_or_path"] = local_models["embedding"]
+    if local_models.get("drag_embedding"):
+        drag = payload.get("drag")
+        if isinstance(drag, dict) and "embedding_model" in drag:
+            drag["embedding_model"] = local_models["drag_embedding"]
+    if local_models.get("reranker"):
+        set_recursive(payload, "reranker_model", local_models["reranker"])
+        section = payload.get("reranker")
+        if isinstance(section, dict):
+            for key in ("model", "model_name_or_path"):
+                if key in section:
+                    section[key] = local_models["reranker"]
+        if relative.startswith("models/") and "rerank" in stem:
+            config = payload.get("config")
+            if isinstance(config, dict):
+                for key in ("model", "model_name_or_path"):
+                    if key in config:
+                        config[key] = local_models["reranker"]
+    if local_models.get("tokenizer"):
+        for key in ("tokenizer_model", "answer_tokenizer_model", "ingest_tokenizer_model"):
+            set_recursive(payload, key, local_models["tokenizer"])
+    checkpoint = (models.get("checkpoints", {}) or {}).get(stem)
+    if checkpoint:
+        resolved_checkpoint = _resolve_under(paths.get("model_root"), checkpoint)
+        set_recursive(payload, "checkpoint_path", resolved_checkpoint)
+        set_recursive(payload, "model_path", resolved_checkpoint)
+
+    if relative.startswith("models/"):
+        config = payload.get("config")
+        if isinstance(config, dict):
+            if "device" in config and devices.get("method") is not None:
+                config["device"] = devices["method"]
+            if "model_name_or_path" in config and "embed" in stem and local_models.get("embedding"):
+                config["model_name_or_path"] = local_models["embedding"]
+            elif "model" in config:
+                policy = next((name for name in (models.get("methods", {}) or {})
+                               if name in stem), None)
+                if policy:
+                    config["model"] = models["methods"][policy]
+                elif models.get("llm"):
+                    config["model"] = models["llm"]
+
+    policy = next((name for name in (services.get("methods", {}) or {})
+                   if name in stem), None)
+    url_for_stem = (services.get("methods", {}) or {}).get(policy) if policy else None
+    default_url = url_for_stem or services.get("llm_base_url")
+    if default_url:
+        for section_name in ("llm", "answer_llm", "memory_llm"):
+            section = payload.get(section_name)
+            if isinstance(section, dict):
+                if "base_url" in section:
+                    section["base_url"] = (services.get("memory_llm_base_url", default_url)
+                                           if section_name == "memory_llm" else default_url)
+                inline = section.get("overrides")
+                if isinstance(inline, dict) and "base_url" in inline:
+                    inline["base_url"] = (services.get("memory_llm_base_url", default_url)
+                                          if section_name == "memory_llm" else default_url)
+        set_recursive(payload, "llm_base_url", default_url)
+        if relative.startswith("models/"):
+            config = payload.get("config")
+            if isinstance(config, dict) and "base_url" in config:
+                config["base_url"] = default_url
+    service_keys = {
+        "memory_llm_base_url": services.get("memory_llm_base_url"),
+        "memory_embedding_base_url": services.get("memory_embedding_base_url"),
+        "letta_base_url": services.get("letta_base_url"),
+        "embedding_url": services.get("drag_embedding_url"),
+        "drag_embedding_url": services.get("drag_embedding_url"),
+    }
+    for key, value in service_keys.items():
+        if value:
+            set_recursive(payload, key, value)
+
+    for key, value in (("tree_cache_dir", artifacts.get("raptor_cache_dir")),
+                       ("numba_cache_dir", artifacts.get("raptor_numba_cache_dir")),
+                       ("tiktoken_cache_dir", artifacts.get("raptor_tiktoken_cache_dir")),
+                       ("workspace_root", artifacts.get("graphrag_workspace_root")),
+                       ("nltk_data", artifacts.get("nltk_data_dir")),
+                       ("prompt_dir", paths.get("graphrag_prompt_dir"))):
+        if value:
+            set_recursive(payload, key, _resolve_under(paths.get("output_dir"), value)
+                          if key != "prompt_dir" else value)
+    raptor_config = payload.get("raptor")
+    if isinstance(raptor_config, dict):
+        for key, artifact_key, root in (
+            ("numba_cache_dir", "raptor_numba_cache_dir", paths.get("output_dir")),
+            ("tiktoken_cache_dir", "raptor_tiktoken_cache_dir", paths.get("output_dir")),
+            ("hf_home", "hf_cache_dir", paths.get("model_root")),
+        ):
+            if artifacts.get(artifact_key):
+                raptor_config[key] = _resolve_under(root, artifacts[artifact_key])
+    graphrag_config = payload.get("graphrag")
+    if isinstance(graphrag_config, dict) and artifacts.get("nltk_data_dir"):
+        graphrag_config["nltk_data"] = _resolve_under(
+            paths.get("output_dir"), artifacts["nltk_data_dir"]
+        )
+    if artifacts.get("hf_cache_dir"):
+        set_recursive(payload, "hf_home",
+                      _resolve_under(paths.get("model_root"), artifacts["hf_cache_dir"]))
+    manifests = artifacts.get("raptor_manifests")
+    if isinstance(manifests, dict) and manifests:
+        set_recursive(payload, "qa_tree_manifests", {
+            key: _resolve_under(paths.get("output_dir"), value)
+            for key, value in manifests.items()
+        })
+    method_repos = paths.get("method_repos", {}) or {}
+    repo_method = next((name for name in method_repos if name in stem), None)
+    if repo_method:
+        for key in ("repo", "repository", "source_path"):
+            set_recursive(payload, key, method_repos[repo_method])
+    for method_name, repo_path in method_repos.items():
+        section = payload.get(method_name)
+        if isinstance(section, dict):
+            for key in ("repo", "repository", "source_path"):
+                if key in section:
+                    section[key] = repo_path
+    if devices.get("method") is not None:
+        set_recursive(payload, "device", devices["method"])
+    if devices.get("embedding") is not None:
+        for key in ("device", "embedding_device"):
+            set_recursive(payload, key, devices["embedding"])
+    if devices.get("reranker") is not None:
+        for key in ("reranker_device",):
+            set_recursive(payload, key, devices["reranker"])
+        reranker = payload.get("reranker")
+        if isinstance(reranker, dict) and "device" in reranker:
+            reranker["device"] = devices["reranker"]
+
+    for config_name, overrides in (services.get("config_overrides", {}) or {}).items():
+        if relative == config_name and isinstance(overrides, dict):
+            _merge_dict(payload, overrides)
+    for config_name, overrides in (machine.get("overrides", {}) or {}).items():
+        if relative == config_name and isinstance(overrides, dict):
+            _merge_dict(payload, overrides)
+    return payload
+
+
+def load_config_yaml(path: Path | str, repo_root: Path) -> dict[str, Any]:
+    """Load one config and apply local settings in memory."""
+    config_path = Path(path).expanduser().resolve()
+    payload = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"Expected a YAML mapping: {config_path}")
+    return apply_machine_overrides(payload, config_path, repo_root)
 
 
 def _merge_dict(target: dict[str, Any], source: dict[str, Any]) -> None:
@@ -26,12 +313,6 @@ def _set_existing_path_fields(payload: dict[str, Any], value: Any) -> None:
         _merge_dict(config, value)
     else:
         raise ValueError("dataset path overrides must be strings or mappings")
-
-
-def _patch_dataset(payload: dict[str, Any], override: Any) -> None:
-    _set_existing_path_fields(payload, override)
-
-
 def _resolve_dataset_paths(value: Any, data_root: str | None, *, in_dataset_map: bool = False) -> Any:
     if isinstance(value, dict):
         return {key: _resolve_dataset_paths(child, data_root, in_dataset_map=True)
@@ -50,295 +331,8 @@ def _resolve_under(root: str | None, value: Any) -> Any:
     return value
 
 
-def _rebase_machine_paths(value: Any, roots: dict[str, Any]) -> None:
-    replacements = (
-        ("/raid5/zhiyangli/LLM-KnowledgeArena-Results", roots.get("output_dir")),
-        ("/raid5/lhz/LLM-KnowledgeArena-Results", roots.get("output_dir")),
-        ("/raid5/zhiyangli/benchmark", roots.get("data_root")),
-        ("/raid5/zhiyangli/model", roots.get("model_root")),
-        ("./results", roots.get("output_dir")),
-        ("results", roots.get("output_dir")),
-        ("./data/benchmark", roots.get("data_root")),
-        ("data/benchmark", roots.get("data_root")),
-        ("./models", roots.get("model_root")),
-        ("models", roots.get("model_root")),
-    )
-    if isinstance(value, dict):
-        for key, child in list(value.items()):
-            if isinstance(child, str):
-                for source, destination in replacements:
-                    if destination and (child == source or child.startswith(source + "/")):
-                        suffix = child[len(source):].lstrip("/")
-                        value[key] = str(Path(destination).expanduser() / suffix)
-                        break
-            else:
-                _rebase_machine_paths(child, roots)
-    elif isinstance(value, list):
-        for child in value:
-            _rebase_machine_paths(child, roots)
 
 
-def _patch_tree(config_root: Path, machine: dict[str, Any]) -> None:
-    paths = machine.get("paths", {}) or {}
-    models = copy.deepcopy(machine.get("models", {}) or {})
-    services = machine.get("services", {}) or {}
-    devices = machine.get("devices", {}) or {}
-    datasets = machine.get("datasets", {}) or {}
-    artifacts = copy.deepcopy(machine.get("artifacts", {}) or {})
-    method_services = services.get("methods", {}) or {}
-    method_models = models.get("methods", {}) or {}
-
-    for key in ("embedding", "reranker", "tokenizer"):
-        if models.get(key):
-            models[key] = _resolve_under(paths.get("model_root"), models[key])
-    models["checkpoints"] = {
-        key: _resolve_under(paths.get("model_root"), value)
-        for key, value in (models.get("checkpoints", {}) or {}).items()
-    }
-    for key in ("raptor_cache_dir", "raptor_numba_cache_dir",
-                "raptor_tiktoken_cache_dir", "graphrag_workspace_root",
-                "memory_state_dir", "nltk_data_dir"):
-        if artifacts.get(key):
-            artifacts[key] = _resolve_under(paths.get("output_dir"), artifacts[key])
-    if artifacts.get("hf_cache_dir"):
-        artifacts["hf_cache_dir"] = _resolve_under(paths.get("model_root"), artifacts["hf_cache_dir"])
-    manifests = artifacts.get("raptor_manifests")
-    if isinstance(manifests, dict):
-        artifacts["raptor_manifests"] = {
-            key: _resolve_under(paths.get("output_dir"), value)
-            for key, value in manifests.items()
-        }
-
-    dataset_aliases = {
-        "2wikimultihopqa": "twowikimultihopqa",
-        "graphrag-bench-medical": "graphrag_bench_medical",
-        "graphrag-bench-novel": "graphrag_bench_novel",
-        "mab-lme": "mab_lme",
-    }
-
-    for path in config_root.rglob("*.yaml"):
-        relative = path.relative_to(config_root).as_posix()
-        try:
-            payload = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except (UnicodeDecodeError, yaml.YAMLError):
-            continue
-        if not isinstance(payload, dict):
-            continue
-        _rebase_machine_paths(payload, paths)
-
-        config_values = payload.get("config")
-        if isinstance(config_values, dict) and devices.get("method") and "device" in config_values:
-            config_values["device"] = devices["method"]
-        if isinstance(config_values, dict) and relative.startswith("models/"):
-            model_stem = path.stem.lower().replace("-", "_")
-            checkpoint_method = next((name for name in (models.get("checkpoints", {}) or {})
-                                      if name in model_stem), None)
-            model_kind = (
-                "embedding" if "embed" in path.stem.lower() else
-                "reranker" if "rerank" in path.stem.lower() else "llm"
-            )
-            model_value = (method_models.get(checkpoint_method) if checkpoint_method else None)
-            if not model_value:
-                model_value = models.get(model_kind)
-            if model_value:
-                model_key = "model_name_or_path" if model_kind == "embedding" else "model"
-                if model_key in config_values:
-                    config_values[model_key] = model_value
-            method_url = method_services.get(checkpoint_method) if checkpoint_method else None
-            model_url = method_url or services.get("llm_base_url")
-            if model_kind == "llm" and model_url:
-                if "base_url" in config_values:
-                    config_values["base_url"] = model_url
-            if model_kind == "embedding" and devices.get("embedding"):
-                config_values["device"] = devices["embedding"]
-            if model_kind == "reranker" and devices.get("reranker"):
-                config_values["device"] = devices["reranker"]
-
-        if relative.startswith("datasets/"):
-            key = path.stem
-            override = datasets.get(key)
-            if override is None:
-                override = datasets.get(dataset_aliases.get(key, ""))
-            if override is not None:
-                _patch_dataset(payload, _resolve_dataset_paths(override, paths.get("data_root"),
-                                                               in_dataset_map=True))
-
-        # Global model/service/device fields apply only to the matching config
-        # sections, preserving method protocol parameters.
-        llm = payload.get("llm")
-        if isinstance(llm, dict):
-            if models.get("llm"):
-                for key in ("model", "default_model", "hotpotqa_model", "rat_model"):
-                    if key in llm:
-                        llm[key] = models["llm"]
-            if services.get("llm_base_url"):
-                llm["base_url"] = services["llm_base_url"]
-
-        method_name_hint = path.stem.lower().replace("-", "_")
-        hinted_method = next((name for name in method_services
-                              if name in method_name_hint), None)
-        override_url = (method_services.get(hinted_method) if hinted_method
-                        else services.get("llm_base_url"))
-        for section_name in ("llm", "answer_llm", "memory_llm", "embedder",
-                             "embedding", "reranker"):
-            section = payload.get(section_name)
-            if not isinstance(section, dict):
-                continue
-            inline = section.get("overrides")
-            if not isinstance(inline, dict):
-                continue
-            if section_name in {"llm", "answer_llm", "memory_llm"}:
-                model_value = (models.get("memory_llm") if section_name == "memory_llm"
-                               else models.get("llm"))
-                if model_value and "model" in inline:
-                    inline["model"] = model_value
-                if override_url and "base_url" in inline:
-                    inline["base_url"] = override_url
-            elif section_name in {"embedder", "embedding"}:
-                if models.get("embedding"):
-                    for key in ("model", "model_name_or_path"):
-                        if key in inline:
-                            inline[key] = models["embedding"]
-                if devices.get("embedding") and "device" in inline:
-                    inline["device"] = devices["embedding"]
-            elif section_name == "reranker":
-                if models.get("reranker"):
-                    for key in ("model", "model_name_or_path"):
-                        if key in inline:
-                            inline[key] = models["reranker"]
-                if devices.get("reranker") and "device" in inline:
-                    inline["device"] = devices["reranker"]
-
-        for section_name in ("embedding", "embedder"):
-            section = payload.get(section_name)
-            if isinstance(section, dict):
-                if models.get("embedding"):
-                    for key in ("model", "model_name_or_path"):
-                        if key in section:
-                            section[key] = models["embedding"]
-                if devices.get("embedding") and "device" in section:
-                    section["device"] = devices["embedding"]
-
-        reranker = payload.get("reranker")
-        if isinstance(reranker, dict):
-            if models.get("reranker"):
-                for key in ("model", "model_name_or_path"):
-                    if key in reranker:
-                        reranker[key] = models["reranker"]
-            if devices.get("reranker") and "device" in reranker:
-                reranker["device"] = devices["reranker"]
-
-        retrieval = payload.get("retrieval")
-        if isinstance(retrieval, dict):
-            if devices.get("embedding") and "device" in retrieval:
-                retrieval["device"] = devices["embedding"]
-            if devices.get("reranker") and "reranker_device" in retrieval:
-                retrieval["reranker_device"] = devices["reranker"]
-        retriever = payload.get("retriever")
-        if isinstance(retriever, dict) and devices.get("embedding"):
-            retriever["device"] = devices["embedding"]
-        if devices.get("method") and "device" in payload:
-            payload["device"] = devices["method"]
-
-        # Named method checkpoints are portable machine settings rather than
-        # algorithm parameters. The config key is the method family name.
-        method_name = path.stem
-        checkpoints = models.get("checkpoints", {}) or {}
-        config = payload.get("config")
-        if isinstance(config, dict) and checkpoints.get(method_name):
-            for key in ("checkpoint_path", "model_path", "model_name_or_path"):
-                if key in config:
-                    config[key] = checkpoints[method_name]
-        if payload.get("checkpoint_path") and checkpoints.get(method_name):
-            payload["checkpoint_path"] = checkpoints[method_name]
-
-        method_repos = paths.get("method_repos", {}) or {}
-        if isinstance(config, dict) and method_repos.get(method_name):
-            for key in ("repo", "source_path", "repository"):
-                if key in config:
-                    config[key] = method_repos[method_name]
-        if method_repos.get(method_name):
-            _replace_key(payload, "repo", method_repos[method_name])
-        for method_key, repo_path in method_repos.items():
-            section = payload.get(method_key)
-            if isinstance(section, dict) and "repo" in section:
-                section["repo"] = repo_path
-
-        if relative.startswith("experiments/") and path.stem == "instructrag_suite.example":
-            if models.get("llm"):
-                payload["model"] = models["llm"]
-            if method_repos.get("instructrag"):
-                payload["instructrag_repo"] = method_repos["instructrag"]
-            if paths.get("instructrag_demos"):
-                payload["demos"] = _resolve_under(paths.get("data_root"),
-                                                   paths["instructrag_demos"])
-            instructrag_data = datasets.get("instructrag", {}) or {}
-            if isinstance(instructrag_data, dict):
-                current = payload.setdefault("datasets", {})
-                for key, value in instructrag_data.items():
-                    if key in current and value is not None:
-                        current[key] = _resolve_dataset_paths(
-                            value, paths.get("data_root"), in_dataset_map=True
-                        )
-
-        if relative.startswith("experiments/") and paths.get("output_dir"):
-            payload["output_dir"] = paths["output_dir"]
-
-        # Arbitrary cache/workspace paths remain grouped under one machine
-        # config and are applied by stable field name.
-        path_overrides = {
-            "tree_cache_dir": artifacts.get("raptor_cache_dir"),
-            "numba_cache_dir": artifacts.get("raptor_numba_cache_dir"),
-            "tiktoken_cache_dir": artifacts.get("raptor_tiktoken_cache_dir"),
-            "hf_home": artifacts.get("hf_cache_dir"),
-            "workspace_root": artifacts.get("graphrag_workspace_root"),
-            "nltk_data": artifacts.get("nltk_data_dir"),
-            "state_dir": artifacts.get("memory_state_dir"),
-            "prompt_dir": paths.get("graphrag_prompt_dir"),
-        }
-        for key, value in path_overrides.items():
-            if value is not None:
-                _replace_key(payload, key, value)
-        if artifacts.get("raptor_manifests") is not None:
-            _replace_key(payload, "qa_tree_manifests", artifacts["raptor_manifests"])
-
-        service_overrides = {
-            "embedding_url": services.get("drag_embedding_url"),
-            "drag_embedding_url": services.get("drag_embedding_url"),
-            "letta_base_url": services.get("letta_base_url"),
-            "memory_embedding_base_url": services.get("memory_embedding_base_url"),
-            "memory_llm_base_url": services.get("memory_llm_base_url"),
-        }
-        for key, value in service_overrides.items():
-            if value is not None:
-                _replace_key(payload, key, value)
-        if models.get("memory_llm"):
-            _replace_key(payload, "memory_llm_model", models["memory_llm"])
-        if models.get("llm"):
-            for key in ("llm_model", "answer_llm_model"):
-                _replace_key(payload, key, models["llm"])
-        if models.get("embedding"):
-            _replace_key(payload, "memory_embedding_model", models["embedding"])
-        if models.get("reranker"):
-            _replace_key(payload, "reranker_model", models["reranker"])
-        if models.get("tokenizer"):
-            for key in ("tokenizer_model", "answer_tokenizer_model", "ingest_tokenizer_model"):
-                _replace_key(payload, key, models["tokenizer"])
-        for config_name, overrides in (services.get("config_overrides", {}) or {}).items():
-            if relative == config_name and isinstance(overrides, dict):
-                _merge_dict(payload, overrides)
-
-        # Rewrite references in every copied config so runners that resolve
-        # refs from the repository root still use this machine-specific tree.
-        _rewrite_refs(payload, config_root)
-
-        # Explicit overrides provide an escape hatch for uncommon path-bearing
-        # fields without forcing edits to the shared experiment YAMLs.
-        for config_name, overrides in (machine.get("overrides", {}) or {}).items():
-            if relative == config_name and isinstance(overrides, dict):
-                _merge_dict(payload, overrides)
-
-        path.write_text(yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
 def _replace_key(value: Any, key: str, replacement: Any) -> None:
@@ -351,58 +345,3 @@ def _replace_key(value: Any, key: str, replacement: Any) -> None:
     elif isinstance(value, list):
         for child in value:
             _replace_key(child, key, replacement)
-
-
-def _rewrite_refs(value: Any, config_root: Path) -> None:
-    if isinstance(value, dict):
-        for key, child in value.items():
-            if key == "ref" and isinstance(child, str) and child.startswith("configs/"):
-                value[key] = str(config_root.parent / child)
-            else:
-                _rewrite_refs(child, config_root)
-    elif isinstance(value, list):
-        for child in value:
-            _rewrite_refs(child, config_root)
-
-
-def make_machine_config_tree(repo_root: Path, selected_config: Path,
-                             machine_config: Path) -> tuple[tempfile.TemporaryDirectory, Path]:
-    """Return a temporary config root and an overlaid copy of selected_config."""
-    machine = yaml.safe_load(machine_config.read_text(encoding="utf-8")) or {}
-    if not isinstance(machine, dict):
-        raise ValueError(f"Machine config must contain a YAML mapping: {machine_config}")
-    temporary = tempfile.TemporaryDirectory(prefix="ragbench-machine-config-")
-    temp_root = Path(temporary.name)
-    config_root = temp_root / "configs"
-    shutil.copytree(repo_root / "configs", config_root)
-    _patch_tree(config_root, machine)
-
-    selected = selected_config.resolve()
-    try:
-        relative = selected.relative_to(repo_root / "configs")
-        effective = config_root / relative
-    except ValueError:
-        effective = config_root / "experiments" / selected.name
-        shutil.copy2(selected, effective)
-        payload = yaml.safe_load(effective.read_text(encoding="utf-8")) or {}
-        if isinstance(payload, dict):
-            paths = machine.get("paths", {}) or {}
-            models = machine.get("models", {}) or {}
-            datasets = machine.get("datasets", {}) or {}
-            if models.get("llm"):
-                payload["model"] = models["llm"]
-            if paths.get("method_repos", {}).get("instructrag"):
-                payload["instructrag_repo"] = paths["method_repos"]["instructrag"]
-            if paths.get("instructrag_demos"):
-                payload["demos"] = paths["instructrag_demos"]
-            if isinstance(datasets.get("instructrag"), dict):
-                payload.setdefault("datasets", {}).update(datasets["instructrag"])
-            if paths.get("output_dir"):
-                payload["output_dir"] = paths["output_dir"]
-            _rewrite_refs(payload, config_root)
-            effective.write_text(
-                yaml.safe_dump(payload, sort_keys=False, allow_unicode=True),
-                encoding="utf-8",
-            )
-    return temporary, effective
-

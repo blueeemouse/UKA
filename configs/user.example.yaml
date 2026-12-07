@@ -1,6 +1,6 @@
 # Copy to configs/user.yaml and edit this one file for the local machine.
-# run.py applies these values to a temporary copy of the selected experiment
-# and referenced configs; shared experiment YAMLs keep the benchmark protocol.
+# run.py applies these values in memory; shared experiment YAMLs keep the
+# benchmark protocol.
 paths:
   data_root: ./data/benchmark
   model_root: ./models
@@ -47,6 +47,7 @@ models:
   llm: Qwen2.5-7B-Instruct
   memory_llm: Qwen2.5-7B-Instruct
   embedding: all-MiniLM-L6-v2
+  drag_embedding: e5-base-v2
   reranker: bge-reranker-v2-m3
   tokenizer: Qwen2.5-7B-Instruct
   # Local tokenizer/config paths for policy checkpoint prompt formatting.

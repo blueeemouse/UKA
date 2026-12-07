@@ -15,6 +15,13 @@ does not replace evaluation or make historical configurations portable by
 itself. Runner options such as `--n-samples` and `--output-dir` pass through.
 Use the environment containing that method's dependencies.
 
+For normal setup, edit two files: the selected experiment YAML for method and
+benchmark protocol, and `configs/user.yaml` for local paths, devices, model
+locations, and service endpoints. Referenced method, dataset, and model YAMLs
+remain checked-in defaults; machine overrides are applied in memory. See
+[`portability_and_services.md`](portability_and_services.md) for the settings
+and external-service setup.
+
 `--show-config` prints the selected runner, experiment and referenced YAMLs
 after machine-specific overrides, plus the final runner command, then exits
 without starting inference. Use it to check paths, model/service settings and
@@ -126,6 +133,14 @@ and 2Wiki, and Rerank loads a CrossEncoder. HotpotQA defaults to the recorded
 frozen-context reuse; `--retrieval-mode retrieve` explicitly requests a fresh
 retrieval pass.
 
+Document-QA settings are split by method: `naive_rag_docqa.yaml`,
+`rerank_rag_docqa.yaml`, `subquery_rag_docqa.yaml`, and
+`adaptive_rag_docqa.yaml`. DRAG, GraphRAG, RAPTOR, and RAT likewise use their
+own `*_rag.yaml` files. The benchmark loader and sample defaults remain in the
+selected `configs/datasets/*.yaml`; machine-specific paths come from
+`configs/user.yaml`. This keeps method parameters out of one shared
+`rag.yaml` or `advanced_rag.yaml`.
+
 The provenance run IDs record `n=1000` for HotpotQA, NQ-REAR, 2Wiki and both
 GraphRAG-Bench subsets, `n=260` for MSRS-Story, `n=1540` for LOCOMO, and
 `n=300` for MAB-LME. For the classic RAG records, HotpotQA is marked
@@ -148,8 +163,8 @@ historical distinction and validation limits.
 Copy `configs/user.example.yaml` to `configs/user.yaml` and set local datasets,
 models/checkpoints, devices, output/cache paths, and service endpoints in that
 single file. `run.py` uses it automatically; `--user-config PATH` selects a
-different file. The dispatcher applies the values to a temporary config tree
-before invoking the selected method runner. Details and the MemGPT/Docker
+different file. Runners apply these values to loaded configs in memory, without
+copying or rewriting the config tree. Details and the MemGPT/Docker
 service setup are in [`portability_and_services.md`](portability_and_services.md)
 and [`envs/README.md`](../envs/README.md).
 

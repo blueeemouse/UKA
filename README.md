@@ -8,8 +8,9 @@ RAT 与 MemGPT agent-loop）、用户路径配置和快照 build/load 说明见
 首次配置时复制 `configs/user.example.yaml` 并按本机环境修改，不要直接使用
 示例中的占位路径运行正式实验。`run.py --list` 只列出已核对 runner 和配置的
 方法/数据集组合；主表 RAG 记录与当前入口登记情况见统一入口文档。
-当前 user config 只覆盖部分 runner 的模型、服务和路径，不足以迁移所有实验；
-路径覆盖边界、方法环境及外部服务依赖见
+机器相关的数据、模型、设备、服务和缓存路径集中在 `configs/user.yaml`，
+方法参数仍由所选实验 YAML 控制；配置叠加后可用 `--show-config` 检查，
+详细路径覆盖边界、方法环境及外部服务依赖见
 [`docs/portability_and_services.md`](docs/portability_and_services.md)。
 
 > **LLM-KnowledgeArena** is a systematic, multi-dimensional evaluation framework designed to benchmark **External Knowledge Storage Substrates** for Large Language Models (LLMs).

@@ -1,0 +1,20 @@
+name: naive_rag_docqa
+description: Main-table Naive RAG settings for document-QA benchmarks.
+llm:
+  base_url: http://127.0.0.1:8010/v1
+  default_model: ./models/Qwen2.5-7B
+  hotpotqa_model: ./models/Qwen2.5-7B-Instruct
+embedder:
+  model_name_or_path: ./models/all-MiniLM-L6-v2
+retrieval:
+  top_k: 5
+  max_tokens: 192
+  device: cuda:5
+hotpotqa:
+  retrieval_mode: reuse
+  provenance_file: docs/main_table_methods_provenance.json
+msrs_story:
+  chunk_chars: 1800
+  chunk_overlap_chars: 200
+  answer_max_tokens: 1024
+output_dir: ./results

@@ -23,6 +23,10 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
+try:
+    from _machine_config import apply_machine_overrides
+except ModuleNotFoundError:
+    from scripts._machine_config import apply_machine_overrides
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
@@ -60,6 +64,7 @@ def _load_yaml(path: str | Path) -> dict[str, Any]:
         payload = yaml.safe_load(file_obj)
     if not isinstance(payload, dict):
         raise ValueError(f"Expected a YAML mapping: {path}")
+    payload = apply_machine_overrides(payload, Path(path), ROOT)
     return payload
 
 

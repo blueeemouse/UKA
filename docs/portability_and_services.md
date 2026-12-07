@@ -11,16 +11,18 @@ python run.py --method naive_rag --benchmark hotpotqa
 
 The copy is a one-time local setup step, not a per-run step. `configs/user.yaml`
 is ignored by Git and detected automatically; use `--user-config PATH` if you
-keep it elsewhere. The current dispatcher creates a temporary overlaid config
-tree internally for each invocation; users do not create or maintain those
-temporary files. `--show-config` prints the experiment and referenced configs
+keep it elsewhere. Machine settings are now applied to the loaded YAML objects
+in memory; the dispatcher does not create a temporary config tree or rewrite
+experiment files. `--show-config` prints the experiment and referenced configs
 after this overlay and exits before inference.
 
-There are three intentional parameter layers: the experiment and its referenced
-method/dataset/model YAMLs define protocol and method behavior; `user.yaml`
-defines machine paths, services, and devices; command-line options provide
-one-off overrides such as a small sample count. Avoid using machine settings to
-change retrieval policy, prompts, sample ranges, or corpus scope.
+For a normal run, the two YAML files to edit are the selected experiment YAML
+and `user.yaml`. An experiment may reference checked-in method, dataset, and
+model defaults; add one-off protocol changes as overrides in that experiment
+instead of editing shared defaults. Command-line options remain available for
+temporary values such as a small sample count. Keep machine paths, services,
+and devices in `user.yaml`, and keep retrieval policy, prompts, sample ranges,
+and corpus scope in the experiment.
 
 ## Machine settings
 
@@ -32,7 +34,7 @@ change retrieval policy, prompts, sample ranges, or corpus scope.
 | `datasets.instructrag` | InstructRAG's distinct dataset path schema. |
 | `models.llm` | Model identifier served by the configured general LLM endpoint. |
 | `models.memory_llm` | MemGPT memory/controller model identifier. |
-| `models.embedding`, `models.reranker` | Local SentenceTransformer and CrossEncoder paths. Rerank RAG continues to load its CrossEncoder. |
+| `models.embedding`, `models.drag_embedding`, `models.reranker` | Local SentenceTransformer, DRAG E5, and CrossEncoder paths. Rerank RAG continues to load its CrossEncoder. |
 | `models.checkpoints.{reasonrag,search_r1,stepsearch}` | Local policy checkpoint/tokenizer paths used by training-based agentic RAG. |
 | `models.methods.{reasonrag,search_r1,stepsearch}` | Model identifiers served by each method-specific remote policy endpoint. |
 | `services.llm_base_url` | General OpenAI-compatible LLM endpoint. |

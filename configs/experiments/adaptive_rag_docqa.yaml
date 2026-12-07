@@ -1,5 +1,5 @@
-name: rag_7b
-description: Shared configuration for dense RAG methods; the CLI selects method and benchmark.
+name: adaptive_rag_docqa
+description: Main-table Adaptive-RAG settings for document-QA benchmarks.
 llm:
   base_url: http://127.0.0.1:8010/v1
   default_model: ./models/Qwen2.5-7B
@@ -8,14 +8,9 @@ embedder:
   model_name_or_path: ./models/all-MiniLM-L6-v2
 retrieval:
   top_k: 5
-  retrieve_top_k: 10
-  rerank_top_k: 5
-  max_tokens: 192
   multi_step_max_steps: 2
+  max_tokens: 192
   device: cuda:5
-  reranker_device: cuda:5
-reranker:
-  model_name_or_path: ./models/bge-reranker-v2-m3
 hotpotqa:
   retrieval_mode: reuse
   provenance_file: docs/main_table_methods_provenance.json

@@ -1,0 +1,17 @@
+name: drag_rag
+description: Unified drag runner settings.
+llm:
+  base_url: http://127.0.0.1:8010/v1
+  model: ./models/Qwen2.5-7B-Instruct
+  hotpotqa_model: ./models/Qwen2.5-7B-Instruct
+  rat_model: ./models/Qwen2.5-7B-Instruct
+embedding:
+  model_name_or_path: ./models/all-MiniLM-L6-v2
+  device: cpu
+drag:
+  repo: ./third_party/Debate-Augmented-RAG
+  embedding_model: ./models/e5-base-v2
+  embedding_url: http://127.0.0.1:7027/encode
+  max_query_debate_rounds: 1
+  max_answer_debate_rounds: 1
+output_dir: ./results

@@ -19,6 +19,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
+try:
+    from _machine_config import load_config_yaml
+except ModuleNotFoundError:
+    from scripts._machine_config import load_config_yaml
 
 from ragbench.core.types import Sample
 from ragbench.llm.local_vllm import LocalVLLMClient
@@ -89,7 +93,7 @@ class E5Remote:
 
 
 def _yaml(path: Path) -> dict[str, Any]:
-    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    value = load_config_yaml(path, ROOT)
     if not isinstance(value, dict):
         raise ValueError(f"Expected a YAML mapping: {path}")
     return value

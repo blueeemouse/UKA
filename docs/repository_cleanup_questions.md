@@ -130,5 +130,5 @@
 
    核对线索：`scripts/run_raptor_eval.py`、
    `runs/raptor_unknown_all_20261019/config.json`、
-   `configs/experiments/advanced_rag.yaml` 和
+   `configs/experiments/raptor_rag.yaml` 和
    `docs/main_table_methods_plain_guide.md`。

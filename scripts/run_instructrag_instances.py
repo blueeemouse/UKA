@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'src'), str(ROOT)]
 from ragbench.data.instructrag_suite import COUNTS, load
 from ragbench.pipelines.run_method import run_method
+from scripts._machine_config import apply_machine_overrides
 
 VARIANTS = ('baseline', 'i05', 'i06', 'i07')
 
@@ -34,6 +35,7 @@ def main(argv=None):
         p.error('datasets and instances must not contain duplicates')
     import yaml
     config = yaml.safe_load(a.config.read_text(encoding='utf-8'))
+    config = apply_machine_overrides(config, a.config, ROOT)
     if not isinstance(config, dict) or not isinstance(config.get('datasets'), dict):
         p.error('config must contain a datasets mapping')
     a.model = a.model or config.get('model')

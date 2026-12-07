@@ -6,6 +6,10 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+try:
+    from _machine_config import apply_machine_overrides
+except ModuleNotFoundError:
+    from scripts._machine_config import apply_machine_overrides
 sys.path.insert(0, str(ROOT / "src"))
 from ragbench.data.loaders.hotpotqa import load_hotpotqa
 from ragbench.data.loaders.frames import load_frames
@@ -19,7 +23,10 @@ from ragbench.core.types import Sample
 from ragbench.methods.memory.document_qa import apply_msrs_story_answer_profile
 
 def load(path):
-    with Path(path).open() as f: return yaml.safe_load(f)
+    config_path = Path(path).resolve()
+    with config_path.open(encoding="utf-8") as f:
+        payload = yaml.safe_load(f)
+    return apply_machine_overrides(payload, config_path, ROOT)
 def ref(section):
     p = Path(section["ref"]); data = load(p if p.is_absolute() else ROOT / p)
     data["config"] = {**(data.get("config") or {}), **(section.get("overrides") or {})}; return data

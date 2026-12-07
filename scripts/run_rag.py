@@ -16,6 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
+try:
+    from _machine_config import load_config_yaml
+except ModuleNotFoundError:
+    from scripts._machine_config import load_config_yaml
 
 from ragbench.core.types import Answer, Document, Sample, Trace
 from ragbench.llm.local_vllm import LocalVLLMClient
@@ -39,7 +43,7 @@ METHOD_LABELS = {
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
-    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    value = load_config_yaml(path, ROOT)
     if not isinstance(value, dict):
         raise ValueError(f"Expected a YAML mapping: {path}")
     return value
@@ -241,7 +245,8 @@ def main() -> int:
     config_path = args.config.resolve()
     config = _read_yaml(config_path)
     settings = dict(config.get("retrieval") or {})
-    settings["reranker_model"] = config["reranker"]["model_name_or_path"]
+    if config.get("reranker"):
+        settings["reranker_model"] = config["reranker"]["model_name_or_path"]
     if args.device:
         settings["device"] = args.device
     if args.reranker_device:

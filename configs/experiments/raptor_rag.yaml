@@ -1,0 +1,48 @@
+name: raptor_rag
+description: Unified raptor runner settings.
+llm:
+  base_url: http://127.0.0.1:8010/v1
+  model: ./models/Qwen2.5-7B-Instruct
+  hotpotqa_model: ./models/Qwen2.5-7B-Instruct
+  rat_model: ./models/Qwen2.5-7B-Instruct
+embedding:
+  model_name_or_path: ./models/all-MiniLM-L6-v2
+  device: cpu
+raptor:
+  source_path: vendor/raptor
+  tree_cache_dir: ./results/raptor_cache/trees
+  qa_tree_manifests:
+    hotpotqa: ./runs/raptor_unknown_all_20261019/manifests/hotpotqa.json
+    nq_rear: ./runs/raptor_unknown_all_20261019/manifests/nq-rear.json
+    graphrag_bench_medical: ./runs/raptor_unknown_all_20261019/manifests/graphrag-bench-medical.json
+    graphrag_bench_novel: ./runs/raptor_unknown_all_20261019/manifests/graphrag-bench-novel.json
+    twowikimultihopqa: ./runs/raptor_unknown_all_20261019/manifests/2wikimultihopqa.json
+    msrs_story: ./runs/raptor_unknown_all_20261019/manifests/msrs-story.json
+    locomo: ./runs/raptor_unknown_all_20261019/manifests/locomo.json
+    mab_lme: ./runs/raptor_unknown_all_20261019/manifests/mab-lme.json
+  top_k: 0
+  retrieval_max_tokens: 2000
+  tree_top_k: 5
+  answer_max_tokens: 128
+  summary_max_tokens: 100
+  tree_max_tokens: 100
+  tree_num_layers: 5
+  tree_threshold: 0.5
+  collapse_tree: true
+  leaf_only: false
+  preselect_top_docs: null
+  qa_system_prompt: You are a helpful assistant.
+  qa_prompt_template: 'using the folloing information {context}. Answer the following
+    question in less than 5-7 words, if possible: {question}'
+  msrs_story_qa_system_prompt: Write a coherent, evidence-grounded summary answering
+    the question. Include relevant details from the supplied sources. Do not force
+    a short entity answer. Do not invent facts. Return only the answer, without source
+    identifiers. Do not guess. If the context is insufficient to support an answer,
+    reply only with "unknown".
+  msrs_story_qa_prompt_template: 'Context:
+
+    {context}
+
+    Question: {question}'
+  msrs_story_answer_max_tokens: 1024
+output_dir: ./results
