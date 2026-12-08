@@ -13,6 +13,7 @@ config:
   # Keep the original MemoryBank summary-call budget.
   summary_max_tokens: 400
   memory_embedding_model: ./models/all-MiniLM-L6-v2
+  memory_embedding_device: null
   memory_embedding_dim: 384
   answer_max_tokens: 128
   temperature: 0.0

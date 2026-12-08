@@ -3,5 +3,6 @@ description: SentenceTransformer all-MiniLM-L6-v2 local embedding model.
 class: ragbench.retrievers.dense:DenseRetriever
 config:
   model_name_or_path: ./models/all-MiniLM-L6-v2
+  device: null
   normalize: true
   batch_size: 32
