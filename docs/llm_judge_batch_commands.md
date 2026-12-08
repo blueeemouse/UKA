@@ -1,5 +1,7 @@
 # LLM-Judge 批量评估命令记录
 
+> 已退役的一次性队列脚本原文见[历史启动命令归档](experiment_launcher_archive.md)。
+
 本文记录当前项目的批量 LLM-judge 入口、artifact 来源、输出目录和实际运行命令。
 评估均为对已有 prediction JSONL 的 post-hoc 评估，不会重新生成答案。
 

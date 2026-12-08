@@ -47,7 +47,6 @@ METHODS = {
     "rerank_rag": {"locomo": "scripts/run_rerank_rag_locomo.py", "mab_lme": "scripts/run_rerank_rag_longmemeval.py"},
     "subquery_rag": {"locomo": "scripts/run_subquery_rag_locomo.py", "mab_lme": "scripts/run_subquery_rag_longmemeval.py"},
     "adaptive_rag": {"locomo": "scripts/run_adaptive_rag_locomo.py", "mab_lme": "scripts/run_adaptive_rag_longmemeval.py"},
-    "ircot": {"locomo": "scripts/run_ircot_rag_locomo.py", "mab_lme": "scripts/run_ircot_rag_longmemeval.py"},
     "rat": {"locomo": "scripts/run_rat_locomo.py", "mab_lme": "scripts/run_rat_longmemeval.py"},
     "raptor": {"locomo": "scripts/run_raptor_locomo.py", "mab_lme": "scripts/run_raptor_longmemeval.py"},
     "graphrag_ms": {"locomo": "scripts/run_graphrag_ms_memory.py", "mab_lme": "scripts/run_graphrag_ms_memory.py"},

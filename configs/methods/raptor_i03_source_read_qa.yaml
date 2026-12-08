@@ -5,7 +5,7 @@ config_class: ragbench.methods.structure.raptor_qa_adapter:RAPTORSourceReadQACon
 config:
   method_name: raptor_i03_source_read_qa
   qa_tree_dir: ./runs/shared7b_20260912/indexes/raptor/hotpotqa
-  source_path: vendor/raptor
+  source_path: third_party/raptor
   numba_cache_dir: ./results/raptor_cache/numba
   tiktoken_cache_dir: ./results/raptor_cache/tiktoken
   tree_cache_dir: null

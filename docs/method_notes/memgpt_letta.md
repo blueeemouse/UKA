@@ -1,5 +1,7 @@
 # MemGPT / Letta 方法复现笔记
 
+> 已退役的一次性队列脚本原文见[历史启动命令归档](../experiment_launcher_archive.md)。
+
 ## Letta 服务启动 / 重启（PostgreSQL 5437）
 
 Letta runner 只连接 REST API；每次机器重启或 Letta 服务退出后，需要先恢复 PostgreSQL/pgvector

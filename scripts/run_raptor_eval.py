@@ -1,7 +1,7 @@
-"""Run RAPTOR on HotpotQA, TriviaQA, or GraphRAG-Bench samples.
+"""Run RAPTOR on supported document-QA benchmark samples.
 
 This script is a thin benchmark driver around the reference RAPTOR code in
-`vendor/raptor` (pinned author commit). It does not implement RAPTOR logic;
+`third_party/raptor` (pinned author commit). It does not implement RAPTOR logic;
 tree construction, retrieval, and answering are delegated to the RAPTOR
 package.
 """
@@ -28,7 +28,7 @@ from tqdm import tqdm
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-RAPTOR_ROOT = ROOT / "vendor" / "raptor"
+RAPTOR_ROOT = ROOT / "third_party" / "raptor"
 for path in (SRC, RAPTOR_ROOT):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
@@ -74,7 +74,6 @@ from ragbench.data.loaders.two_wiki_multihop import (
     DEFAULT_ROOT as DEFAULT_2WIKI_ROOT,
     load_2wiki_multihop,
 )
-from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.metrics.em_f1 import aggregate, best_score
 
 # Fail closed if the vendored author package was edited after pinning.
@@ -90,7 +89,6 @@ from raptor.SummarizationModels import BaseSummarizationModel
 
 DEFAULTS = {
     "hotpotqa_parquet": "/raid5/zhiyangli/benchmark/HotpotQA/distractor/validation-00000-of-00001.parquet",
-    "triviaqa_parquet": "/raid5/zhiyangli/benchmark/trivia_qa/rc/validation-00000-of-00004.parquet",
     "bamboogle_parquet": str(DEFAULT_BAMBOOGLE_PARQUET),
     "graphrag_bench_root": str(DEFAULT_GRAPHRAG_BENCH_ROOT),
     "multihoprag_root": str(DEFAULT_MULTIHOPRAG_ROOT),
@@ -108,7 +106,6 @@ DEFAULTS = {
     "summary_max_tokens": 100,
     "tree_max_tokens": 100,
     "tree_num_layers": 5,
-    "max_search_results": 10,
     "tree_cache_dir": ".raptor_reference_cache",
 }
 
@@ -224,7 +221,6 @@ def parse_args() -> argparse.Namespace:
         "--dataset",
         choices=[
             "hotpotqa",
-            "triviaqa",
             "bamboogle",
             "frames",
             "graphrag-bench-medical",
@@ -248,7 +244,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--frames-article-cache", default=DEFAULTS["frames_article_cache"])
     parser.add_argument("--skip-missing-articles", action="store_true")
     parser.add_argument("--n", type=int, default=DEFAULTS["n"])
-    parser.add_argument("--max-search-results", type=int, default=DEFAULTS["max_search_results"])
     parser.add_argument("--embed-model", default=DEFAULTS["embed_model"])
     parser.add_argument("--device", default=None)
     parser.add_argument("--llm-base-url", default=DEFAULTS["llm_base_url"])
@@ -351,22 +346,10 @@ def _load_samples(args: argparse.Namespace):
         parquet = parquet or DEFAULTS["bamboogle_parquet"]
         return load_bamboogle(parquet, n_samples=n_samples), parquet
 
-    if parquet is None:
-        parquet = (
-            DEFAULTS["hotpotqa_parquet"]
-            if args.dataset == "hotpotqa"
-            else DEFAULTS["triviaqa_parquet"]
-        )
     if args.dataset == "hotpotqa":
+        parquet = parquet or DEFAULTS["hotpotqa_parquet"]
         return load_hotpotqa(parquet, n_samples=n_samples), parquet
-    return (
-        load_triviaqa(
-            parquet,
-            n_samples=n_samples,
-            max_search_results=args.max_search_results,
-        ),
-        parquet,
-    )
+    raise ValueError(f"Unsupported RAPTOR dataset: {args.dataset}")
 
 
 def _sample_text(sample, docs=None) -> str:

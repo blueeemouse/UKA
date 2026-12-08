@@ -118,7 +118,7 @@ def run_document_qa_global_benchmark(
     This lifecycle is intended for shared-corpus benchmarks such as
     GraphRAG-Bench medical/novel and MultiHop-RAG.  The existing
     ``run_document_qa_benchmark`` remains the per-sample lifecycle used by
-    question-local datasets such as HotpotQA, TriviaQA, 2Wiki, and FRAMES.
+    question-local datasets such as HotpotQA, 2Wiki, and FRAMES.
     """
     if long_form_reference_policy not in {"first", "best_rouge_l"}:
         raise ValueError(f"Unsupported long-form reference policy: {long_form_reference_policy}")

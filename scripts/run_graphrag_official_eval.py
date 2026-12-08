@@ -34,7 +34,6 @@ def parse_args() -> argparse.Namespace:
         choices=[
             "nq-rear",
             "hotpotqa",
-            "triviaqa",
             "frames",
             "graphrag-bench-medical",
             "graphrag-bench-novel",
@@ -53,7 +52,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--frames-root", default=base.DEFAULTS["frames_root"])
     p.add_argument("--frames-article-cache", default=base.DEFAULTS["frames_article_cache"])
     p.add_argument("--skip-missing-articles", action=argparse.BooleanOptionalAction, default=True)
-    p.add_argument("--max-search-results", type=int, default=base.DEFAULTS["max_search_results"])
     p.add_argument("--llm-base-url", default="http://127.0.0.1:8010/v1")
     p.add_argument("--llm-model", default=base.DEFAULTS["llm_model"])
     p.add_argument("--embed-base-url", default="http://127.0.0.1:8012/v1")

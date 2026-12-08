@@ -9,7 +9,7 @@ embedding:
   model_name_or_path: ./models/all-MiniLM-L6-v2
   device: cpu
 raptor:
-  source_path: vendor/raptor
+  source_path: third_party/raptor
   tree_cache_dir: ./results/raptor_cache/trees
   qa_tree_manifests:
     hotpotqa: ./runs/raptor_unknown_all_20261019/manifests/hotpotqa.json

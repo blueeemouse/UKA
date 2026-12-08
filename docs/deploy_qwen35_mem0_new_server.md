@@ -153,7 +153,6 @@ mkdir -p /tmp/knowledgearena-dataset-manifest
 
 sha256sum \
   /raid5/zhiyangli/benchmark/HotpotQA/distractor/validation-00000-of-00001.parquet \
-  /raid5/zhiyangli/benchmark/trivia_qa/rc/validation-00000-of-00004.parquet \
   /raid5/zhiyangli/benchmark/2WikiMultihopQA/dev.parquet \
   /raid5/zhiyangli/benchmark/locomo/data/locomo10.json \
   /raid5/zhiyangli/benchmark/LongMemEval/data/longmemeval_s_cleaned.json \
@@ -179,7 +178,6 @@ mkdir -p "$BENCH_ROOT" "$BENCH_ROOT/manifests"
 
 ```bash
 rsync -a --info=progress2 "$SOURCE_HOST:$SOURCE_BENCH_ROOT/HotpotQA/" "$BENCH_ROOT/HotpotQA/"
-rsync -a --info=progress2 "$SOURCE_HOST:$SOURCE_BENCH_ROOT/trivia_qa/" "$BENCH_ROOT/trivia_qa/"
 rsync -a --info=progress2 "$SOURCE_HOST:$SOURCE_BENCH_ROOT/2WikiMultihopQA/" "$BENCH_ROOT/2WikiMultihopQA/"
 rsync -a --info=progress2 "$SOURCE_HOST:$SOURCE_BENCH_ROOT/locomo/" "$BENCH_ROOT/locomo/"
 rsync -a --info=progress2 "$SOURCE_HOST:$SOURCE_BENCH_ROOT/LongMemEval/" "$BENCH_ROOT/LongMemEval/"
@@ -210,7 +208,6 @@ sha256sum -c "$BENCH_ROOT/manifests/files.local.sha256"
 | 数据集 | 项目使用的文件 | 固定 protocol |
 |---|---|---|
 | HotpotQA | `HotpotQA/distractor/validation-00000-of-00001.parquet` | distractor validation，按文件顺序前 1000 条，每题 question-local 10 paragraphs |
-| TriviaQA | `trivia_qa/rc/validation-00000-of-00004.parquet` | RC validation，前 1000 条，每题最多前 10 个 search-result descriptions，空 description 跳过 |
 | 2WikiMultihopQA | `2WikiMultihopQA/dev.parquet` | dev split 前 1000 条；不要使用 test split |
 | GraphRAG-Bench | `GraphRAG-Bench/Datasets/{Corpus,Questions}/...` | medical / novel 各自 shared corpus，前 1000 条问题，chunk 1800 / overlap 200 |
 | LOCOMO | `locomo/data/locomo10.json` | 完整 LOCOMO-10，10 个 conversation-level samples |
@@ -234,7 +231,7 @@ cd "$WORKDIR"
 printf '%s\n' 'configs/local/' >> .git/info/exclude
 mkdir -p configs/local/datasets configs/local/experiments
 
-for name in hotpotqa triviaqa twowikimultihopqa \
+for name in hotpotqa twowikimultihopqa \
   graphrag_bench_medical graphrag_bench_novel locomo longmemeval mab_lme; do
   sed "s|/raid5/zhiyangli/benchmark|$BENCH_ROOT|g" \
     "configs/datasets/$name.yaml" \
@@ -258,13 +255,6 @@ from ragbench.data.loaders.hotpotqa import load_hotpotqa
 x=load_hotpotqa('$BENCH_ROOT/HotpotQA/distractor/validation-00000-of-00001.parquet', n_samples=1000)
 assert len(x)==1000 and all(s.context_docs for s in x)
 print('HotpotQA OK', len(x), x[0].qid)
-"
-
-.venv-mem0/bin/python -c "
-from ragbench.data.loaders.triviaqa import load_triviaqa
-x=load_triviaqa('$BENCH_ROOT/trivia_qa/rc/validation-00000-of-00004.parquet', n_samples=1000, max_search_results=10)
-assert len(x)==1000
-print('TriviaQA OK', len(x), x[0].qid)
 "
 
 .venv-mem0/bin/python -c "

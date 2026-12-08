@@ -1,5 +1,7 @@
 # A-MEM Document-QA 变体
 
+> 已退役的一次性队列脚本原文见[历史启动命令归档](../experiment_launcher_archive.md)。
+
 本文件记录 `amem_docqa`；原 `amem` conversation-memory 方法及其 LoCoMo/MAB-LME 复现路径不变。通用迁移
 原则见 [memory_to_document_qa.md](memory_to_document_qa.md)。
 

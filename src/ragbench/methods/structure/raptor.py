@@ -24,7 +24,7 @@ from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
 
 
-DEFAULT_RAPTOR_SOURCE = str(Path(__file__).resolve().parents[4] / "vendor" / "raptor")
+DEFAULT_RAPTOR_SOURCE = str(Path(__file__).resolve().parents[4] / "third_party" / "raptor")
 DEFAULT_RAPTOR_CACHE_ROOT = "./results/raptor_cache"
 DEFAULT_NUMBA_CACHE = f"{DEFAULT_RAPTOR_CACHE_ROOT}/numba"
 FALLBACK_NUMBA_CACHE = "/tmp/raptor_numba_cache"

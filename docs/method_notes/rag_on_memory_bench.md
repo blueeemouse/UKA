@@ -1,5 +1,7 @@
 # RAG 类方法迁移到 Memory Benchmark 的约定
 
+> 历史迁移记录，不代表当前统一入口支持其中列出的全部方法；IRCoT 的运行代码和实验配置已移除。
+
 本文档记录把普通 RAG 方法迁移到 LOCOMO 和 LongMemEval 这两个 memory benchmark 时需要遵守的约定。目标是让 RAG baseline 和 memory 类方法在同一个 benchmark runner、同一套输出格式、同一套主要参数口径下可比较。
 
 ## 样本粒度
@@ -174,7 +176,6 @@ eval_cmd1 & eval_cmd2 & eval_cmd3 & wait
 
 各方法的运行命令和评估命令见各自方法笔记：
 
-- [IRCoT](ircot_rag.md)
 - [Rerank RAG](rerank_rag.md)
 - [SubQuery RAG](subquery_rag.md)
 - [Adaptive RAG](adaptive_rag.md)
@@ -277,7 +278,6 @@ bash scripts/eval_memory_predictions.sh \
 | `src/ragbench/methods/process/rerank_rag.py` | 同路径 | 同上 prompt 替换；`retrieve_top_k` 默认 20，`rerank_top_k` 默认 10；`method_name` 改为 `rerank_rag` |
 | `src/ragbench/methods/process/subquery_rag.py` | 同路径 | 回答 prompt 替换同上；分解 prompt（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`）照搬不做修改；`top_k` 默认 10（per sub-query），`rerank_top_k` 默认 10（merge 后 top-k）；`method_name` 改为 `subquery_rag`；新增 `method_name` 字段到 `SubQueryRAGConfig` |
 | `src/ragbench/methods/process/adaptive_rag.py` | 同路径 | 回答 prompt（`ANSWER_SYSTEM`/`ANSWER_TEMPLATE`）替换为 memory-aware `DEFAULT_SYSTEM`/`DEFAULT_PROMPT_TEMPLATE`；`CLASSIFY_SYSTEM`/`CLASSIFY_TEMPLATE` 从泛用 "external information/documents" 适配为 "conversation history/conversation turns"；其余 prompt（`NO_RETRIEVAL`/`NEXT_QUERY`/`EVIDENCE`）照搬不做修改；`top_k` 默认 10；新增 `_format_context()`；`method_name` 改为 `adaptive_rag` |
-| `src/ragbench/methods/process/ircot.py` | 同路径 | CoT/回答 prompt 适配 conversation history；`_format_context()` 移除 `"Wikipedia Title:"` 前缀；`top_k` 默认 6 → 10；`max_context_docs` 默认 15 → 25；新增 `method_name` 字段 `ircot`。当前实现另按 IRCoT 源码对齐中间 query、纯推理句过滤和停止条件；prepare metadata 由方法提供，runner 统一记录 sample/corpus 级 ingest latency。详见 [`ircot_rag.md`](ircot_rag.md)。 |
 
 ## 14B 实验
 
@@ -363,10 +363,6 @@ memgpt_letta 的 workflow 模式通过 `method.overrides.method_name: memgpt_let
 .venv/bin/python scripts/run_adaptive_rag_longmemeval.py --config configs/experiments/adaptive_rag_longmemeval_72b.yaml
 .venv/bin/python scripts/run_adaptive_rag_longmemeval.py --config configs/experiments/adaptive_rag_longmemeval_sample100_72b.yaml
 
-# IRCoT
-.venv/bin/python scripts/run_ircot_rag_locomo.py --config configs/experiments/ircot_rag_locomo_72b.yaml
-.venv/bin/python scripts/run_ircot_rag_longmemeval.py --config configs/experiments/ircot_rag_longmemeval_72b.yaml
-.venv/bin/python scripts/run_ircot_rag_longmemeval.py --config configs/experiments/ircot_rag_longmemeval_sample100_72b.yaml
 ```
 
 ### run_id 格式

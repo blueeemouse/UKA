@@ -1,6 +1,6 @@
 # LLM-KnowledgeArena 评测方法实现说明
 
-本文档基于当前仓库中 `/raid5/zhiyangli/LLM-KnowledgeArena/scripts` 及其调用的 `src/ragbench` 代码整理。重点说明每种评测方法在本项目中的真实实现方式，并标出与论文原始方法或常见官方实现不一致的地方。
+本文档记录了历史 runner 的实现方式；其中 IRCoT 已从当前整合代码中移除，不再是可运行方法。TriviaQA 也已从当前代码、配置和 loader 中移除。当前支持组合以 `run.py --list` 为准。历史实验队列命令归档在 [`experiment_launcher_archive.md`](experiment_launcher_archive.md)。
 
 > 说明：这里描述的是当前代码实现，不是方法论文的理想化流程。很多改动是为了在统一 benchmark、统一本地 evidence pool、统一本地 vLLM endpoint 下公平比较。
 
@@ -332,7 +332,7 @@ ReAct 在本实现中不使用 embedding model；Search 是手写的 token overl
 
 原论文关注 Thought/Action/Observation loop；这里额外加入 parse failure repair prompt 和 final fallback answer，避免无效 action 直接导致空预测。
 
-## 7. IRCoT
+## 7. IRCoT（已移除的历史实现）
 
 ### 7.1 代码位置
 

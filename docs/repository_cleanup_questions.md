@@ -18,7 +18,7 @@
 
 历史来源：`runs/agentic_suite_20260918/data.py`、`adapters.py` 和
 `runs/instructrag_instances_full_20260922/run.py`。它们位于合作者的原始
-实验工作区，**不是**集成仓库中的正式依赖。原始运行的配对方式和指标口径
+实验工作区。原始运行的配对方式和指标口径
 应保留在复现记录中，不能仅通过改写 runner 追溯性地改变。
 
 ## InstructRAG 类关系与待确认问题

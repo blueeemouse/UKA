@@ -1,5 +1,7 @@
 # MAGMA Method Note
 
+> 已退役的一次性队列脚本原文见[历史启动命令归档](../experiment_launcher_archive.md)。
+
 ## Status and scope
 
 `magma` is the conversation-memory adapter for LoCoMo and MemoryAgentBench

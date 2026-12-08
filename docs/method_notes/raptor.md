@@ -48,22 +48,22 @@ RAPTOR 已接入当前 memory benchmark runner，正式运行入口是：
 
 对齐依据是 main 当前 commit
 `11d2a6ea654882068ec5ffba222fca6679b8260e` 的
-`scripts/run_raptor_eval.py` 和 `vendor/raptor`，不是旧的外部 checkout 路径。
+`scripts/run_raptor_eval.py` 和 RAPTOR 作者源码快照。
 当前运行源为：
 
 ```text
-vendor/raptor/
-vendor/raptor/UPSTREAM.json
+third_party/raptor/
+third_party/raptor/UPSTREAM.json
 ```
 
 `UPSTREAM.json` 固定作者仓库 commit
 `7da1d48a7e1d7dec61a63c9d9aae84e2dfaa5767`，并记录每个 vendored Python 文件的
 SHA-256。adapter 在 import 前逐个校验这些哈希；文件被改动或缺失时直接失败。
 
-main 当前 vendored 代码的有效默认值是 `reduction_dimension=10`，
-`cluster_utils.py` 使用作者版本的 `n_neighbors` 计算。当前项目旧的
-`third_party/raptor` submodule 及其未提交修改保留在工作区，但新 adapter 不从它
-运行，也不把此前的 `reduction_dimension=2` 带入新实现。
+main 对齐快照的默认值是 `reduction_dimension=10`，
+`cluster_utils.py` 使用作者版本的 `n_neighbors` 计算。历史补丁
+`patches/third_party/raptor-reduction-dimension-2.patch` 属于旧的
+memory-benchmark 变体，本项目不应用它；主表 RAPTOR 仍遵循 main 的默认实现。
 
 当前配置如下：
 

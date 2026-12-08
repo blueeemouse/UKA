@@ -108,11 +108,11 @@ CUDA_HOME="$CUDA_ROOT" "$CUDA_ROOT/bin/nvcc" --version
 
 ## 5. 启动服务
 
-统一启动脚本为：[start_llm_qwen35_27b_4gpu.sh](../start_llm_qwen35_27b_4gpu.sh)。当前内容等价于：
+统一启动脚本为：[start_llm_qwen35_27b_4gpu.sh](../scripts/services/start_llm_qwen35_27b_4gpu.sh)。当前内容等价于：
 
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena
-GPU_IDS=3,5,6,7 ./start_llm_qwen35_27b_4gpu.sh
+GPU_IDS=3,5,6,7 ./scripts/services/start_llm_qwen35_27b_4gpu.sh
 ```
 
 脚本中的关键参数：
@@ -131,7 +131,7 @@ host / port              = 0.0.0.0:8013
 
 ```bash
 tmux new-session -d -s qwen35-vllm \
-  'cd /home/lhz/code/LLM-KnowledgeArena && GPU_IDS=3,5,6,7 ./start_llm_qwen35_27b_4gpu.sh'
+  'cd /home/lhz/code/LLM-KnowledgeArena && GPU_IDS=3,5,6,7 ./scripts/services/start_llm_qwen35_27b_4gpu.sh'
 tmux attach -t qwen35-vllm
 ```
 
@@ -363,7 +363,7 @@ z3-solver==4.15.4.0
 
 ## 8. MemoryBank / LoCoMo 实验
 
-实验配置在 [configs/experiments/memorybank_locomo_qwen35_27b.yaml](../configs/experiments/memorybank_locomo_qwen35_27b.yaml)，启动脚本在 [run_memorybank_locomo_qwen35_27b.sh](../run_memorybank_locomo_qwen35_27b.sh)。它使用：
+实验配置在 [configs/experiments/memorybank_locomo_qwen35_27b.yaml](../configs/experiments/memorybank_locomo_qwen35_27b.yaml)，通过统一入口 `run.py` 启动。它使用：
 
 - Qwen3.5-27B：通过 `http://localhost:8013/v1` 提供回答和 memory LLM；
 - `all-MiniLM-L6-v2`：本地 embedding，默认放在 GPU 4；
@@ -375,19 +375,19 @@ z3-solver==4.15.4.0
 ```bash
 cd /home/lhz/code/LLM-KnowledgeArena
 tmux new-session -d -s memorybank-locomo-qwen35 \
-  'cd /home/lhz/code/LLM-KnowledgeArena && ./run_memorybank_locomo_qwen35_27b.sh smoke'
+  'cd /home/lhz/code/LLM-KnowledgeArena-integration && python run.py --method memorybank --benchmark locomo --config configs/experiments/memorybank_locomo_qwen35_27b.yaml --n-samples 1 --run-id memorybank__locomo__qwen35-27b__smoke'
 ```
 
 完整实验：
 
 ```bash
-./run_memorybank_locomo_qwen35_27b.sh full
+python run.py --method memorybank --benchmark locomo --config configs/experiments/memorybank_locomo_qwen35_27b.yaml
 ```
 
 如果没有空闲 GPU 4，可改用 CPU embedding：
 
 ```bash
-EMBED_GPU= ./run_memorybank_locomo_qwen35_27b.sh smoke
+CUDA_VISIBLE_DEVICES= python run.py --method memorybank --benchmark locomo --config configs/experiments/memorybank_locomo_qwen35_27b.yaml --n-samples 1 --run-id memorybank__locomo__qwen35-27b__smoke
 ```
 
 结果目录由配置中的 `output_dir` 指定为：
@@ -455,7 +455,7 @@ jq '.model_type, .architectures, .text_config.num_attention_heads, .text_config.
 curl http://localhost:8013/v1/models
 
 # 5. 实验
-./run_memorybank_locomo_qwen35_27b.sh smoke
+python run.py --method memorybank --benchmark locomo --config configs/experiments/memorybank_locomo_qwen35_27b.yaml --n-samples 1 --run-id memorybank__locomo__qwen35-27b__smoke
 ```
 
 预期关键输出应包含：`qwen3_5`、`Qwen3_5ForConditionalGeneration`、`24`、`4`、vLLM `0.30.1rc1.dev144+g5ff3bbfb0`，并且 `/v1/models` 返回 served model `qwen35-27b`。

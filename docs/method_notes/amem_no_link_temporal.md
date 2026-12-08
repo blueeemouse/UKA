@@ -1,5 +1,7 @@
 # A-MEM No-Link Temporal
 
+> 已退役的一次性队列脚本原文见[历史启动命令归档](../experiment_launcher_archive.md)。
+
 ## Overview
 
 `amem_no_link_temporal` is an additive A-MEM instance that combines two

@@ -141,7 +141,7 @@ def install_mem0_usage_tracker(llm: Any) -> Mem0UsageTracker | None:
 
 
 def format_mem0_ingest_stats(usage: dict[str, int | float]) -> dict[str, Any]:
-    """Return the shared prepare metadata fields used by IRCoT and Zep."""
+    """Return shared prepare metadata fields for memory ingestion."""
 
     prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
     completion_tokens = int(usage.get("completion_tokens", 0) or 0)

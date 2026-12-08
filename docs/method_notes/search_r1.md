@@ -1,5 +1,7 @@
 # Search-R1 方法记录
 
+> 已退役的一次性队列脚本原文见[历史启动命令归档](../experiment_launcher_archive.md)。
+
 ## 1. 实现目标
 
 本实现复用作者公开的 Search-R1 训练权重，只复现 inference-time 的

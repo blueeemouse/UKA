@@ -172,7 +172,7 @@ system prompt 和 `Session` reference serialization 中，不改写这些训练�
 先启动 ReasonRAG 专用 vLLM（chat endpoint）：
 
 ```bash
-bash start_reasonrag.sh
+bash scripts/services/start_reasonrag.sh
 ```
 
 脚本默认使用 GPU 1、端口 8000，并加载：
@@ -183,7 +183,7 @@ bash start_reasonrag.sh
 
 不要把已经运行 vanilla Qwen 的端口直接复用；启动后检查 `/v1/models` 返回的
 model id 必须是 ReasonRAG checkpoint 路径。需要换 GPU 或端口时，直接修改
-`start_reasonrag.sh` 中对应参数。
+`scripts/services/start_reasonrag.sh` 中对应参数。
 
 然后运行 5 条样本 smoke：
 

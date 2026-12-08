@@ -1,5 +1,7 @@
 # LLM-Judge Evaluation Protocols
 
+> 已退役的一次性队列脚本原文见[历史启动命令归档](experiment_launcher_archive.md)。
+
 This document records the LLM-judge design used by this repository for the
 current benchmark suite. The implementation is post-processing over existing
 prediction JSONL files; it does not change generation, retrieval, or the

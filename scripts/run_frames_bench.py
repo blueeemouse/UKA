@@ -23,11 +23,7 @@ from ragbench.methods.process.graph_memory_subquery import (
     GraphMemorySubQueryConfig,
     GraphMemorySubQueryRAG,
 )
-from ragbench.methods.process.ircot import IRCoTConfig, IRCoTRAG
-from ragbench.retrievers.bm25 import BM25Retriever
-from ragbench.llm.local_completion import LocalCompletionClient
 from ragbench.methods.process.rat import RAT, RATConfig
-from ragbench.methods.process.rerank_ircot import RerankIRCoT, RerankIRCoTConfig
 from ragbench.methods.process.rerank_rag import RerankRAG, RerankRAGConfig
 from ragbench.methods.process.subquery_rag import SubQueryRAG, SubQueryRAGConfig
 from ragbench.pipelines.run_method import run_method
@@ -41,8 +37,6 @@ METHOD_CHOICES = [
     "subquery_rag",
     "adaptive_rag",
     "graph_memory_subquery",
-    "ircot",
-    "rerank_ircot",
     "rat",
     "react",
 ]
@@ -93,11 +87,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--rerank-top-k", type=int, default=DEFAULTS["rerank_top_k"])
     p.add_argument("--max-tokens", type=int, default=DEFAULTS["max_tokens"])
     p.add_argument("--multi-step-max-steps", type=int, default=2)
-    p.add_argument("--ircot-max-steps", type=int, default=4)
-    p.add_argument("--ircot-reference-max-steps", type=int, default=10)
-    p.add_argument("--ircot-reference-top-k", type=int, default=6)
-    p.add_argument("--ircot-prompt-dataset", choices=["hotpotqa", "2wikimultihopqa"])
-    p.add_argument("--ircot-prompt-set", choices=["1", "2", "3"], default="1")
     p.add_argument("--rat-max-steps", type=int, default=4)
     p.add_argument("--react-max-steps", type=int, default=6)
     p.add_argument("--device", default=None)
@@ -187,35 +176,6 @@ def _build_method(args: argparse.Namespace) -> Any:
                     "Graph memory:\n{memory}\n\nEvidence:\n{context}\n\n"
                     "Question: {question}\nAnswer:"
                 ),
-            ),
-        )
-    if args.method == "ircot":
-        if not args.ircot_prompt_dataset:
-            raise ValueError("Specify --ircot-prompt-dataset to disclose author demonstration transfer for this dataset")
-        return IRCoTRAG(
-            retriever=BM25Retriever(),
-            llm=LocalCompletionClient(args.llm_model, args.llm_base_url),
-            config=IRCoTConfig(
-                top_k=args.ircot_reference_top_k,
-                max_steps=args.ircot_reference_max_steps,
-                max_answer_tokens=args.max_tokens,
-                tokenizer_model=args.llm_model,
-                prompt_dataset=args.ircot_prompt_dataset,
-                prompt_set=args.ircot_prompt_set,
-            ),
-        )
-    if args.method == "rerank_ircot":
-        print(f"[3/4] Loading rerank model: {args.rerank_model}")
-        reranker = CrossEncoderReranker(args.rerank_model, device=args.rerank_device)
-        return RerankIRCoT(
-            retriever=retriever,
-            reranker=reranker,
-            llm=llm,
-            config=RerankIRCoTConfig(
-                retrieve_top_k=args.retrieve_top_k,
-                rerank_top_k=args.rerank_top_k,
-                max_steps=args.ircot_max_steps,
-                max_answer_tokens=args.max_tokens,
             ),
         )
     if args.method == "rat":

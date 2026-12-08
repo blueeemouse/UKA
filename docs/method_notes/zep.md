@@ -1,5 +1,7 @@
 # Zep (Graphiti) 方法笔记
 
+> 已退役的一次性队列脚本原文见[历史启动命令归档](../experiment_launcher_archive.md)。
+
 ## 概述
 
 Zep 使用 Graphiti 构建**时序知识图谱**（temporal knowledge graph）来管理对话记忆。每个对话轮次作为一个 `episode` 被添加到图中，由 LLM 自动提取实体（entity nodes）和关系（entity edges），并按时间管理事实的有效期。

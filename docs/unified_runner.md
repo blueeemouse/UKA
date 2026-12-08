@@ -15,6 +15,10 @@ does not replace evaluation or make historical configurations portable by
 itself. Runner options such as `--n-samples` and `--output-dir` pass through.
 Use the environment containing that method's dependencies.
 
+TriviaQA is outside the supported benchmark set: its dataset config, loader,
+and method-specific experiment configs have been removed. Older method notes
+may retain TriviaQA details as historical experiment records.
+
 For normal setup, edit two files: the selected experiment YAML for method and
 benchmark protocol, and `configs/user.yaml` for local paths, devices, model
 locations, and service endpoints. Referenced method, dataset, and model YAMLs
@@ -32,10 +36,12 @@ The classic RAG runner writes its resolved configuration and command to
 
 ## MemGPT
 
-The formal serial queue is `scripts/run_memgpt_qwen35_27b_serial.sh` from the
-source workspace. All eight experiments use the `agent_loop` answer mode and
-Qwen3.5-27B. LOCOMO and MAB-LME use their dedicated conversation runners; the
-other six use `run_document_qa_memory.py`. The registry uses the matching
+The historical serial queue source is preserved in
+[`experiment_launcher_archive.md`](experiment_launcher_archive.md); new runs
+should use `run.py` and its registered MemGPT experiment YAMLs. All eight
+experiments use the `agent_loop` answer mode and Qwen3.5-27B. LOCOMO and
+MAB-LME use their dedicated conversation runners; the other six use
+`run_document_qa_memory.py`. The registry uses the matching
 `memgpt_agentloop_*_qwen35_27b.yaml` files. The queue's sample and scope
 settings are stored with the experiment/dataset configuration: Medical and
 Novel set `corpus_scope: subset`; NQ-REAR gets its `shared` lifecycle from the
@@ -46,7 +52,7 @@ or sample counts. Omitting `--n-samples` means using every row exposed by the
 selected dataset configuration, which may itself be a benchmark sample (for
 example, the configured 1000 GraphRAG-Bench questions).
 
-The historical shell queue passed tokenizer flags, but the MemGPT
+The archived shell queue passed tokenizer flags, but the MemGPT
 document-QA config class has no tokenizer fields, so the runner ignored them.
 The unified command omits these no-op flags. The Qwen3.5 model configuration
 already sets `enable_thinking: false`, so the unified command also omits

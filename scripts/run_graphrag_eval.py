@@ -1,4 +1,4 @@
-"""Build and evaluate Microsoft GraphRAG on HotpotQA, TriviaQA, or GraphRAG-Bench."""
+"""Build and evaluate Microsoft GraphRAG on supported document-QA benchmarks."""
 
 from __future__ import annotations
 
@@ -48,13 +48,11 @@ from ragbench.data.loaders.two_wiki_multihop import (
     DEFAULT_ROOT as DEFAULT_2WIKI_ROOT,
     load_2wiki_multihop,
 )
-from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.metrics.em_f1 import aggregate, best_score
 
 
 DEFAULTS = {
     "hotpotqa_parquet": "/raid5/zhiyangli/benchmark/HotpotQA/distractor/validation-00000-of-00001.parquet",
-    "triviaqa_parquet": "/raid5/zhiyangli/benchmark/trivia_qa/rc/validation-00000-of-00004.parquet",
     "bamboogle_parquet": str(DEFAULT_BAMBOOGLE_PARQUET),
     "graphrag_bench_root": str(DEFAULT_GRAPHRAG_BENCH_ROOT),
     "multihoprag_root": str(DEFAULT_MULTIHOPRAG_ROOT),
@@ -70,7 +68,6 @@ DEFAULTS = {
     "ms_graphrag_root": "/raid5/zhiyangli/CompareMethod/MS-GraphRAG",
     "prompt_dir": "/raid5/zhiyangli/CompareMethod/MS-GraphRAG/prompts",
     "n": 1000,
-    "max_search_results": 10,
 }
 
 
@@ -103,7 +100,6 @@ def parse_args() -> argparse.Namespace:
         "--dataset",
         choices=[
             "hotpotqa",
-            "triviaqa",
             "bamboogle",
             "frames",
             "graphrag-bench-medical",
@@ -127,7 +123,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--frames-article-cache", default=DEFAULTS["frames_article_cache"])
     parser.add_argument("--skip-missing-articles", action="store_true")
     parser.add_argument("--n", type=int, default=DEFAULTS["n"])
-    parser.add_argument("--max-search-results", type=int, default=DEFAULTS["max_search_results"])
     parser.add_argument("--llm-base-url", default=DEFAULTS["llm_base_url"])
     parser.add_argument("--llm-model", default=DEFAULTS["llm_model"])
     parser.add_argument("--embed-base-url", default=DEFAULTS["embed_base_url"])
@@ -242,14 +237,10 @@ def _load_samples(args: argparse.Namespace) -> tuple[list[Sample], str]:
         parquet = parquet or DEFAULTS["bamboogle_parquet"]
         return load_bamboogle(parquet, n_samples=n_samples), parquet
 
-    if parquet is None:
-        parquet = DEFAULTS["hotpotqa_parquet"] if args.dataset == "hotpotqa" else DEFAULTS["triviaqa_parquet"]
     if args.dataset == "hotpotqa":
+        parquet = parquet or DEFAULTS["hotpotqa_parquet"]
         return load_hotpotqa(parquet, n_samples=n_samples), parquet
-    return (
-        load_triviaqa(parquet, n_samples=n_samples, max_search_results=args.max_search_results),
-        parquet,
-    )
+    raise ValueError(f"Unsupported GraphRAG dataset: {args.dataset}")
 
 
 def _safe_name(text: str, fallback: str) -> str:

@@ -4,7 +4,7 @@ class: ragbench.methods.structure.raptor:RAPTORSourceRead
 config_class: ragbench.methods.structure.raptor:RAPTORSourceReadConfig
 config:
   method_name: raptor_i03_source_read
-  source_path: vendor/raptor
+  source_path: third_party/raptor
   numba_cache_dir: ./results/raptor_cache/numba
   tiktoken_cache_dir: ./results/raptor_cache/tiktoken
   tree_cache_dir: ./results/raptor_cache/trees

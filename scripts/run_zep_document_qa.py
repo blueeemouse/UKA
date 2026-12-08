@@ -17,7 +17,6 @@ from ragbench.data.loaders.graphrag_bench import load_graphrag_bench
 from ragbench.data.loaders.multihoprag import load_multihoprag
 from ragbench.data.loaders.msrs import load_msrs_story
 from ragbench.data.loaders.natural_questions_memory import load_natural_questions, load_nq_open, load_nq_rear
-from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.core.types import Sample
 from ragbench.methods.memory.document_qa import apply_msrs_story_answer_profile
@@ -123,12 +122,6 @@ def main():
     if args.neo4j_uri: cfg["neo4j_uri"] = args.neo4j_uri
     if dcfg["loader"] == "hotpotqa":
         samples = load_hotpotqa(dcfg["path"], n_samples=dcfg.get("n_samples"))
-    elif dcfg["loader"] == "triviaqa":
-        samples = load_triviaqa(
-            dcfg["path"],
-            n_samples=dcfg.get("n_samples"),
-            max_search_results=int(dcfg.get("max_search_results", 10)),
-        )
     elif dcfg["loader"] == "twowiki":
         samples = load_twowiki(dcfg["path"], n_samples=dcfg.get("n_samples"))
     elif dcfg["loader"] == "frames":

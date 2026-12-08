@@ -3,7 +3,7 @@ description: RAPTOR sample-local recursive tree retrieval using the official thi
 class: ragbench.methods.structure.raptor:RAPTOR
 config:
   method_name: raptor
-  source_path: vendor/raptor
+  source_path: third_party/raptor
   numba_cache_dir: ./results/raptor_cache/numba
   tiktoken_cache_dir: ./results/raptor_cache/tiktoken
   tree_cache_dir: ./results/raptor_cache/trees

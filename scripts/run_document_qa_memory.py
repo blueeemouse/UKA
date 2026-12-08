@@ -1,7 +1,7 @@
 """Run a document-QA memory variant.
 
-This runner is intentionally separate from conversation-memory scripts so the
-HotpotQA/TriviaQA protocol cannot change existing LoCoMo/MAB experiments.
+This runner is intentionally separate from conversation-memory scripts so
+document-QA dataset protocols cannot change existing LoCoMo/MAB experiments.
 """
 
 from __future__ import annotations
@@ -41,7 +41,6 @@ from ragbench.data.loaders.natural_questions_memory import (
     load_nq_open,
     load_nq_rear,
 )
-from ragbench.data.loaders.triviaqa import load_triviaqa
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.core.types import Sample
@@ -130,12 +129,6 @@ def _load_samples(dataset: dict[str, Any], data_root: str | None = None):
             n_samples=config.get("n_samples"),
             article_cache=config.get("article_cache"),
             skip_missing_articles=bool(config.get("skip_missing_articles", False)),
-        )
-    if loader == "triviaqa":
-        return load_triviaqa(
-            config["path"],
-            n_samples=config.get("n_samples"),
-            max_search_results=int(config.get("max_search_results", 10)),
         )
     if loader == "twowiki":
         return load_twowiki(config["path"], n_samples=config.get("n_samples"))

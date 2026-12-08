@@ -4,7 +4,8 @@ set -euo pipefail
 # Qwen2.5-32B judge server
 # GPU 3,5,6,7; vLLM from .venv-local-llm; OpenAI-compatible API on port 8014.
 
-cd "$(dirname "$(readlink -f "$0")")"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT"
 
 export CUDA_VISIBLE_DEVICES="1,2,3,4"
 

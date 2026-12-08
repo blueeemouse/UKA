@@ -1,16 +1,14 @@
-"""Local two-field BM25 and an adapter to the author's IRCoT retrieval server.
+"""Local two-field BM25 retriever.
 
 Local backend mirrors title+paragraph BM25 (k1=1.2,b=.75), English stop words
 and Porter stemming. It is NOT byte-identical to Elasticsearch's English
-analyzer, field norms or shard statistics. Use AuthorIRCoTRetriever with the
-original server/corpus for exact Elasticsearch retrieval.
+analyzer, field norms or shard statistics.
 """
 from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import replace
 import math
 import re
-from ..core.types import Document
 
 ENGLISH_STOP = frozenset('a an and are as at be but by for if in into is it no not of on or such that the their then there these they this to was will with'.split())
 
@@ -64,25 +62,3 @@ class BM25Retriever:
             unique[self._corpus[i].text.strip().lower()] = i
         order = sorted(unique.values(), key=lambda i: (-scores[i], i))[:top_k]
         return [replace(self._corpus[i], score=scores[i]) for i in order]
-
-class AuthorIRCoTRetriever:
-    name = 'ircot-author-elasticsearch-server'
-    def __init__(self, url, corpus_name):
-        import requests
-        self.url, self.corpus_name = url.rstrip('/'), corpus_name
-        self.session = requests.Session()
-    def index_documents(self, docs):
-        # Author server owns its full, prebuilt corpus; local candidates are unused.
-        pass
-    def search(self, query, top_k=6):
-        if not query.strip():
-            return []
-        r = self.session.post(self.url+'/retrieve', json={
-            'retrieval_method':'retrieve_from_elasticsearch', 'query_text':query,
-            'max_hits_count':top_k,'corpus_name':self.corpus_name,
-            'document_type':'title_paragraph_text'}, timeout=180)
-        r.raise_for_status()
-        rows = r.json()['retrieval']
-        if any(x['corpus_name'] != self.corpus_name for x in rows):
-            raise ValueError('Author server returned a different corpus')
-        return [Document(str(x['id']),x['paragraph_text'],x['title'],x.get('score')) for x in rows]

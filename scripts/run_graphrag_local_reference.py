@@ -81,7 +81,7 @@ def validate_index(workspace):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--dataset',required=True,choices=['hotpotqa','2wikimultihopqa','nq-rear','triviaqa','graphrag-bench-medical','graphrag-bench-novel'])
+    p.add_argument('--dataset',required=True,choices=['hotpotqa','2wikimultihopqa','nq-rear','graphrag-bench-medical','graphrag-bench-novel'])
     p.add_argument('--n',type=int,default=1000);p.add_argument('--parquet')
     p.add_argument('--sample-offset',type=int,default=0,help='Skip this many dataset rows before selecting n samples; supports independent evaluation shards')
     p.add_argument('--llm-base-url',default='http://127.0.0.1:8010/v1');p.add_argument('--llm-model',default=base.DEFAULTS['llm_model'])

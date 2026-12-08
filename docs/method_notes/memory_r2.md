@@ -1,5 +1,7 @@
 # Memory-R2
 
+> 已退役的一次性队列脚本原文见[历史启动命令归档](../experiment_launcher_archive.md)。
+
 ## 状态
 
 Memory-R2 是训练型的 agentic memory 方法。项目接入的是公开的

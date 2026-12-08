@@ -44,15 +44,6 @@ htmlcov/
 *.pem
 configs/user.yaml
 
-# Data — large, downloaded artifacts; never commit
-data/raw/**
-data/processed/**
-data/corpus/**
-data/indices/**
-!data/raw/.gitkeep
-!data/processed/.gitkeep
-!data/corpus/.gitkeep
-!data/indices/.gitkeep
 .raptor_tree_cache
 
 # Results — predictions/traces/logs are large; keep metrics & reports
@@ -84,7 +75,7 @@ envs/*/include/
 
 workspaces/**
 runs/**
-logs/**.raptor_tree_cache/
+/logs/
 
 .reference_deps/
 .reference_models/
@@ -140,18 +131,9 @@ htmlcov/
 *.key
 *.pem
 
-# Data — large, downloaded artifacts; never commit
-data/raw/**
-data/processed/**
-data/corpus/**
-data/indices/**
-!data/raw/.gitkeep
-!data/processed/.gitkeep
-!data/corpus/.gitkeep
-!data/indices/.gitkeep
-
 # Experiment outputs are kept outside the source repository.
 /results/
+/LOCAL_REPRESENTATIVE_RUNS.md
 
 # Model checkpoints
 *.ckpt

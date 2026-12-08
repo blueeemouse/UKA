@@ -1,5 +1,7 @@
 # Mem0G (mem0 + 图记忆) 方法笔记
 
+> 已退役的一次性队列脚本原文见[历史启动命令归档](../experiment_launcher_archive.md)。
+
 ## Prepare-only token 与 latency 统计
 
 LoCoMo、MAB-LME 的 conversation runner 支持 `--prepare-only`：只执行 memory prepare 并记录开销，不回答 QA。该参数默认关闭，因此既有命令的复现流程不变；MAB-LME 并行 runner 也会把该参数传给两个 worker。

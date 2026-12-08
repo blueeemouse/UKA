@@ -3,8 +3,8 @@
 本文记录将面向多轮对话的 memory 方法迁移到检索式 QA benchmark 的统一约定。它是后续新增
 `*_docqa` 变体的设计与复现入口；不替代各方法自己的实现笔记。
 
-当前已实现的首批变体为 `mem0_docqa` 与 `amem_docqa`，覆盖 HotpotQA、TriviaQA，且已预留
-2WikiMultihopQA loader。GraphRAG-Bench、FRAMES、MultiHopRAG 等共享全局语料的 benchmark 不应直接
+当前实现的变体通过统一 Document-QA runner 覆盖 HotpotQA、2WikiMultihopQA 等配置的数据集。
+TriviaQA 已从当前支持范围移除；本文件中有关 TriviaQA 的协议仅用于说明历史实验。GraphRAG-Bench、FRAMES、MultiHopRAG 等共享全局语料的 benchmark 不应直接
 复用本页的“每题独立语料”运行器，见第 3 节。
 
 ## 1. 目标与边界
@@ -59,7 +59,6 @@ Sample(qid, question, answers, context_docs, supporting_doc_ids, metadata)
 优先沿用 main 分支 RAG loader 的 paragraph / document 粒度：
 
 - HotpotQA：一个 title + paragraph 为一个 `Document`；
-- TriviaQA：一条 search-result description 为一个 `Document`，最多 10 条；
 - 2WikiMultihopQA：一条 title + paragraph 为一个 `Document`。
 
 不要把文档编造为多 speaker 对话、用户偏好或带虚构时间戳的事件。需要 turn API 的方法可以在新 adapter
