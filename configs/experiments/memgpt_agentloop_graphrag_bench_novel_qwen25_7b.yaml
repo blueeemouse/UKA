@@ -1,7 +1,7 @@
 name: memgpt_agentloop__graphrag_bench_novel__qwen25-7b
 description: Paper-aligned MemGPT/Letta agent-loop run on GraphRAG-Bench Novel.
 method:
-  ref: configs/methods/letta_docqa.yaml
+  ref: configs/methods/memgpt_agentloop_docqa_qwen25_7b.yaml
   overrides:
     method_name: memgpt_letta
     letta_base_url: http://127.0.0.1:8290

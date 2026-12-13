@@ -1,7 +1,7 @@
 name: mem0_rerank_truncate
 description: Conversation Mem0 direct dense top-6 per speaker; no reranking.
-class: ragbench.methods.memory.mem0:Mem0MemoryMethod
-config_class: ragbench.methods.memory.mem0:Mem0Config
+class: ragbench.methods.mem0.mem0:Mem0MemoryMethod
+config_class: ragbench.methods.mem0.mem0:Mem0Config
 config:
   top_k: 6
   batch_size: 2

@@ -1,8 +1,14 @@
-"""Run StepSearch on a conversation-level memory benchmark."""
+"""Compatibility entry point for run_stepsearch_memory."""
+import importlib
+import runpy
+import sys
+from pathlib import Path
 
-from __future__ import annotations
-
-from run_search_r1_memory import main
-
+ROOT = Path(__file__).resolve().parents[1]
+for _path in (ROOT, ROOT / "src", ROOT / "scripts"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 if __name__ == "__main__":
-    raise SystemExit(main())
+    runpy.run_module("ragbench.methods.stepsearch.run_stepsearch_memory", run_name="__main__")
+else:
+    sys.modules[__name__] = importlib.import_module("ragbench.methods.stepsearch.run_stepsearch_memory")

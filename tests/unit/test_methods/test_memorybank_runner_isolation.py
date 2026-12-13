@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 ])
 def test_imports_do_not_change_baseline(dataset, wrappers):
     baseline = importlib.import_module('run_memorybank_' + dataset)
-    names = ['MemoryBankMemoryMethod', 'MemoryBankConfig', 'load_' + dataset]
+    loader = 'load_locomo' if dataset == 'locomo' else 'load_conversation_samples'
+    names = ['MemoryBankMemoryMethod', 'MemoryBankConfig', loader]
     original = [getattr(baseline, name) for name in names]
     for name in wrappers:
         sys.modules.pop('run_memorybank_' + name, None)
@@ -30,7 +31,7 @@ def test_runner_uses_explicit_method_and_loader(dataset, monkeypatch, tmp_path):
                 prepare_only=False)
     monkeypatch.setattr(runner, '_parse_args', lambda: SimpleNamespace(**args))
     monkeypatch.setattr(runner, '_load_yaml', lambda _: {'method':'method','dataset':'dataset','llm':'llm'})
-    payloads = {'method': {'config': {'top_k': 3}}, 'dataset': {'config': {'path': 'dataset.json', 'n_samples': 2}}, 'llm': {'config': {}}}
+    payloads = {'method': {'config': {'top_k': 3}}, 'dataset': {'loader': 'test:loader', 'config': {'path': 'dataset.json', 'n_samples': 2}}, 'llm': {'config': {}}}
     monkeypatch.setattr(runner, '_load_ref_config', lambda name, root: payloads[name])
     monkeypatch.setattr(runner, '_set_torch_seed', lambda seed: {})
     monkeypatch.setattr(runner, '_write_resolved_config', lambda *a, **kw: None)

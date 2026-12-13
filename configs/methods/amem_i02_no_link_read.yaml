@@ -1,7 +1,7 @@
 name: amem_i02_no_link_read
 description: "A-MEM I02: replace read-time link expansion with direct dense candidates."
-class: ragbench.methods.memory.amem_no_link_read:AMemNoLinkReadMethod
-config_class: ragbench.methods.memory.amem_no_link_read:AMemNoLinkReadConfig
+class: ragbench.methods.amem.amem_no_link_read:AMemNoLinkReadMethod
+config_class: ragbench.methods.amem.amem_no_link_read:AMemNoLinkReadConfig
 config:
   top_k: 10
   retriever_type: dense

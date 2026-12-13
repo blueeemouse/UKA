@@ -1,6 +1,6 @@
 name: rat
 description: Retrieval-Augmented Thoughts adapted for sample-local memory evidence.
-class: ragbench.methods.process.rat:RAT
+class: ragbench.methods.rat:RAT
 config:
   method_name: rat
   top_k: 10

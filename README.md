@@ -16,12 +16,15 @@ This repository contains a unified experiment entry point for the benchmark and 
 │   ├── user.example.yaml        # editable machine-specific settings template
 │   └── user.yaml                # local settings; ignored by git
 ├── scripts/
-│   ├── run_*.py                 # backend runners called by run.py
+│   ├── run_*.py                 # shared runners and compatibility entry points
 │   ├── _*.py                    # shared runner/config helpers
 │   ├── eval_*.py                # prediction scoring and evaluation utilities
 │   ├── prepare_data/            # data preparation helpers
 │   └── services/                # example model/service startup scripts
-├── src/ragbench/                # method, data, retrieval, and pipeline code
+├── src/ragbench/
+│   ├── methods/<method>/        # method implementations and dedicated runners
+│   ├── data/                    # benchmark loaders
+│   └── pipelines/               # shared benchmark execution
 ├── third_party/                 # pinned or vendored upstream code
 ├── docs/                        # runner, portability, setup, and method notes
 └── envs/                        # method-specific environment notes and files
@@ -65,6 +68,6 @@ Runs write predictions, metrics, logs, and method-specific artifacts to the conf
 
 ## Runner organization
 
-The runners under `scripts/` are backend entry points referenced by `run.py`; several benchmarks share an adapter such as `run_rag.py`, `run_advanced_rag.py`, or `run_document_qa_memory.py`. Keep these runners and shared helpers together with the registry when changing routes. Some standalone method utilities and research scripts are not registered by `run.py`; check the method notes and experiment configs before treating one as obsolete. MAGMA currently has standalone LoCoMo and MAB-LME runners, but is not yet exposed by `run.py`; see `docs/method_notes/magma.md` for the existing runner/config details.
+Method implementations and dedicated runners are grouped under `src/ragbench/methods/<method>/`. Some document-QA routes use the shared adapters `scripts/run_rag.py` or `scripts/run_document_qa_memory.py`; older script and module paths are retained as compatibility entry points. Some standalone utilities and research scripts are not registered by `run.py`; check the method notes and experiment configs before treating one as obsolete. MAGMA and Memory-R2 are registered for LoCoMo, MAB-LME and the six document-QA benchmarks; see their method notes for model and service requirements.
 
 For supported routes and configuration resolution, see [`docs/unified_runner.md`](docs/unified_runner.md). For a concrete method's implementation and service requirements, see its note in [`docs/method_notes/`](docs/method_notes/).

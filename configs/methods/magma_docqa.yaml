@@ -1,7 +1,7 @@
 name: magma_docqa
 description: MAGMA multi-graph memory adapted for document-based QA.
-class: ragbench.methods.memory.magma:MAGMADocumentQAMethod
-config_class: ragbench.methods.memory.magma:MAGMADocumentQAConfig
+class: ragbench.methods.magma.magma:MAGMADocumentQAMethod
+config_class: ragbench.methods.magma.magma:MAGMADocumentQAConfig
 config:
   method_name: magma_docqa
   source_path: third_party/magma

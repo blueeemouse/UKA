@@ -53,7 +53,7 @@ retrieval parameters with the memory benchmark conventions.
 | `query_tokens` | 64 | Maximum tokens for each generated retrieval query |
 | `revise_tokens` | 512 | Maximum tokens for each draft revision |
 | `answer_max_tokens` | 128 | Maximum tokens for the final answer |
-| `final_answer_input_budget_tokens` | `null` | Optional maximum for the complete final chat input after applying the answer model's chat template; `null` preserves historical behavior |
+| `final_answer_input_budget_tokens` | `null` | Compatibility field; the current main-branch RAT only accepts `null` and does not truncate final-answer input |
 | `temperature` | 0.0 | Temperature for query, revision, and final-answer calls |
 | `draft_temperature` | 0.2 | Temperature for the initial draft |
 
@@ -156,6 +156,9 @@ export TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 && bash scripts/eval_memory_predi
 |---|---:|---:|---:|---:|
 | Qwen2.5-7B-Instruct | 0.426 | 0.278 | 0.511 | 0.748 |
 | Qwen2.5-14B-Instruct | 0.436 | 0.274 | 0.499 | 0.734 |
+
+> 历史记录：以下 70B 实验使用的输入裁剪实现不属于当前 main RAT。相应历史 YAML 中的
+> `final_answer_input_budget_tokens=7500` 会被当前实现拒绝，不能直接用于当前版本。
 
 ## Llama 3 70B-Instruct LOCOMO（正式重跑）
 

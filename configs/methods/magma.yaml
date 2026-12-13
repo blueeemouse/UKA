@@ -1,7 +1,7 @@
 name: magma
 description: Paper-aligned MAGMA multi-graph conversation-memory adapter.
-class: ragbench.methods.memory.magma:MAGMAMemoryMethod
-config_class: ragbench.methods.memory.magma:MAGMAConfig
+class: ragbench.methods.magma.magma:MAGMAMemoryMethod
+config_class: ragbench.methods.magma.magma:MAGMAConfig
 config:
   method_name: magma
   source_path: third_party/magma

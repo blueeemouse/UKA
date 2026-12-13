@@ -4,8 +4,8 @@ description: >-
   The vLLM service supplies enable_thinking=false as its default because
   Letta creates the internal agent requests.
 answer_stage: agent_loop
-class: ragbench.methods.memory.letta_document_qa:LettaDocumentQAMethod
-config_class: ragbench.methods.memory.letta_document_qa:LettaDocumentQAConfig
+class: ragbench.methods.memgpt.letta_document_qa:LettaDocumentQAMethod
+config_class: ragbench.methods.memgpt.letta_document_qa:LettaDocumentQAConfig
 config:
   method_name: memgpt_letta
   letta_base_url: http://127.0.0.1:8284

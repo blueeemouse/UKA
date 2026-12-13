@@ -1,6 +1,6 @@
 name: memochat
 description: MemoChat topic-memory adapter with LLM topic segmentation and selection.
-class: ragbench.methods.memory.memochat:MemoChatMemoryMethod
+class: ragbench.methods.memochat.memochat:MemoChatMemoryMethod
 config:
   method_name: memochat
   top_k: 10

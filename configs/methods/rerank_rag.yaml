@@ -1,6 +1,6 @@
 name: rerank_rag
 description: Dense retrieval + cross-encoder reranking baseline for memory benchmarks.
-class: ragbench.methods.process.rerank_rag:RerankRAG
+class: ragbench.methods.rerank_rag.rerank_rag:RerankRAG
 config:
   method_name: rerank_rag
   retrieve_top_k: 20

@@ -1,7 +1,7 @@
 name: amem_docqa_i02_no_link_read
 description: "A-MEM document-QA I02: replace read-time link expansion with direct dense candidates."
-class: ragbench.methods.memory.amem_no_link_read:AMemNoLinkReadDocumentQAMethod
-config_class: ragbench.methods.memory.amem_no_link_read:AMemNoLinkReadDocumentQAConfig
+class: ragbench.methods.amem.amem_no_link_read:AMemNoLinkReadDocumentQAMethod
+config_class: ragbench.methods.amem.amem_no_link_read:AMemNoLinkReadDocumentQAConfig
 config:
   top_k: 5
   retriever_type: dense

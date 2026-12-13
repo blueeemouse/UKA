@@ -8,7 +8,7 @@ description: >-
   tests the "construct-time context self-sufficiency" hypothesis: retrieval
   returns units that can be interpreted independently of the surrounding
   dialogue, reducing the "hit gold but cannot interpret" failure.
-class: ragbench.methods.memory.memorybank_sc:MemoryBankSCMemoryMethod
+class: ragbench.methods.memorybank.memorybank_sc:MemoryBankSCMemoryMethod
 config:
   top_k: 10
   method_name: memorybank_sc

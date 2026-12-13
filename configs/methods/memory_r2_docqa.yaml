@@ -1,7 +1,7 @@
 name: memory_r2_docqa
 description: Memory-R2 manager adapted to the project's document-QA prompt profiles.
-class: ragbench.methods.memory.memory_r2:MemoryR2MemoryMethod
-config_class: ragbench.methods.memory.memory_r2:MemoryR2Config
+class: ragbench.methods.memory_r2.memory_r2:MemoryR2MemoryMethod
+config_class: ragbench.methods.memory_r2.memory_r2:MemoryR2Config
 config:
   method_name: memory_r2_docqa
   manager_model: ./models/Memory-R2

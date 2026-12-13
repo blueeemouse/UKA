@@ -1,7 +1,7 @@
 name: mem0_docqa_truncate
 description: Mem0 DocQA direct dense top-3 truncation control; no reranking.
-class: ragbench.methods.memory.mem0_document_qa:Mem0DocumentQAMethod
-config_class: ragbench.methods.memory.mem0_document_qa:Mem0DocumentQAConfig
+class: ragbench.methods.mem0.mem0_document_qa:Mem0DocumentQAMethod
+config_class: ragbench.methods.mem0.mem0_document_qa:Mem0DocumentQAConfig
 config:
   top_k: 3
   infer: true

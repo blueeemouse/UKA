@@ -1,12 +1,6 @@
 name: memgpt_letta
-description: >-
-  MemGPT paper-aligned agent-loop adapter (answer_mode=agent_loop) for
-  conversation-level memory benchmarks. Only this identity reproduces the
-  MemGPT paper's self-directed tool loop; `retrieval_prompt`/`workflow` under
-  this method name are Letta-as-memory baselines and should use
-  `configs/methods/letta_retrieval.yaml` instead.
-  See docs/method_notes/memgpt_letta_alignment_review.md.
-class: ragbench.methods.memory.letta:MemGPTLettaMemoryMethod
+description: Paper-aligned MemGPT agent-loop adapter using Letta.
+class: ragbench.methods.memgpt.letta:MemGPTLettaMemoryMethod
 config:
   method_name: memgpt_letta
   letta_base_url: http://127.0.0.1:8283

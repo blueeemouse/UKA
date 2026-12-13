@@ -1,7 +1,7 @@
 name: memoryos_docqa
 description: MemoryOS adapted to per-question reference documents without dialogue-only state.
-class: ragbench.methods.memory.memoryos_document_qa:MemoryOSDocumentQAMethod
-config_class: ragbench.methods.memory.memoryos_document_qa:MemoryOSDocumentQAConfig
+class: ragbench.methods.memoryos.memoryos_document_qa:MemoryOSDocumentQAMethod
+config_class: ragbench.methods.memoryos.memoryos_document_qa:MemoryOSDocumentQAConfig
 config:
   top_k: 5
   method_name: memoryos_docqa

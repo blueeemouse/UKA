@@ -1,6 +1,6 @@
 name: amem
 description: A-MEM memory adapter using turn-level memory notes and dense retrieval.
-class: ragbench.methods.memory.amem:AMemMemoryMethod
+class: ragbench.methods.amem.amem:AMemMemoryMethod
 config:
   top_k: 10
   retriever_type: dense

@@ -1,7 +1,7 @@
 name: mem0_docqa
 description: Mem0 over per-question QA documents; distinct from the conversation-memory adapter.
-class: ragbench.methods.memory.mem0_document_qa:Mem0DocumentQAMethod
-config_class: ragbench.methods.memory.mem0_document_qa:Mem0DocumentQAConfig
+class: ragbench.methods.mem0.mem0_document_qa:Mem0DocumentQAMethod
+config_class: ragbench.methods.mem0.mem0_document_qa:Mem0DocumentQAConfig
 config:
   top_k: 5
   infer: true

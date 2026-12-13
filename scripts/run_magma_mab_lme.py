@@ -1,12 +1,14 @@
-"""Run MAGMA on MemoryAgentBench LongMemEval-S.
+"""Compatibility entry point for run_magma_mab_lme."""
+import importlib
+import runpy
+import sys
+from pathlib import Path
 
-Example:
-    .venv-amem/bin/python scripts/run_magma_mab_lme.py \
-        --config configs/experiments/magma_mab_lme.yaml
-"""
-
-from run_amem_longmemeval import main
-
-
+ROOT = Path(__file__).resolve().parents[1]
+for _path in (ROOT, ROOT / "src", ROOT / "scripts"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 if __name__ == "__main__":
-    raise SystemExit(main())
+    runpy.run_module("ragbench.methods.magma.run_magma_mab_lme", run_name="__main__")
+else:
+    sys.modules[__name__] = importlib.import_module("ragbench.methods.magma.run_magma_mab_lme")

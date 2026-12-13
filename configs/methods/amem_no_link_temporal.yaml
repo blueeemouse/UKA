@@ -1,7 +1,7 @@
 name: amem_no_link_temporal
 description: "A-MEM no-link read plus Zep-style temporal extraction and answer-side temporal metadata; no link read or temporal filtering."
-class: ragbench.methods.memory.amem_temporal:AMemNoLinkTemporalMethod
-config_class: ragbench.methods.memory.amem_temporal:AMemNoLinkTemporalConfig
+class: ragbench.methods.amem.amem_temporal:AMemNoLinkTemporalMethod
+config_class: ragbench.methods.amem.amem_temporal:AMemNoLinkTemporalConfig
 config:
   top_k: 10
   retriever_type: dense

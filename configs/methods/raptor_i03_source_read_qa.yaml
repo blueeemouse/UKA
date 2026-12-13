@@ -1,7 +1,7 @@
 name: raptor_i03_source_read_qa
 description: "I03 QA adapter: reuse main-branch HotpotQA RAPTOR trees and replace summary evidence with source leaves."
-class: ragbench.methods.structure.raptor_qa_adapter:RAPTORSourceReadQA
-config_class: ragbench.methods.structure.raptor_qa_adapter:RAPTORSourceReadQAConfig
+class: ragbench.methods.raptor.raptor_qa_adapter:RAPTORSourceReadQA
+config_class: ragbench.methods.raptor.raptor_qa_adapter:RAPTORSourceReadQAConfig
 config:
   method_name: raptor_i03_source_read_qa
   qa_tree_dir: ./runs/shared7b_20260912/indexes/raptor/hotpotqa

@@ -1,7 +1,7 @@
 name: memochat_docqa
 description: MemoChat topic memory over per-question reference documents.
-class: ragbench.methods.memory.memochat_document_qa:MemoChatDocumentQAMethod
-config_class: ragbench.methods.memory.memochat_document_qa:MemoChatDocumentQAConfig
+class: ragbench.methods.memochat.memochat_document_qa:MemoChatDocumentQAMethod
+config_class: ragbench.methods.memochat.memochat_document_qa:MemoChatDocumentQAConfig
 config:
   method_name: memochat_docqa
   top_k: 5

@@ -1,7 +1,7 @@
 name: amem_temporal_amem_prompt
 description: "Linked A-MEM retrieval with temporal annotations and the original A-MEM answer prompt."
-class: ragbench.methods.memory.amem_temporal:AMemTemporalAmemPromptMethod
-config_class: ragbench.methods.memory.amem_temporal:AMemTemporalAmemPromptConfig
+class: ragbench.methods.amem.amem_temporal:AMemTemporalAmemPromptMethod
+config_class: ragbench.methods.amem.amem_temporal:AMemTemporalAmemPromptConfig
 config:
   top_k: 10
   retriever_type: dense

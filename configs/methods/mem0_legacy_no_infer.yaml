@@ -1,7 +1,7 @@
 name: mem0_legacy_no_infer
 description: Official legacy Mem0 with infer disabled (raw-message ADD-only control).
-class: ragbench.methods.memory.mem0_legacy:Mem0LegacyMemoryMethod
-config_class: ragbench.methods.memory.mem0_legacy:Mem0LegacyConfig
+class: ragbench.methods.mem0.mem0_legacy:Mem0LegacyMemoryMethod
+config_class: ragbench.methods.mem0.mem0_legacy:Mem0LegacyConfig
 submodule_path: third_party/mem0-legacy
 config:
   top_k: 10

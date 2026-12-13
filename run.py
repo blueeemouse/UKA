@@ -45,7 +45,7 @@ for method in ("drag", "graphrag", "raptor", "rat"):
                       "twowikimultihopqa", "graphrag_bench_medical",
                       "graphrag_bench_novel", "msrs_story"):
         RUNS[(method, benchmark)] = (
-            "run_advanced_rag.py", f"{method}_rag.yaml"
+            f"src/ragbench/methods/{method}/runner.py", f"{method}_rag.yaml"
         )
 
 # Formal MemGPT/Letta results used the paper-aligned agent loop and the eight
@@ -91,6 +91,20 @@ for benchmark, suffix in (("locomo", "locomo"), ("mab_lme", "mab_lme")):
     )
 
 # Conversation benchmark runners retain their method-specific lifecycle.
+for benchmark, runner in (("locomo", "run_magma_locomo.py"),
+                          ("mab_lme", "run_magma_mab_lme.py")):
+    RUNS[("magma", benchmark)] = (runner, f"magma_{benchmark}.yaml")
+for benchmark in ("locomo", "mab_lme"):
+    RUNS[("memory_r2", benchmark)] = (
+        f"run_memory_r2_{benchmark}.py", f"memory_r2_{benchmark}.yaml"
+    )
+for method in ("magma", "memory_r2"):
+    for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
+                      "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
+        RUNS[(method, benchmark)] = (
+            "run_document_qa_memory.py", f"{method}_docqa_{benchmark}.yaml"
+        )
+
 for method, runner_prefix in (
     ("amem", "amem"), ("memochat", "memochat"),
     ("memoryos", "memoryos"), ("mem0_g", "mem0_g"),
@@ -222,6 +236,33 @@ for benchmark, config in {
 }.items():
     RUNS[("stepsearch", benchmark)] = ("run_stepsearch_memory.py", config)
 
+_METHOD_RUNNER_FAMILIES = {
+    "instructrag": ("run_instructrag_instances.py",),
+    "naive_rag": ("run_naive_rag_locomo.py", "run_naive_rag_longmemeval.py"),
+    "rerank_rag": ("run_rerank_rag_locomo.py", "run_rerank_rag_longmemeval.py"),
+    "subquery_rag": ("run_subquery_rag_locomo.py", "run_subquery_rag_longmemeval.py"),
+    "adaptive_rag": ("run_adaptive_rag_locomo.py", "run_adaptive_rag_longmemeval.py"),
+    "reasonrag": ("run_reasonrag_memory.py",),
+    "search_r1": ("run_search_r1_memory.py",),
+    "stepsearch": ("run_stepsearch_memory.py",),
+    "amem": ("run_amem_locomo.py", "run_amem_longmemeval.py"),
+    "magma": ("run_magma_locomo.py", "run_magma_mab_lme.py"),
+    "memory_r2": ("run_memory_r2_locomo.py", "run_memory_r2_mab_lme.py"),
+    "mem0": ("run_mem0_locomo.py", "run_mem0_longmemeval.py",
+             "run_mem0_g_locomo.py", "run_mem0_g_longmemeval.py"),
+    "memorybank": ("run_memorybank_locomo.py", "run_memorybank_longmemeval.py",
+                   "run_memorybank_score_pruning_locomo.py", "run_memorybank_score_pruning_longmemeval.py"),
+    "memochat": ("run_memochat_locomo.py", "run_memochat_longmemeval.py"),
+    "memoryos": ("run_memoryos_locomo.py", "run_memoryos_longmemeval.py"),
+    "memgpt": ("run_memgpt_letta_locomo.py", "run_memgpt_letta_longmemeval.py"),
+    "zep": ("run_zep_locomo.py", "run_zep_longmemeval.py", "run_zep_document_qa.py"),
+}
+_RUNNER_PATHS = {runner: f"src/ragbench/methods/{family}/{runner}"
+                 for family, runners in _METHOD_RUNNER_FAMILIES.items() for runner in runners}
+for _pair, (_runner, _config) in list(RUNS.items()):
+    if _runner in _RUNNER_PATHS:
+        RUNS[_pair] = (_RUNNER_PATHS[_runner], _config)
+
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -284,11 +325,11 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"could not prepare machine configuration: {exc}")
     else:
         os.environ.pop("RAGBENCH_USER_CONFIG", None)
-    script = ROOT / "scripts" / runner
+    script = ROOT / runner if runner.startswith("src/") else ROOT / "scripts" / runner
     command = [sys.executable, str(script), "--config", str(config)]
-    if runner in {"run_rag.py", "run_advanced_rag.py"}:
+    if runner == "run_rag.py" or pair[0] in {"drag", "graphrag", "raptor", "rat"}:
         command += ["--method", pair[0], "--benchmark", pair[1]]
-    if runner in {"run_rag.py", "run_advanced_rag.py"}:
+    if runner == "run_rag.py" or pair[0] in {"drag", "graphrag", "raptor", "rat"}:
         dataset_name = {
             "twowikimultihopqa": "twowikimultihopqa",
             "graphrag_bench_medical": "graphrag_bench_medical",

@@ -1,8 +1,8 @@
 name: stepsearch
 description: StepSearch Qwen2.5-7B-Instruct policy with unified MiniLM retrieval.
 answer_stage: integrated
-class: ragbench.methods.agentic.stepsearch:StepSearchRAG
-config_class: ragbench.methods.agentic.stepsearch:StepSearchConfig
+class: ragbench.methods.stepsearch.stepsearch:StepSearchRAG
+config_class: ragbench.methods.stepsearch.stepsearch:StepSearchConfig
 config:
   method_name: stepsearch
   top_k: 3

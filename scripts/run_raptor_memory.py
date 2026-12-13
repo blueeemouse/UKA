@@ -132,10 +132,20 @@ def _write_resolved_config(
 ) -> None:
     logs_dir = output_dir / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
+    raptor_source = Path(str(method_config.get("source_path") or "third_party/raptor"))
+    if not raptor_source.is_absolute():
+        raptor_source = ROOT / raptor_source
+    manifest_path = raptor_source / "UPSTREAM.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
     resolved = {
         "run_id": run_id,
         "experiment": experiment,
-        "git": {"root": _git_info(ROOT), "raptor": _git_info(ROOT / "vendor" / "raptor")},
+        "git": {"root": _git_info(ROOT), "raptor": {
+            "path": str(raptor_source),
+            "repository": manifest.get("repository"),
+            "commit": manifest.get("commit"),
+            "source": "vendored_snapshot",
+        }},
         "resolved": {
             "run_config": run_config,
             "method_config": method_config,

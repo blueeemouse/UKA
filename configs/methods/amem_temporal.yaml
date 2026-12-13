@@ -1,7 +1,7 @@
 name: amem_temporal
 description: "Baseline A-MEM root-plus-link read with Zep-style temporal annotations."
-class: ragbench.methods.memory.amem_temporal:AMemTemporalMethod
-config_class: ragbench.methods.memory.amem_temporal:AMemTemporalConfig
+class: ragbench.methods.amem.amem_temporal:AMemTemporalMethod
+config_class: ragbench.methods.amem.amem_temporal:AMemTemporalConfig
 config:
   top_k: 10
   retriever_type: dense

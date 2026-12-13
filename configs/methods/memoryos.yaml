@@ -1,6 +1,6 @@
 name: memoryos
 description: MemoryOS memory method with short/mid/long-term state and heat-driven updates.
-class: ragbench.methods.memory.memoryos:MemoryOSMemoryMethod
+class: ragbench.methods.memoryos.memoryos:MemoryOSMemoryMethod
 config:
   top_k: 10
   method_name: memoryos

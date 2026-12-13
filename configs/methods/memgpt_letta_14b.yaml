@@ -4,7 +4,7 @@ description: >-
   conversation-level memory benchmarks (Qwen2.5-14B-Instruct). Only this
   identity reproduces the MemGPT paper's self-directed tool loop; see
   docs/method_notes/memgpt_letta_alignment_review.md.
-class: ragbench.methods.memory.letta:MemGPTLettaMemoryMethod
+class: ragbench.methods.memgpt.letta:MemGPTLettaMemoryMethod
 config:
   method_name: memgpt_letta
   letta_base_url: http://127.0.0.1:8283

@@ -1,7 +1,7 @@
 name: memorybank_docqa
 description: MemoryBank over per-question QA documents; original documents and factual summaries compete in top-k.
-class: ragbench.methods.memory.memorybank_document_qa:MemoryBankDocumentQAMethod
-config_class: ragbench.methods.memory.memorybank_document_qa:MemoryBankDocumentQAConfig
+class: ragbench.methods.memorybank.memorybank_document_qa:MemoryBankDocumentQAMethod
+config_class: ragbench.methods.memorybank.memorybank_document_qa:MemoryBankDocumentQAConfig
 config:
   top_k: 5
   method_name: memorybank_docqa

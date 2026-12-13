@@ -65,11 +65,6 @@ def test_default_mode_still_augments_archival_guidance():
     assert resolved is not None and "<archival_memory>" in resolved
 
 
-def test_backend_modes_never_rewrite_the_system_prompt():
-    # The agent loop is unused in backend modes, so the paper prompt must not be
-    # applied even if inherited from the shared method config.
-    method = _method(answer_mode="workflow", system_prompt_mode="memgpt_paper")
-    assert method._resolve_system_prompt("<memory></memory>") is None
 
 
 def test_core_memory_blocks_are_opt_in():
@@ -185,7 +180,7 @@ def test_chunk_mode_splits_one_oversized_turn_across_chunks_keeping_turn_id():
 
 
 def test_source_ids_prefers_chunk_level_then_session_level():
-    method = _method(answer_mode="retrieval_prompt")
+    method = _method(answer_mode="agent_loop")
     method._chunk_source_map = {"chunk:s1:1": ["D1:0"]}
     method._session_turn_ids_map = {"s1": ["D1:0", "D1:1"]}
 

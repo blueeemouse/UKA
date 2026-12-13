@@ -1,8 +1,8 @@
 name: reasonrag
 description: ReasonRAG Qwen2.5-7B-Instruct DPO policy with unified MiniLM retrieval.
 answer_stage: integrated
-class: ragbench.methods.agentic.reasonrag:ReasonRAG
-config_class: ragbench.methods.agentic.reasonrag:ReasonRAGConfig
+class: ragbench.methods.reasonrag.reasonrag:ReasonRAG
+config_class: ragbench.methods.reasonrag.reasonrag:ReasonRAGConfig
 config:
   method_name: reasonrag
   checkpoint_path: ./models/Qwen2.5-7B-Instruct-ReasonRAG

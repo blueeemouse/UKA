@@ -151,7 +151,7 @@ def _attach_msrs_long_form_metrics(output_dir: Path, run_id: str) -> None:
     rows = [json.loads(line) for line in predictions.read_text(encoding="utf-8").splitlines() if line]
     metrics_path = output_dir / "metrics" / f"{run_id}.json"
     metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
-    metrics.update(_long_form_metrics(rows, reference_policy="first"))
+    metrics.update(_long_form_metrics(rows, reference_policy="best_rouge_l"))
     metrics_path.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
 
 

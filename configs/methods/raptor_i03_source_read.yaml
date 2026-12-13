@@ -1,7 +1,7 @@
 name: raptor_i03_source_read
 description: "RAPTOR I03: reuse collapsed hits, then replace summary evidence with ranked descendant leaves."
-class: ragbench.methods.structure.raptor:RAPTORSourceRead
-config_class: ragbench.methods.structure.raptor:RAPTORSourceReadConfig
+class: ragbench.methods.raptor.raptor:RAPTORSourceRead
+config_class: ragbench.methods.raptor.raptor:RAPTORSourceReadConfig
 config:
   method_name: raptor_i03_source_read
   source_path: third_party/raptor

@@ -1,7 +1,7 @@
 name: mem0_rerank
 description: Conversation Mem0, reranking each speaker's dense top-10 and answering from top-6.
-class: ragbench.methods.memory.mem0_rerank:Mem0RerankMemoryMethod
-config_class: ragbench.methods.memory.mem0_rerank:Mem0RerankConfig
+class: ragbench.methods.mem0.mem0_rerank:Mem0RerankMemoryMethod
+config_class: ragbench.methods.mem0.mem0_rerank:Mem0RerankConfig
 config:
   top_k: 10
   rerank_top_k: 6

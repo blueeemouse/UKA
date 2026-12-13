@@ -1,6 +1,6 @@
 name: raptor
 description: RAPTOR sample-local recursive tree retrieval using the official third-party implementation.
-class: ragbench.methods.structure.raptor:RAPTOR
+class: ragbench.methods.raptor:RAPTOR
 config:
   method_name: raptor
   source_path: third_party/raptor

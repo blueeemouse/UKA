@@ -16,7 +16,6 @@ if str(SRC) not in sys.path:
 
 from ragbench.data.loaders.frames import DEFAULT_ROOT, load_frames
 from ragbench.llm.local_vllm import LocalVLLMClient
-from ragbench.methods.agentic.react import ReActConfig, ReActRAG
 from ragbench.methods.classic.naive_rag import NaiveRAG, NaiveRAGConfig
 from ragbench.methods.process.adaptive_rag import AdaptiveRAG, AdaptiveRAGConfig
 from ragbench.methods.process.graph_memory_subquery import (
@@ -38,7 +37,6 @@ METHOD_CHOICES = [
     "adaptive_rag",
     "graph_memory_subquery",
     "rat",
-    "react",
 ]
 
 DEFAULTS = {
@@ -88,7 +86,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--max-tokens", type=int, default=DEFAULTS["max_tokens"])
     p.add_argument("--multi-step-max-steps", type=int, default=2)
     p.add_argument("--rat-max-steps", type=int, default=4)
-    p.add_argument("--react-max-steps", type=int, default=6)
     p.add_argument("--device", default=None)
     p.add_argument("--rerank-device", default=None)
     p.add_argument("--run-id", default=None)
@@ -97,17 +94,11 @@ def parse_args() -> argparse.Namespace:
 
 
 def _needs_retriever(method: str) -> bool:
-    return method != "react"
+    return True
 
 
 def _build_method(args: argparse.Namespace) -> Any:
     llm = LocalVLLMClient(model=args.llm_model, base_url=args.llm_base_url, timeout=180.0)
-
-    if args.method == "react":
-        return ReActRAG(
-            llm=llm,
-            config=ReActConfig(max_steps=args.react_max_steps, max_tokens_per_step=args.max_tokens),
-        )
 
     print(f"[2/4] Loading embedding model: {args.embed_model}")
     retriever = DenseRetriever(args.embed_model, device=args.device)

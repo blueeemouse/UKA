@@ -1,6 +1,6 @@
 name: graphrag_ms_i11_no_graph_expansion
 description: "I11 GraphRAG: retain entity seed lookup but replace graph-adjacency expansion with direct record retrieval."
-class: ragbench.methods.structure.graphrag_ms:MicrosoftGraphRAG
+class: ragbench.methods.graphrag:MicrosoftGraphRAG
 config:
   method_name: graphrag_ms_i11_no_graph_expansion
   workspace_root: ./results/graphrag-workspaces

@@ -1,6 +1,6 @@
 name: mem0_g
 description: Mem0 with Kuzu graph memory for conversation-level memory benchmarks.
-class: ragbench.methods.memory.mem0_g:Mem0GMemoryMethod
+class: ragbench.methods.mem0.mem0_g:Mem0GMemoryMethod
 config:
   top_k: 10
   batch_size: 2

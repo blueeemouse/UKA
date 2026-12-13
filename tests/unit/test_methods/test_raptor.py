@@ -60,7 +60,7 @@ def test_raptor_builds_once_and_answers_multiple_queries(tmp_path: Path) -> None
         embedding_model=FakeEmbedding(),
         answer_llm=llm,
         config=RAPTORConfig(
-            source_path=str(ROOT / "vendor" / "raptor"),
+            source_path=str(ROOT / "third_party" / "raptor"),
             numba_cache_dir=str(tmp_path / "numba-cache"),
             tree_cache_dir=str(tmp_path / "tree-cache"),
             top_k=0,
@@ -95,7 +95,7 @@ def test_raptor_preselection_is_sample_level_and_skips_empty_locomo_question(tmp
         embedding_model=FakeEmbedding(),
         answer_llm=FakeLLM(),
         config=RAPTORConfig(
-            source_path=str(ROOT / "vendor" / "raptor"),
+            source_path=str(ROOT / "third_party" / "raptor"),
             numba_cache_dir=str(tmp_path / "numba-cache"),
             tree_cache_dir=str(tmp_path / "tree-cache"),
             preselect_top_docs=1,
@@ -119,7 +119,7 @@ def test_raptor_builds_summary_layer_with_mock_models(tmp_path: Path) -> None:
         embedding_model=FakeEmbedding(),
         answer_llm=llm,
         config=RAPTORConfig(
-            source_path=str(ROOT / "vendor" / "raptor"),
+            source_path=str(ROOT / "third_party" / "raptor"),
             numba_cache_dir=str(tmp_path / "numba-cache"),
             tiktoken_cache_dir=str(tmp_path / "tiktoken-cache"),
             tree_cache_dir=str(tmp_path / "tree-cache"),
@@ -140,7 +140,7 @@ def test_raptor_builds_summary_layer_with_mock_models(tmp_path: Path) -> None:
 
 def test_raptor_reuses_serialized_tree_cache(tmp_path: Path) -> None:
     config = RAPTORConfig(
-        source_path=str(ROOT / "vendor" / "raptor"),
+        source_path=str(ROOT / "third_party" / "raptor"),
         numba_cache_dir=str(tmp_path / "numba-cache"),
         tree_cache_dir=str(tmp_path / "tree-cache"),
         tree_num_layers=1,
@@ -166,7 +166,7 @@ def test_raptor_reuses_serialized_tree_cache(tmp_path: Path) -> None:
 
 def test_raptor_tree_cache_isolated_by_experiment_namespace(tmp_path: Path) -> None:
     common = {
-        "source_path": str(ROOT / "vendor" / "raptor"),
+        "source_path": str(ROOT / "third_party" / "raptor"),
         "numba_cache_dir": str(tmp_path / "numba-cache"),
         "tree_cache_dir": str(tmp_path / "tree-cache"),
     }

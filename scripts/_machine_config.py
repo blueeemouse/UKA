@@ -203,13 +203,13 @@ def apply_machine_overrides(payload: dict[str, Any], path: Path,
                                if name in stem), None)
                 if policy:
                     config["model"] = models["methods"][policy]
-                elif models.get("llm"):
+                elif models.get("llm") and stem != "memory_r2_vllm":
                     config["model"] = models["llm"]
 
     policy = next((name for name in (services.get("methods", {}) or {})
                    if name in stem), None)
     url_for_stem = (services.get("methods", {}) or {}).get(policy) if policy else None
-    default_url = url_for_stem or services.get("llm_base_url")
+    default_url = url_for_stem or (None if stem == "memory_r2_vllm" else services.get("llm_base_url"))
     if default_url:
         for section_name in ("llm", "answer_llm", "memory_llm"):
             section = payload.get(section_name)

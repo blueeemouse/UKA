@@ -1,7 +1,7 @@
 name: amem_no_link_temporal_docqa
 description: "A-MEM document QA with calibrated no-link dense retrieval and Zep-style temporal annotations."
-class: ragbench.methods.memory.amem_temporal:AMemNoLinkTemporalDocumentQAMethod
-config_class: ragbench.methods.memory.amem_temporal:AMemNoLinkTemporalDocumentQAConfig
+class: ragbench.methods.amem.amem_temporal:AMemNoLinkTemporalDocumentQAMethod
+config_class: ragbench.methods.amem.amem_temporal:AMemNoLinkTemporalDocumentQAConfig
 config:
   # Keep the established A-MEM DocQA answer/retrieval protocol unchanged.
   top_k: 5

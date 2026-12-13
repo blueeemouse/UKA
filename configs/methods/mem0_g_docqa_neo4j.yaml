@@ -1,7 +1,7 @@
 name: mem0_g_docqa_neo4j
 description: Mem0-G document-QA variant with an isolated Neo4j graph runtime.
-class: ragbench.methods.memory.mem0_g_document_qa:Mem0GDocumentQAMethod
-config_class: ragbench.methods.memory.mem0_g_document_qa:Mem0GDocumentQAConfig
+class: ragbench.methods.mem0.mem0_g_document_qa:Mem0GDocumentQAMethod
+config_class: ragbench.methods.mem0.mem0_g_document_qa:Mem0GDocumentQAConfig
 config:
   top_k: 5
   infer: true

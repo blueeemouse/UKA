@@ -15,6 +15,13 @@ does not replace evaluation or make historical configurations portable by
 itself. Runner options such as `--n-samples` and `--output-dir` pass through.
 Use the environment containing that method's dependencies.
 
+Method implementations and dedicated runners are grouped under
+`src/ragbench/methods/<method>/`. DRAG, GraphRAG, RAPTOR and RAT use
+`scripts/_benchmark_runner.py` for dataset loading and the existing benchmark
+pipelines. Document-QA routes for the classic RAG and memory families continue
+to use `scripts/run_rag.py` and `scripts/run_document_qa_memory.py`, respectively.
+Older script and module paths remain as compatibility entry points.
+
 TriviaQA is outside the supported benchmark set: its dataset config, loader,
 and method-specific experiment configs have been removed. Older method notes
 may retain TriviaQA details as historical experiment records.
@@ -58,13 +65,13 @@ The unified command omits these no-op flags. The Qwen3.5 model configuration
 already sets `enable_thinking: false`, so the unified command also omits
 `--disable-thinking`.
 
-Do not substitute the older `memgpt_letta_*` retrieval/workflow configurations:
-those are Letta memory baselines, not the formal MemGPT agent loop. The
-Qwen2.5 agent-loop experiment configs remain available for historical runs,
+The Qwen2.5 agent-loop experiment configs remain available for historical runs,
 but the default unified mapping follows the verified eight-run Qwen3.5 serial
 queue.
 
 ## Other registrations and known gaps
+
+MAGMA and Memory-R2 are registered for LOCOMO, MAB-LME and the six document-QA benchmarks. The conversation routes use their dedicated runners, and document QA uses the shared memory runner with method-specific configs. Memory-R2 requires its trained manager and answer-agent checkpoints and corresponding services; see `method_notes/memory_r2.md`.
 
 The instance scope here is limited to TCR, SSR, RSR, and EFS with its two
 related variants:
@@ -117,7 +124,7 @@ MAB-LME keep their distinct loaders. DRAG uses its official implementation and
 E5 retrieval, RAPTOR uses the vendored upstream tree builder, RAT uses the
 local-evidence iterative pipeline, and GraphRAG uses the Microsoft GraphRAG
 adapter. These routes still require each method's pinned environment and local
-model/data paths. ReAct and ETC are intentionally not entry-point targets.
+model/data paths. ReAct and ETC implementations have been removed from this integration.
 
 The advanced runner retains the recorded corpus lifecycle: DRAG calls the E5
 service at `drag.embedding_url` and keeps a bounded cache keyed by corpus text;

@@ -1,7 +1,7 @@
 name: amem_no_link_temporal_per_query
 description: "TCR direct retrieval with per-question candidate counts from baseline A-MEM traces."
-class: ragbench.methods.memory.amem_temporal:AMemNoLinkTemporalPerQueryMethod
-config_class: ragbench.methods.memory.amem_temporal:AMemNoLinkTemporalPerQueryConfig
+class: ragbench.methods.amem.amem_temporal:AMemNoLinkTemporalPerQueryMethod
+config_class: ragbench.methods.amem.amem_temporal:AMemNoLinkTemporalPerQueryConfig
 config:
   top_k: 10
   retriever_type: dense

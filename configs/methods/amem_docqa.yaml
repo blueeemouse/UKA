@@ -1,7 +1,7 @@
 name: amem_docqa
 description: A-MEM over per-question QA documents; distinct from the conversation-memory adapter.
-class: ragbench.methods.memory.amem_document_qa:AMemDocumentQAMethod
-config_class: ragbench.methods.memory.amem_document_qa:AMemDocumentQAConfig
+class: ragbench.methods.amem.amem_document_qa:AMemDocumentQAMethod
+config_class: ragbench.methods.amem.amem_document_qa:AMemDocumentQAConfig
 config:
   top_k: 5
   retriever_type: dense

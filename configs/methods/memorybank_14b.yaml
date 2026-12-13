@@ -1,6 +1,6 @@
 name: memorybank_14b
 description: MemoryBank memory adapter for conversation-level memory benchmarks (Qwen2.5-14B-Instruct).
-class: ragbench.methods.memory.memorybank:MemoryBankMemoryMethod
+class: ragbench.methods.memorybank.memorybank:MemoryBankMemoryMethod
 config:
   top_k: 10
   method_name: memorybank

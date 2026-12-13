@@ -1,7 +1,7 @@
 name: memory_r2
 description: Memory-R2 LoGo-GRPO-trained external-memory manager (ahmedehabb/Memory-R2).
-class: ragbench.methods.memory.memory_r2:MemoryR2MemoryMethod
-config_class: ragbench.methods.memory.memory_r2:MemoryR2Config
+class: ragbench.methods.memory_r2.memory_r2:MemoryR2MemoryMethod
+config_class: ragbench.methods.memory_r2.memory_r2:MemoryR2Config
 config:
   method_name: memory_r2
   manager_model: ./models/Memory-R2

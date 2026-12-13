@@ -1,7 +1,7 @@
 name: amem_snapshot
 description: Baseline A-MEM reader with optional reusable post-evolution snapshots.
-class: ragbench.methods.memory.amem_no_link_read:AMemSnapshotMethod
-config_class: ragbench.methods.memory.amem_no_link_read:AMemSnapshotConfig
+class: ragbench.methods.amem.amem_no_link_read:AMemSnapshotMethod
+config_class: ragbench.methods.amem.amem_no_link_read:AMemSnapshotConfig
 config:
   top_k: 10
   retriever_type: dense

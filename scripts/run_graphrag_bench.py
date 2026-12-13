@@ -36,7 +36,6 @@ from ragbench.data.loaders.two_wiki_multihop import (
     load_2wiki_multihop,
 )
 from ragbench.llm.local_vllm import LocalVLLMClient
-from ragbench.methods.agentic.react import ReActConfig, ReActRAG
 from ragbench.methods.classic.naive_rag import NaiveRAG, NaiveRAGConfig
 from ragbench.methods.process.adaptive_rag import AdaptiveRAG, AdaptiveRAGConfig
 from ragbench.methods.process.graph_memory_subquery import (
@@ -77,7 +76,6 @@ METHOD_CHOICES = [
     "adaptive_rag",
     "graph_memory_subquery",
     "rat",
-    "react",
 ]
 
 
@@ -116,7 +114,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--max-tokens", type=int, default=DEFAULTS["max_tokens"])
     p.add_argument("--multi-step-max-steps", type=int, default=2)
     p.add_argument("--rat-max-steps", type=int, default=4)
-    p.add_argument("--react-max-steps", type=int, default=6)
     p.add_argument("--device", default=None, help="Embedding device, e.g. cuda or cpu.")
     p.add_argument("--rerank-device", default=None)
     p.add_argument(
@@ -222,12 +219,6 @@ def _disable_reindexing(method: Any) -> None:
 
 def _build_method(args: argparse.Namespace, corpus_docs: list[Any]) -> Any:
     llm = LocalVLLMClient(model=args.llm_model, base_url=args.llm_base_url)
-
-    if args.method == "react":
-        return ReActRAG(
-            llm=llm,
-            config=ReActConfig(max_steps=args.react_max_steps),
-        )
 
     print(f"[2/5] Loading embedding model: {args.embed_model}")
     retriever = DenseRetriever(args.embed_model, device=args.device)
@@ -457,10 +448,6 @@ def main() -> int:
     print(f"      loaded {len(samples)} samples and {len(corpus_docs)} corpus chunks")
 
     method = _build_method(args, corpus_docs)
-    if args.method == "react":
-        print(f"[2/5] Connecting LLM at {args.llm_base_url} (model={args.llm_model})")
-        print("[3/5] ReAct uses local lexical evidence search; no embedding index")
-
     n_label = len(samples)
     run_id = args.run_id or (
         f"{args.method}__{args.subset}__qwen25-7b-instruct__"

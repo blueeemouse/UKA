@@ -1,83 +1,14 @@
-"""Category 3: Memory / persistent state RAG.
+"""Compatibility exports for memory methods, loaded only when requested."""
+from importlib import import_module
 
-Includes: MemGPT/Letta, Mem0, Mem0Graph, Zep, HippoRAG, MemoryBank.
-"""
-from .dummy_memory import DummyMemoryMethod
-from .letta import MemGPTLettaConfig, MemGPTLettaMemoryMethod
-from .amem import AMemConfig, AMemMemoryMethod
-from .amem_temporal import (
-    AMemTemporalConfig,
-    AMemTemporalDocumentQAConfig,
-    AMemTemporalDocumentQAMethod,
-    AMemTemporalMethod,
-    AMemNoLinkTemporalConfig,
-    AMemNoLinkTemporalDocumentQAConfig,
-    AMemNoLinkTemporalDocumentQAMethod,
-    AMemNoLinkTemporalMethod,
-    AMemNoLinkTemporalPerQueryConfig,
-    AMemNoLinkTemporalPerQueryMethod,
-    AMemTemporalAmemPromptConfig,
-    AMemTemporalAmemPromptMethod,
-)
-from .mem0 import Mem0Config, Mem0MemoryMethod
-from .mem0_legacy import Mem0LegacyConfig, Mem0LegacyMemoryMethod
-from .mem0_g import Mem0GConfig, Mem0GMemoryMethod
-from .memorybank import MemoryBankConfig, MemoryBankMemoryMethod
-from .memoryos import MemoryOSConfig, MemoryOSMemoryMethod
-from .memory_r2 import MemoryR2Config, MemoryR2MemoryMethod
-from .magma import MAGMAConfig, MAGMADocumentQAConfig, MAGMADocumentQAMethod, MAGMAMemoryMethod
-from .zep import ZepConfig, ZepMemoryMethod
-from .zep_no_temporal_versioning import ZepNoTemporalVersioningConfig, ZepNoTemporalVersioningMethod
+_EXPORTS = {'DummyMemoryMethod': 'dummy_memory', 'MemGPTLettaConfig': 'letta', 'MemGPTLettaMemoryMethod': 'letta', 'AMemConfig': 'amem', 'AMemMemoryMethod': 'amem', 'AMemTemporalConfig': 'amem_temporal', 'AMemTemporalDocumentQAConfig': 'amem_temporal', 'AMemTemporalDocumentQAMethod': 'amem_temporal', 'AMemTemporalMethod': 'amem_temporal', 'AMemNoLinkTemporalConfig': 'amem_temporal', 'AMemNoLinkTemporalDocumentQAConfig': 'amem_temporal', 'AMemNoLinkTemporalDocumentQAMethod': 'amem_temporal', 'AMemNoLinkTemporalMethod': 'amem_temporal', 'AMemNoLinkTemporalPerQueryConfig': 'amem_temporal', 'AMemNoLinkTemporalPerQueryMethod': 'amem_temporal', 'AMemTemporalAmemPromptConfig': 'amem_temporal', 'AMemTemporalAmemPromptMethod': 'amem_temporal', 'Mem0Config': 'mem0', 'Mem0MemoryMethod': 'mem0', 'Mem0LegacyConfig': 'mem0_legacy', 'Mem0LegacyMemoryMethod': 'mem0_legacy', 'Mem0GConfig': 'mem0_g', 'Mem0GMemoryMethod': 'mem0_g', 'MemoryBankConfig': 'memorybank', 'MemoryBankMemoryMethod': 'memorybank', 'MemoryOSConfig': 'memoryos', 'MemoryOSMemoryMethod': 'memoryos', 'MemoryR2Config': 'memory_r2', 'MemoryR2MemoryMethod': 'memory_r2', 'MAGMAConfig': 'magma', 'MAGMADocumentQAConfig': 'magma', 'MAGMADocumentQAMethod': 'magma', 'MAGMAMemoryMethod': 'magma', 'ZepConfig': 'zep', 'ZepMemoryMethod': 'zep', 'ZepNoTemporalVersioningConfig': 'zep_no_temporal_versioning', 'ZepNoTemporalVersioningMethod': 'zep_no_temporal_versioning', 'MemoChatConfig': 'memochat', 'MemoChatMemoryMethod': 'memochat'}
+__all__ = list(_EXPORTS)
 
-# MemoChat has an optional tiktoken dependency.  Keep importing the lighter
-# memory adapters in method-specific environments that do not install
-# MemoChat's extras (for example the Mem0 environment).
-try:
-    from .memochat import MemoChatConfig, MemoChatMemoryMethod
-    from .memochat_memoryin import MemoChatMemoryInStyleMethod
-except ModuleNotFoundError as exc:
-    if exc.name != "tiktoken":
-        raise
 
-__all__ = [
-    "DummyMemoryMethod",
-    "AMemConfig",
-    "AMemMemoryMethod",
-    "AMemNoLinkTemporalConfig",
-    "AMemNoLinkTemporalMethod",
-    "AMemNoLinkTemporalPerQueryConfig",
-    "AMemNoLinkTemporalPerQueryMethod",
-    "AMemTemporalAmemPromptConfig",
-    "AMemTemporalAmemPromptMethod",
-    "AMemNoLinkTemporalDocumentQAConfig",
-    "AMemNoLinkTemporalDocumentQAMethod",
-    "AMemTemporalConfig",
-    "AMemTemporalMethod",
-    "AMemTemporalDocumentQAConfig",
-    "AMemTemporalDocumentQAMethod",
-    "Mem0Config",
-    "Mem0MemoryMethod",
-    "Mem0LegacyConfig",
-    "Mem0LegacyMemoryMethod",
-    "Mem0GConfig",
-    "Mem0GMemoryMethod",
-    "MemoryBankConfig",
-    "MemoryBankMemoryMethod",
-    "MemoryOSConfig",
-    "MemoryOSMemoryMethod",
-    "MemoryR2Config",
-    "MemoryR2MemoryMethod",
-    "MAGMAConfig",
-    "MAGMAMemoryMethod",
-    "MAGMADocumentQAConfig",
-    "MAGMADocumentQAMethod",
-    "ZepConfig",
-    "ZepMemoryMethod",
-    "ZepNoTemporalVersioningConfig",
-    "ZepNoTemporalVersioningMethod",
-    "MemGPTLettaConfig",
-    "MemGPTLettaMemoryMethod",
-]
-
-if "MemoChatMemoryMethod" in globals():
-    __all__.extend(["MemoChatConfig", "MemoChatMemoryMethod", "MemoChatMemoryInStyleMethod"])
+def __getattr__(name):
+    module = _EXPORTS.get(name)
+    if module is None:
+        raise AttributeError(name)
+    value = getattr(import_module(f"{__name__}.{module}"), name)
+    globals()[name] = value
+    return value
