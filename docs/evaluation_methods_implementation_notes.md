@@ -1,6 +1,6 @@
 # LLM-KnowledgeArena 评测方法实现说明
 
-> 历史记录：文中提及的 `scripts/run_graphrag_bench.py` 和 `scripts/run_frames_bench.py` 已从当前整合版移除；当前实验请使用 `run.py`。
+> 历史记录：文中提及的 `scripts/run_graphrag_bench.py`、`scripts/run_frames_bench.py` 和旧版 `scripts/run_graphrag_eval.py` 已从当前整合版移除；当前实验请使用 `run.py`。
 
 本文档记录了历史 runner 的实现方式；其中 IRCoT 已从当前整合代码中移除，不再是可运行方法。TriviaQA 也已从当前代码、配置和 loader 中移除。当前支持组合以 `run.py --list` 为准。历史实验队列命令归档在 [`experiment_launcher_archive.md`](experiment_launcher_archive.md)。
 

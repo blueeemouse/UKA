@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 from scripts.graphrag_i11 import (read_retained_entities, record_groups, record_text,
     DenseRecordIndex, DirectRecordContext, calibrate_candidate_budgets)
-from scripts.graphrag_local_query import serialize_context
+from ragbench.methods.graphrag.graphrag_local_query import serialize_context
 
 
 def snapshot_hashes(workspace):

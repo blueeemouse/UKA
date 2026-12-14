@@ -4,6 +4,31 @@
 
 本文记录整个仓库整理过程中尚待确认的设计、复现与工程问题。以下先记录 InstructRAG / EFS 相关发现；后续问题继续追加。
 
+> 下列较早条目保留当时的调查记录，其中路径和“当前”状态可能已经变化；以本节和现行代码为准。
+
+## 2026-12-14：整合调整与真实模型待验证清单
+
+### 已完成的结构调整
+
+- 方法入口统一为 `run_<method>_<benchmark>.py`；DocQA、LoCoMo、MAB-LME 和覆盖多个 benchmark 的入口按用途命名。`run.py` 登记 32 个方法/实例名、232 个组合，其中四个 TCR 配置只登记两个 memory benchmark，符合当前论文范围。
+- MAGMA 的 LoCoMo/MAB-LME 入口和 StepSearch 的 memory 入口各自构造对应方法，再调用 `run_memory_benchmark`；不再转发到 A-Mem/Search-R1 的 runner。TCR 四个配置及 RSR/RSR-Truncate 的会话入口也分别在各自目录编排运行，并继续复用已有方法实现。
+- 删除旧 GraphRAG 评测、参考、恢复与仅针对旧参考入口的测试；当前 GraphRAG 实际使用的 Local 查询适配器迁到 `src/ragbench/methods/graphrag/graphrag_local_query.py`。
+- 本地 embedding API 只保留 `scripts/serve_openai_embeddings.py`，采用原 memory 版本的输出方式，同时提供 `/health`、`/v1/models` 和 `/v1/embeddings`。GraphRAG 支持 `services.graphrag_embedding_base_url` 和 `--embedding-base-url`，与 Zep/Letta 可配置为同一个本地服务。
+- InstructRAG 系列使用共享 benchmark 加载入口，不再依赖独立的 `instructrag_suite.py`；旧的固定样本数检查、问题重编号和独立 manifest 已移除。LoCoMo 和 MAB-LME 的会话级与问题级数据形态仍分别保留。
+- MemoryBank-SC、已废弃的 Zep 实例、Recall@K 评测代码、旧分类兼容模块与已排除 benchmark 的相关实现已清理。RAPTOR 的旧远程 embedding 客户端已移除，当前入口直接加载本地 embedding 模型。
+
+### 真实 LLM / 服务测试前需核对
+
+1. **依赖来源与 submodule**：当前工作区六个 submodule（A-Mem、Graphiti、Letta、MAGMA、Mem0、Mem0-G）尚未初始化。`/home/lhz/code/LLM-KnowledgeArena` 中六者 HEAD 与本仓库 gitlink 一致，但远端是否都能获取固定提交尚未联网验证；MAGMA 的 `/home` checkout 当前为 detached HEAD，本地原始远端跟踪分支未包含该提交，本仓库配置的是另一个 fork。初始化前核对远端与必要 patch，避免误用其他 checkout。先前用户要求暂不改变现有 Zep 环境的 Graphiti 指向。
+2. **MAGMA、StepSearch、TCR、RSR 入口**：对 LoCoMo 和 MAB-LME 各用一小份样本、对应真实依赖和模型运行，核对方法构造、prepare、检索、答案、trace、输出路径及 checkpoint/快照参数；与旧 runner 的同配置输出对照。代码层模拟测试通过不代表真实调用通过。
+3. **GraphRAG、Zep、Letta embedding**：启动同一个本地 embedding 服务，核对 `/v1/models` 和 `/v1/embeddings`、模型维度及各自 URL，再分别做小样本端到端运行。GraphRAG 查询适配器已迁移，需检查索引、Local Search 与构建/查询时 embedding 一致性。保留的参考评测脚本已删除，不能再用其旧命令验证。
+4. **InstructRAG 和变体**：使用有 `bm25s` 与方法原始依赖的环境核对八个 benchmark 的数据、BM25 检索和 prompt；特别关注移除旧 suite 后问题 ID 和默认样本数量的变化。历史 IR-FR/EFS 配对请求缓存未迁移，独立运行不能宣称与配对执行完全相同。
+5. **Memory-R2 与 agentic RAG**：Memory-R2 需要部署匹配的 manager/answer checkpoint；ReasonRAG、Search-R1、StepSearch 使用各自的专门权重及配置。检查服务模型、tokenizer、checkpoint 和实际请求，不能只替换通用 LLM 地址。
+6. **经典 RAG HotpotQA provenance**：当前工作区有对 `docs/main_table_methods_provenance.json` 的独立删除变动，而四个经典 RAG 的 HotpotQA 配置默认选择 `retrieval_mode: reuse` 并引用该文件；若删除保留，默认复用会失败。待确认是否改为新鲜检索或恢复必要 provenance，切勿将路径存在测试视为运行验证。
+7. **InstructRAG 模型/服务与其它第三方路径**：确认示例配置、demos、模型地址以及 DRAG、GraphRAG 的第三方目录均指向实际可用位置；`third_party/Debate-Augmented-RAG` 和 `third_party/MS-GraphRAG` 在当前工作区默认路径下不存在，可通过机器配置核实实际路径。
+
+上述测试不得覆盖历史结果；按用户要求，正式长时间实验需另行明确指示。
+
 ## InstructRAG / EFS：已核对的历史行为
 
 - 论文分类：InstructRAG baseline 属于 non-agentic RAG；IR-PR、IR-FR 和 EFS
@@ -45,7 +70,7 @@
 ## InstructRAG / EFS：待讨论
 
 1. **数据共享接口。** 基线与实例原则上共享样本、语料及检索范围。现有
-   `src/ragbench/data/instructrag_suite.py` 是迁移中的适配层，复用既有 loader，
+   历史 `src/ragbench/data/instructrag_suite.py` 曾是迁移中的适配层（现已删除），复用既有 loader，
    负责样本选择、语料范围、corpus hash 等元数据；最终应核对如何并入共享
    benchmark 层，避免另一套方法专属数据流程。LoCoMo、MAB-LME、NQ-REAR、
    HotpotQA 的全量问题 ID、问题、答案和语料 hash 已与历史入口核对一致；

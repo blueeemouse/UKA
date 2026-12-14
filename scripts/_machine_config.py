@@ -229,6 +229,7 @@ def apply_machine_overrides(payload: dict[str, Any], path: Path,
     service_keys = {
         "memory_llm_base_url": services.get("memory_llm_base_url"),
         "memory_embedding_base_url": services.get("memory_embedding_base_url"),
+        "embedding_base_url": services.get("graphrag_embedding_base_url"),
         "letta_base_url": services.get("letta_base_url"),
         "embedding_url": services.get("drag_embedding_url"),
         "drag_embedding_url": services.get("drag_embedding_url"),

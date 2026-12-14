@@ -110,7 +110,7 @@ def test_local_settings_follow_main_prompt_and_lcc_default(tmp_path: Path):
 
 
 def test_official_local_query_uses_main_query_adapter(tmp_path: Path, monkeypatch):
-    import scripts.graphrag_local_query as local_query
+    import ragbench.methods.graphrag.graphrag_local_query as local_query
 
     prompt = tmp_path / "prompts" / "graphrag_short_answer.txt"
     prompt.parent.mkdir()

@@ -1,5 +1,7 @@
 # I11: GraphRAG No-Graph-Expansion
 
+> Historical note: the old GraphRAG reference/evaluation scripts mentioned below were removed; the current method uses its own query adapter.
+
 ## Status
 
 Prototype implemented as a separate Local-query context-builder path; the
@@ -71,7 +73,7 @@ retrieval over the same indexed record types?
 
 The main configuration uses `query_method: local`. The adapter invokes the
 installed Microsoft GraphRAG Local engine through
-`scripts/graphrag_local_query.py`. Its Local context builder first maps the
+`src/ragbench/methods/graphrag/graphrag_local_query.py`. Its Local context builder first maps the
 question to entity seeds using entity-description embeddings, then uses those
 seeds to obtain incident relationships, entity-associated text units, and
 entity-associated community reports before fitting context to source-specific
@@ -155,7 +157,7 @@ new record type.
 ## Implementation boundary
 
 The dedicated `_NoGraphExpansionContextBuilder` is constructed in
-`scripts/graphrag_local_query.py`, where the official Local engine is assembled.
+`src/ragbench/methods/graphrag/graphrag_local_query.py`, where the official Local engine is assembled.
 The `no_graph_expansion: true` method configuration selects it while retaining
 the official Local answer engine, prompt, tokenizer, entity-seed lookup, and
 context budgets. It directly ranks relationships, text units, and community

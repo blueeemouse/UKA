@@ -831,7 +831,7 @@ class MicrosoftGraphRAG(RAGMethod):
             raise RuntimeError("The migrated official API path currently supports Local queries only")
         if str(REPO_ROOT) not in sys.path:
             sys.path.insert(0, str(REPO_ROOT))
-        from scripts.graphrag_local_query import query_local, serialize_context
+        from ragbench.methods.graphrag.graphrag_local_query import query_local, serialize_context
 
         meter = self._usage_meter
         before = meter.snapshot("inference") if meter is not None else None

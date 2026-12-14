@@ -27,7 +27,8 @@ the method directories under `ragbench.methods`.
 
 Mem0-G, RSR, SSR and TCR have their own method directories and reuse their
 parent methods where appropriate. IR-PR, IR-FR and EFS each select their own
-entry point while sharing the InstructRAG suite and reader. Some methods keep
+entry point while sharing the InstructRAG suite and reader. TCR/RSR and MAGMA have method-specific conversation runners; StepSearch has
+a dedicated runner for both conversation benchmarks. Some methods keep
 one benchmark-aware runner when it already handles their supported datasets;
 others retain separate conversation and document-QA entry points.
 
@@ -177,7 +178,7 @@ its own loader. Existing registered MAB-LME routes resolve that dataset YAML
 through the configured loader or the shared conversation-loader helper.
 
 InstructRAG baseline and IR-PR/IR-FR/EFS currently run independently through
-`run_instructrag_instances.py`; this does not reproduce the historical paired
+`run_instructrag.py`; this does not reproduce the historical paired
 IR-FR/EFS same-request cache. Whether paired execution and request caching
 should be exposed as an optional mode remains open. See
 `docs/instructrag_suite.md` and `docs/repository_cleanup_questions.md` for the

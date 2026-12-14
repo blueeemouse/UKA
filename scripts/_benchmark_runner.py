@@ -124,6 +124,7 @@ def main(method_name: str, build: Callable, *, select_model: Callable | None = N
     parser.add_argument("--llm-model")
     parser.add_argument("--llm-base-url")
     parser.add_argument("--embed-model")
+    parser.add_argument("--embedding-base-url", help="GraphRAG embedding API base URL")
     parser.add_argument("--drag-embedding-url")
     parser.add_argument("--device")
     parser.add_argument("--output-dir")
@@ -136,6 +137,10 @@ def main(method_name: str, build: Callable, *, select_model: Callable | None = N
     base_url = args.llm_base_url or config["llm"]["base_url"]
     if args.embed_model:
         config["embedding"]["model_name_or_path"] = args.embed_model
+    if args.embedding_base_url:
+        if method_name != "graphrag":
+            parser.error("--embedding-base-url is supported by GraphRAG")
+        config["graphrag"]["embedding_base_url"] = args.embedding_base_url
     if args.drag_embedding_url:
         config["drag"]["embedding_url"] = args.drag_embedding_url
     if args.device:

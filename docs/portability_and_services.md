@@ -40,7 +40,7 @@ and corpus scope in the experiment.
 | `services.llm_base_url` | General OpenAI-compatible LLM endpoint. |
 | `services.methods.<method>` | Dedicated endpoint for a separately served ReasonRAG, Search-R1, or StepSearch policy. |
 | `services.config_overrides` | Per-method database or service fields, keyed by config path relative to `configs/`. |
-| `services.drag_embedding_url`, `memory_embedding_base_url`, `letta_base_url` | DRAG E5, memory embedding, and Letta REST endpoints. |
+| `services.drag_embedding_url`, `graphrag_embedding_base_url`, `memory_embedding_base_url`, `letta_base_url` | DRAG E5, GraphRAG embedding, memory embedding, and Letta REST endpoints. |
 | `devices.embedding`, `devices.reranker`, `devices.method` | Local compute device for dense retrieval, MemoryBank embeddings, CrossEncoder, or a method-specific local component (`cpu`, `cuda:0`, etc.). These do not select GPUs on a remote LLM server. |
 | `artifacts.tiktoken_cache_dir`, `raptor_cache_dir`, `raptor_numba_cache_dir`, `raptor_manifests`, `hf_cache_dir`, `graphrag_workspace_root`, `memory_state_dir`, `nltk_data_dir` | Local tokenizer downloads, reusable indexes, trees, workspaces, Hugging Face cache, and memory state. Relative values use the output root, except `hf_cache_dir`, which uses the model root. |
 | `paths.method_repos`, `graphrag_prompt_dir` | External method checkout and GraphRAG prompt directory. |
@@ -84,12 +84,24 @@ availability, or install dependencies.
 
 DRAG requires the E5 embedding HTTP service at `services.drag_embedding_url`.
 GraphRAG requires its method environment and reachable LLM/embedding endpoints;
-indexing writes to `artifacts.graphrag_workspace_root`. RAPTOR uses embedding
-and LLM endpoints and either loads a compatible tree from the configured
+indexing writes to `artifacts.graphrag_workspace_root`. RAPTOR loads its embedding
+model locally, uses an LLM endpoint, and either loads a compatible tree from the configured
 manifest/cache or builds a tree under `artifacts.raptor_cache_dir`. RAT uses the
 LLM endpoint and local embedding device; its retrieval loop runs inside the
 benchmark runner. Setup and protocol details remain in the corresponding
 `docs/method_notes/*.md` files and `envs/README.md`.
+
+GraphRAG, Zep and Letta can share the local OpenAI-compatible embedding service.
+Start it separately with a local SentenceTransformer model, for example:
+
+```bash
+python scripts/serve_openai_embeddings.py --model /path/to/all-MiniLM-L6-v2 --host 127.0.0.1 --port 7999 --device cuda:0
+```
+
+Set `services.graphrag_embedding_base_url` and
+`services.memory_embedding_base_url` to its `/v1` endpoint. GraphRAG also
+accepts `--embedding-base-url` through `run.py`. The service exposes `/health`,
+`/v1/models`, and `/v1/embeddings`; it does not itself start the benchmark.
 
 ## MemGPT / Letta and Docker
 

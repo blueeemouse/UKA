@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from scripts.graphrag_local_query import _direct_rank, _direct_relationship_context
+from ragbench.methods.graphrag.graphrag_local_query import _direct_rank, _direct_relationship_context
 
 
 class _WhitespaceTokenizer:
