@@ -2,7 +2,7 @@ from pathlib import Path
 
 from ragbench.core.types import Document, Query, Sample
 from ragbench.llm.base import LLMResponse
-from ragbench.methods.structure.graphrag_ms import (
+from ragbench.methods.graphrag.graphrag_ms import (
     GraphRAGConfig,
     GraphRAGContext,
     MicrosoftGraphRAG,

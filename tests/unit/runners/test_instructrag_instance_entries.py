@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ragbench.methods.instructrag import run_instructrag_instances as suite
+from ragbench.methods.instructrag import run_instructrag as suite
 
 
 @pytest.mark.parametrize('name,variant', [('ir_pr', 'i05'), ('ir_fr', 'i06'), ('efs', 'i07')])
@@ -16,7 +16,7 @@ def test_instance_passes_own_factory_to_shared_suite(name, variant, monkeypatch)
     monkeypatch.setitem(sys.modules, backend.__name__, backend)
     shared = MagicMock(return_value=0)
     monkeypatch.setattr(suite, 'main', shared)
-    entry = importlib.import_module(f'ragbench.methods.{name}.runner')
+    entry = importlib.import_module(f'ragbench.methods.{name}.run_{name}')
     assert entry.main(['--help']) == 0
     kwargs = shared.call_args.kwargs
     assert kwargs['selected_instance'] == variant

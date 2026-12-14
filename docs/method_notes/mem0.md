@@ -30,7 +30,7 @@ third_party/mem0
 第一版主要通过本框架 adapter 接入：
 
 ```text
-src/ragbench/methods/memory/mem0.py
+src/ragbench/methods/mem0/mem0.py
 ```
 
 adapter 负责把本框架的 `Sample` / `Query` / `Answer` / `Trace` 映射到 mem0 SDK 的 `Memory.add`、`Memory.search` 和 `memory.llm.generate_response`。

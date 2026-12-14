@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ragbench.core.types import Query, Sample
-from ragbench.methods.memory.mem0_g import Mem0GConfig, Mem0GMemoryMethod
+from ragbench.methods.mem0_g.mem0_g import Mem0GConfig, Mem0GMemoryMethod
 
 
 class _AnswerLLM:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ragbench.core.types import Document
-from ragbench.methods.memory.amem import fit_amem_answer_prompt
+from ragbench.methods.amem.amem import fit_amem_answer_prompt
 
 
 class CharacterTokenizer:

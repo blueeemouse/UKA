@@ -3,7 +3,7 @@
 ## 适配边界
 
 `letta_docqa` 是独立于 conversation Letta adapter 的 QA 变体，不修改
-`src/ragbench/methods/memory/letta.py` 的既有路径。
+`src/ragbench/methods/memgpt/letta.py` 的既有路径。
 
 每个 QA sample 创建一个 sample-local Letta agent；每个非空 source document
 写入一条 archival memory passage：

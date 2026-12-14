@@ -37,8 +37,8 @@
 
 本任务只涉及这些文件：
 
-- `src/ragbench/methods/memory/letta.py`
-- `src/ragbench/methods/memory/letta_document_qa.py`
+- `src/ragbench/methods/memgpt/letta.py`
+- `src/ragbench/methods/memgpt/letta_document_qa.py`
 - `configs/methods/memgpt_letta.yaml`、`memgpt_letta_14b.yaml`、`letta_retrieval.yaml`
 - `configs/experiments/memgpt_letta_locomo_llama3_70b_instruct.yaml`、`memgpt_letta_mab_lme.yaml`、`memgpt_letta_mab_lme_llama3_70b_instruct.yaml`、`memgpt_letta_workflow_locomo.yaml`、`memgpt_letta_workflow_longmemeval.yaml`
 - `tests/unit/test_methods/test_letta_paper_alignment.py`、`test_letta_method_identity.py`
@@ -153,8 +153,8 @@ docqa 的 `retrieval_score_mode` 默认是否仍为 `letta`（即 score 仍是 0
   `test_raptor.py`（缺 `tiktoken`）在本 venv 是**既有**失败，不属于本次改动；请独立确认它们在改动前也失败。
 - **R6** `ruff`：
   ```
-  .venv/bin/ruff check src/ragbench/methods/memory/letta.py \
-    src/ragbench/methods/memory/letta_document_qa.py \
+  .venv/bin/ruff check src/ragbench/methods/memgpt/letta.py \
+    src/ragbench/methods/memgpt/letta_document_qa.py \
     tests/unit/test_methods/test_letta_paper_alignment.py \
     tests/unit/test_methods/test_letta_method_identity.py
   ```

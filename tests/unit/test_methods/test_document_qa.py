@@ -1,10 +1,10 @@
-from ragbench.methods.memory.document_qa import (
+from ragbench.methods.common.document_qa import (
     MSRS_STORY_AGENT_LOOP_USER_PREFIX,
     MSRS_STORY_ANSWER_PROMPT,
     MSRS_STORY_ANSWER_SYSTEM_PROMPT,
     apply_msrs_story_answer_profile,
 )
-from ragbench.methods.memory.letta_document_qa import LettaDocumentQAMethod
+from ragbench.methods.memgpt.letta_document_qa import LettaDocumentQAMethod
 
 
 def test_msrs_story_answer_profile_sets_long_form_prompt_and_budget():

@@ -70,7 +70,7 @@ def _supporting_titles(raw_supporting_facts: Any) -> list[str]:
     return titles
 
 
-def load_twowiki(parquet_path: str | Path, n_samples: int | None = None) -> list[Sample]:
+def load_twowiki(parquet_path: str | Path, n_samples: int | None = None, *, split: str = "dev") -> list[Sample]:
     """Load scored 2Wiki rows with their local paragraph corpus.
 
     ``parquet_path`` should point at the development split for scored runs: the
@@ -97,7 +97,7 @@ def load_twowiki(parquet_path: str | Path, n_samples: int | None = None) -> list
                 context_docs=_context_docs(qid, row.get("context")),
                 metadata={
                     "dataset": "2wikimultihopqa",
-                    "split": "dev",
+                    "split": split,
                     "type": question_type,
                     "level": question_type,
                     "evidences": _parse_json_array(row.get("evidences")),
@@ -105,3 +105,13 @@ def load_twowiki(parquet_path: str | Path, n_samples: int | None = None) -> list
             )
         )
     return samples
+
+
+DEFAULT_ROOT = Path("./data/benchmark/2WikiMultihopQA")
+DEFAULT_SPLIT = "dev"
+
+
+def load_2wiki_multihop(root: str | Path = DEFAULT_ROOT, split: str = DEFAULT_SPLIT,
+                        n_samples: int | None = None) -> list[Sample]:
+    """Load a named split using the common question-local 2Wiki loader."""
+    return load_twowiki(Path(root) / f"{split}.parquet", n_samples=n_samples, split=split)

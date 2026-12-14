@@ -6,7 +6,7 @@ import numpy as np
 
 from ragbench.core.types import Document, Query, Sample
 from ragbench.llm.base import LLMClient, LLMResponse
-from ragbench.methods.structure.raptor import (
+from ragbench.methods.raptor.raptor import (
     RAPTOR,
     RAPTORConfig,
     RAPTORSourceRead,

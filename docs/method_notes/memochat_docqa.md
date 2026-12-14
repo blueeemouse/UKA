@@ -23,7 +23,7 @@ selection、fallback retrieval 和 recent evidence 都可以作用于一题的 r
   Input、timestamps 或 dialog IDs。
 - `retrieved_docs` 仍记录 topic summary、topic documents、recent documents，并保留 `source_ids` provenance。
 
-不修改 `src/ragbench/methods/memory/memochat.py`，不修改第三方代码。
+不修改 `src/ragbench/methods/memochat/memochat.py`，不修改第三方代码。
 
 ## 参数与长度
 

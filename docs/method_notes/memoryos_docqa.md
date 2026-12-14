@@ -5,7 +5,7 @@
 
 ## 实现与隔离
 
-- 实现：`src/ragbench/methods/memory/memoryos_document_qa.py:MemoryOSDocumentQAMethod`；
+- 实现：`src/ragbench/methods/memoryos/memoryos_document_qa.py:MemoryOSDocumentQAMethod`；
 - 配置：`configs/methods/memoryos_docqa.yaml`；
 - runner：`scripts/run_document_qa_memory.py`。
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ragbench.core.types import Document, Query, Sample
 from ragbench.llm.base import LLMClient, LLMResponse
-from ragbench.methods.agentic.search_r1 import (
+from ragbench.methods.search_r1.search_r1 import (
     SearchR1Config,
     SearchR1RAG,
     extract_answer,

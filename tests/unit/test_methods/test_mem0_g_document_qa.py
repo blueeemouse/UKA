@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from ragbench.core.types import Document, Query, Sample
 from ragbench.llm.base import LLMResponse
-from ragbench.methods.memory.mem0_g_document_qa import (
+from ragbench.methods.mem0_g.mem0_g_document_qa import (
     Mem0GDocumentQAConfig,
     Mem0GDocumentQAMethod,
 )

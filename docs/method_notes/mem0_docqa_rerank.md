@@ -18,7 +18,7 @@
 
 ## 实现和复用边界
 
-- 方法：`src/ragbench/methods/memory/mem0_rerank_document_qa.py:Mem0RerankDocumentQAMethod`
+- 方法：`src/ragbench/methods/rsr/mem0_rerank_document_qa.py:Mem0RerankDocumentQAMethod`
 - 配置：`configs/methods/mem0_docqa_rerank.yaml`
 - reranker：已有 `CrossEncoderReranker`，默认模型为 `/raid5/zhiyangli/model/bge-reranker-v2-m3`。
 - 现有 NQ-REAR、GraphRAG-Bench Medical、GraphRAG-Bench Novel、MSRS-Story 的 `mem0_docqa` snapshots 均可直接以 `state_mode: load` 复用。新方法的 run identity 为 `mem0_docqa_rerank`，但 `storage_method_name: mem0_docqa` 固定读取旧 FAISS collection 和 manifest；query 的 `candidate_top_k` 和 rerank 不参与 snapshot 完整性校验。

@@ -27,24 +27,12 @@ if str(SRC) not in sys.path:
 
 from ragbench.core.types import Sample
 from ragbench.data.loaders.nq_rear import load_nq_rear
-from ragbench.data.loaders.bamboogle import (
-    DEFAULT_PARQUET as DEFAULT_BAMBOOGLE_PARQUET,
-    load_bamboogle,
-)
-from ragbench.data.loaders.frames import (
-    DEFAULT_ROOT as DEFAULT_FRAMES_ROOT,
-    load_frames,
-)
 from ragbench.data.loaders.graphrag_bench import (
     DEFAULT_ROOT as DEFAULT_GRAPHRAG_BENCH_ROOT,
     load_graphrag_bench,
 )
-from ragbench.data.loaders.multihoprag import (
-    DEFAULT_ROOT as DEFAULT_MULTIHOPRAG_ROOT,
-    load_multihoprag,
-)
 from ragbench.data.loaders.hotpotqa import load_hotpotqa
-from ragbench.data.loaders.two_wiki_multihop import (
+from ragbench.data.loaders.twowiki import (
     DEFAULT_ROOT as DEFAULT_2WIKI_ROOT,
     load_2wiki_multihop,
 )
@@ -53,12 +41,8 @@ from ragbench.metrics.em_f1 import aggregate, best_score
 
 DEFAULTS = {
     "hotpotqa_parquet": "/raid5/zhiyangli/benchmark/HotpotQA/distractor/validation-00000-of-00001.parquet",
-    "bamboogle_parquet": str(DEFAULT_BAMBOOGLE_PARQUET),
     "graphrag_bench_root": str(DEFAULT_GRAPHRAG_BENCH_ROOT),
-    "multihoprag_root": str(DEFAULT_MULTIHOPRAG_ROOT),
     "two_wiki_root": str(DEFAULT_2WIKI_ROOT),
-    "frames_root": str(DEFAULT_FRAMES_ROOT),
-    "frames_article_cache": str(DEFAULT_FRAMES_ROOT / "wiki_articles.jsonl"),
     "llm_base_url": "http://localhost:8001/v1",
     "llm_model": "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct",
     "embed_base_url": "http://localhost:8003/v1",
@@ -100,8 +84,6 @@ def parse_args() -> argparse.Namespace:
         "--dataset",
         choices=[
             "hotpotqa",
-            "bamboogle",
-            "frames",
             "graphrag-bench-medical",
             "graphrag-bench-novel",
             "graphrag_bench_medical",
@@ -110,18 +92,13 @@ def parse_args() -> argparse.Namespace:
             "2wiki",
             "two_wiki_multihopqa",
             "2wiki-multihopqa",
-            "multihoprag",
         ],
         required=True,
     )
     parser.add_argument("--parquet", default=None)
     parser.add_argument("--graphrag-bench-root", default=DEFAULTS["graphrag_bench_root"])
-    parser.add_argument("--multihoprag-root", default=DEFAULTS["multihoprag_root"])
     parser.add_argument("--two-wiki-root", default=DEFAULTS["two_wiki_root"])
     parser.add_argument("--split", default="dev", help="Dataset split for split-based benchmark loaders.")
-    parser.add_argument("--frames-root", default=DEFAULTS["frames_root"])
-    parser.add_argument("--frames-article-cache", default=DEFAULTS["frames_article_cache"])
-    parser.add_argument("--skip-missing-articles", action="store_true")
     parser.add_argument("--n", type=int, default=DEFAULTS["n"])
     parser.add_argument("--llm-base-url", default=DEFAULTS["llm_base_url"])
     parser.add_argument("--llm-model", default=DEFAULTS["llm_model"])
@@ -179,10 +156,6 @@ def _is_2wiki(dataset: str) -> bool:
     return dataset.replace("_", "-") in {"2wikimultihopqa", "2wiki", "2wiki-multihopqa", "two-wiki-multihopqa"}
 
 
-def _is_multihoprag(dataset: str) -> bool:
-    return dataset.replace("_", "-") in {"multihoprag", "multihop-rag"}
-
-
 def _load_samples(args: argparse.Namespace) -> tuple[list[Sample], str]:
     n_samples = None if args.n < 0 else args.n
     if args.dataset == "nq-rear":
@@ -210,33 +183,7 @@ def _load_samples(args: argparse.Namespace) -> tuple[list[Sample], str]:
             str(Path(args.two_wiki_root) / f"{args.split}.parquet"),
         )
 
-    if args.dataset == "frames":
-        return (
-            load_frames(
-                args.frames_root,
-                n_samples=n_samples,
-                article_cache=args.frames_article_cache,
-                skip_missing_articles=args.skip_missing_articles,
-            ),
-            str(Path(args.frames_root) / "test.tsv"),
-        )
-
-    if _is_multihoprag(args.dataset):
-        return (
-            load_multihoprag(
-                args.multihoprag_root,
-                n_samples=n_samples,
-                max_chars=args.chunk_size * 3,
-                overlap_chars=args.chunk_overlap * 3,
-            ),
-            str(Path(args.multihoprag_root) / "MultiHopRAG.json"),
-        )
-
     parquet = args.parquet
-    if args.dataset == "bamboogle":
-        parquet = parquet or DEFAULTS["bamboogle_parquet"]
-        return load_bamboogle(parquet, n_samples=n_samples), parquet
-
     if args.dataset == "hotpotqa":
         parquet = parquet or DEFAULTS["hotpotqa_parquet"]
         return load_hotpotqa(parquet, n_samples=n_samples), parquet
@@ -251,9 +198,8 @@ def _safe_name(text: str, fallback: str) -> str:
 def _sample_documents(samples: list[Sample], dataset: str) -> list[dict[str, Any]]:
     seen: set[str] = set()
     dedupe = (
-        dataset in {"hotpotqa", "frames"}
+        dataset == "hotpotqa"
         or _is_2wiki(dataset)
-        or _is_multihoprag(dataset)
         or dataset == "nq-rear"
         or _graphrag_bench_subset(dataset) is not None
     )
@@ -444,9 +390,6 @@ def _settings(args: argparse.Namespace) -> dict[str, Any]:
             "generate_text_embeddings",
         ]
         settings["embed_text"]["names"] = ["text_unit_text", "entity_description"]
-    if args.dataset == "bamboogle":
-        settings["prune_graph"]["min_node_freq"] = 1
-        settings["prune_graph"]["min_node_degree"] = 0
     return settings
 
 

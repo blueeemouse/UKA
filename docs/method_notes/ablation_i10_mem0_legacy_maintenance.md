@@ -50,7 +50,7 @@ new messages
 
 这里需要区分“框架 answer prompt”和“Mem0 内部维护 prompt”：
 
-- 最终回答使用 [`src/ragbench/methods/memory/mem0.py`](../../src/ragbench/methods/memory/mem0.py) 中的 `DEFAULT_ANSWER_PROMPT`。legacy 子类直接继承它，因此 legacy baseline、legacy `infer=false` 和原有当前 Mem0 adapter 的 answer prompt 完全相同。该 prompt 是项目原有的 LoCoMo/双 speaker prompt，不是 SDK 内置的通用 `MEMORY_ANSWER_PROMPT`；这保持了既有实验的 answer 阶段不变。
+- 最终回答使用 [`src/ragbench/methods/mem0/mem0.py`](../../src/ragbench/methods/mem0/mem0.py) 中的 `DEFAULT_ANSWER_PROMPT`。legacy 子类直接继承它，因此 legacy baseline、legacy `infer=false` 和原有当前 Mem0 adapter 的 answer prompt 完全相同。该 prompt 是项目原有的 LoCoMo/双 speaker prompt，不是 SDK 内置的通用 `MEMORY_ANSWER_PROMPT`；这保持了既有实验的 answer 阶段不变。
 - legacy `infer=true` 使用官方 commit 中的 `USER_MEMORY_EXTRACTION_PROMPT`、`DEFAULT_UPDATE_MEMORY_PROMPT` 和 `get_update_memory_messages()`。`third_party/mem0-legacy/mem0/configs/prompts.py` 的前 459 行与当前 submodule 中对应的旧 prompt 区域一致；当前 V3 追加的 `ADDITIVE_EXTRACTION_PROMPT` 不会被 legacy runtime 调用。
 - legacy `infer=false` 不调用任何 extraction/update prompt，而是把非 system message 原文直接写入向量库。因此不存在需要与 baseline 对齐的内部 prompt；两组仍共享同一个 answer prompt。
 

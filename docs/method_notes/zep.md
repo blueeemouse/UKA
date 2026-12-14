@@ -27,7 +27,7 @@ Zep 使用 Graphiti 构建**时序知识图谱**（temporal knowledge graph）�
 
 ## Adapter 入口
 
-`src/ragbench/methods/memory/zep.py:ZepMemoryMethod`
+`src/ragbench/methods/zep/zep.py:ZepMemoryMethod`
 
 ### 配置参数 (`ZepConfig`)
 
@@ -70,7 +70,7 @@ episode ingest（`add_episode_call_count=0`），只执行检索和回答。这�
 适合固定 graph 的 reader/QA 对照，不适合 I08/I09：两者的干预点位于新
 episode 写入时的冲突失效处理，必须 fresh ingest 才能触发 hook。
 
-Extraction LLM 使用 `RobustOpenAIGenericClient`（`src/ragbench/methods/memory/_robust_openai_client.py`），继承自 `OpenAIGenericClient`，增加了：
+Extraction LLM 使用 `RobustOpenAIGenericClient`（`src/ragbench/methods/zep/_robust_openai_client.py`），继承自 `OpenAIGenericClient`，增加了：
 - 多级 JSON 解析回退（code fence 提取 → `raw_decode` → `dirtyjson` → `demjson3` → fragment 修复）
 - JSON 解析失败时发送 repair prompt 让 LLM 修正
 - 最终 fallback 返回空列表而非抛异常
@@ -401,7 +401,7 @@ bash scripts/eval_memory_predictions.sh \
 以下问题已通过参考 MemoryData 和 memory-in-the-llm-era 的实现得到解决：
 
 1. **JSON 解析错误（已修复）**：Qwen2.5-7B 生成的长结构化 JSON 经常格式不合法。原版 `OpenAIGenericClient` 仅做 `json.loads`，失败后触发 4 次指数退避 retry（5~120s），在 temperature=0 时输出确定性地相同，retry 毫无意义。
-   - **修复**：引入 `RobustOpenAIGenericClient`（`src/ragbench/methods/memory/_robust_openai_client.py`），继承 `OpenAIGenericClient`，增加：
+   - **修复**：引入 `RobustOpenAIGenericClient`（`src/ragbench/methods/zep/_robust_openai_client.py`），继承 `OpenAIGenericClient`，增加：
      - 多级 JSON 解析回退：code fence 提取 → `json.loads` → `raw_decode` → `dirtyjson` → `demjson3` → fragment 平衡修复 → 截断重试
      - 解析失败时发送 repair prompt 让 LLM 自行修正 JSON
      - 最终 fallback 返回空列表（不抛异常）
@@ -452,7 +452,7 @@ Graphiti SDK 是纯 async 的，而框架 `RAGMethod` 接口是同步的。直�
 因此 Zep 实现在框架 adapter（`zep.py`）之外维护了一个纯 async runner：
 
 ```text
-src/ragbench/methods/memory/_run_zep_async.py
+src/ragbench/methods/zep/_run_zep_async.py
 ```
 
 该文件包含完整的 async ingest → community building → search → answer 流程，不经过 `RAGMethod` 接口。`scripts/run_zep_locomo.py` 和 `scripts/run_zep_longmemeval.py` 都导入并调用它。

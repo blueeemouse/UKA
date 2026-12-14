@@ -56,7 +56,7 @@ def build_method(args: argparse.Namespace, output_dir: Path):
     runtime = output_dir / "runtime" / args.method
 
     if args.method == "mem0":
-        from ragbench.methods.memory.mem0 import Mem0Config, Mem0MemoryMethod
+        from ragbench.methods.mem0.mem0 import Mem0Config, Mem0MemoryMethod
 
         return Mem0MemoryMethod(
             config=Mem0Config(
@@ -71,7 +71,7 @@ def build_method(args: argparse.Namespace, output_dir: Path):
         )
 
     if args.method == "mem0_g":
-        from ragbench.methods.memory.mem0_g import Mem0GConfig, Mem0GMemoryMethod
+        from ragbench.methods.mem0_g.mem0_g import Mem0GConfig, Mem0GMemoryMethod
 
         return Mem0GMemoryMethod(
             config=Mem0GConfig(
@@ -87,7 +87,7 @@ def build_method(args: argparse.Namespace, output_dir: Path):
         )
 
     if args.method == "amem":
-        from ragbench.methods.memory.amem import AMemConfig, AMemMemoryMethod
+        from ragbench.methods.amem.amem import AMemConfig, AMemMemoryMethod
 
         return AMemMemoryMethod(
             config=AMemConfig(
@@ -101,7 +101,7 @@ def build_method(args: argparse.Namespace, output_dir: Path):
         )
 
     if args.method == "memoryos":
-        from ragbench.methods.memory.memoryos import MemoryOSConfig, MemoryOSMemoryMethod
+        from ragbench.methods.memoryos.memoryos import MemoryOSConfig, MemoryOSMemoryMethod
 
         return MemoryOSMemoryMethod(
             config=MemoryOSConfig(
@@ -116,7 +116,7 @@ def build_method(args: argparse.Namespace, output_dir: Path):
         )
 
     if args.method == "zep":
-        from ragbench.methods.memory.zep import ZepConfig, ZepMemoryMethod
+        from ragbench.methods.zep.zep import ZepConfig, ZepMemoryMethod
 
         return ZepMemoryMethod(
             config=ZepConfig(
@@ -132,7 +132,7 @@ def build_method(args: argparse.Namespace, output_dir: Path):
             answer_llm=answer_llm,
         )
 
-    from ragbench.methods.structure.raptor import RAPTOR, RAPTORConfig
+    from ragbench.methods.raptor.raptor import RAPTOR, RAPTORConfig
     from ragbench.retrievers.dense import DenseRetriever
 
     return RAPTOR(

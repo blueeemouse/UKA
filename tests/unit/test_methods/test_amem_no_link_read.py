@@ -6,13 +6,13 @@ import numpy as np
 import pytest
 
 from ragbench.core.types import Document, Sample
-from ragbench.methods.memory.amem_no_link_read import (
+from ragbench.methods.amem_variants.amem_no_link_read import (
     AMemRawKeyConfig,
     AMemRawKeyMethod,
     AMemNoLinkReadConfig,
     AMemNoLinkReadMethod,
 )
-from ragbench.methods.memory.amem_document_qa import (
+from ragbench.methods.amem.amem_document_qa import (
     AMemDocumentQAConfig,
     AMemDocumentQAMethod,
 )

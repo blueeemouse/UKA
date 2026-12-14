@@ -7,7 +7,7 @@
 
 ## 实现与隔离
 
-- 实现：`src/ragbench/methods/memory/amem_document_qa.py:AMemDocumentQAMethod`；
+- 实现：`src/ragbench/methods/amem/amem_document_qa.py:AMemDocumentQAMethod`；
 - 配置：`configs/methods/amem_docqa.yaml`；
 - runner：`scripts/run_document_qa_memory.py`。
 
@@ -251,7 +251,7 @@ post-evolution memory state，只将 answer LLM 切换为 Qwen3.5-27B。这是
 | MSRS-Story | `amem_snapshots/msrs_story/qwen25-7b-instruct-baseline-docqa/` | 1138 |
 
 正式复用均使用正常 baseline 类
-`ragbench.methods.memory.amem_document_qa:AMemDocumentQAMethod`（method ref:
+`ragbench.methods.amem.amem_document_qa:AMemDocumentQAMethod`（method ref:
 `configs/methods/amem_docqa.yaml`）。一题 smoke 会确认 fingerprint 一致、
 `memory_snapshot_mode=load`、`memory_add_count=0`，且 prepare 阶段没有 memory-LLM
 token/call；snapshot load 的约 6 秒仅为本进程重建 MiniLM retriever 与读取 vectors，

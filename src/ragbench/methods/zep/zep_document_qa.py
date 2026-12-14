@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ...metrics.em_f1 import aggregate, best_score
-from ragbench.methods.memory._run_zep_async import (
+from ragbench.methods.zep._run_zep_async import (
     _ExtractionPreviousContextBudget,
     build_search_config,
     create_graphiti,
@@ -18,7 +18,7 @@ from ragbench.methods.memory._run_zep_async import (
     reset_graphiti_llm_usage,
     search_ctx,
 )
-from ragbench.methods.memory.document_qa import (
+from ragbench.methods.common.document_qa import (
     DOCUMENT_QA_ANSWER_PROMPT,
     DOCUMENT_QA_SYSTEM_PROMPT,
     render_ingest_document,
@@ -82,7 +82,6 @@ async def process_document_qa_sample(
     context_limits: dict[str, int | None] | None = None,
     load_existing_graph: bool = False,
     loaded_group_ids: set[str] | None = None,
-    context_renderer: Any | None = None,
     prepare_only: bool = False,
 ):
     from graphiti_core.nodes import EpisodeType
@@ -182,12 +181,7 @@ async def process_document_qa_sample(
     search_config = build_search_config(retrieval_top_k, include_communities=False)
     results = await graphiti.search_(sample.question, config=search_config, group_ids=[sample_id])
     search_ms = (time.perf_counter() - search_t0) * 1000.0
-    rendered_context = context_renderer.render(results) if context_renderer is not None else None
-    context = (
-        rendered_context.text
-        if rendered_context is not None
-        else search_ctx(results, **(context_limits or {}))
-    )
+    context = search_ctx(results, **(context_limits or {}))
     docs = extract_docs(results)
     episode_groups = [
         [name[len("Document "):]]
@@ -230,8 +224,6 @@ async def process_document_qa_sample(
         "zep_graph_reused": load_existing_graph,
         **ingest_stats,
     }
-    if rendered_context is not None:
-        extra.update(rendered_context.trace_extra)
     if ingestion_budget_summary is not None:
         extra["ingestion_previous_context_budget"] = ingestion_budget_summary
     # Keep sample-scoped Zep aligned with the regular document-QA runners:
@@ -251,7 +243,6 @@ async def async_run_document_qa(
     output_dir,
     run_id: str,
     *,
-    context_renderer: Any | None = None,
     prepare_only: bool = False,
 ):
     from openai import AsyncOpenAI
@@ -322,7 +313,6 @@ async def async_run_document_qa(
                     context_limits=context_limits,
                     load_existing_graph=loaded_state is not None,
                     loaded_group_ids=loaded_group_ids,
-                    context_renderer=context_renderer,
                     prepare_only=prepare_only or bool(method_config.get("prepare_only", False)),
                 )
                 prompt_tokens += usage["prompt_tokens"]; completion_tokens += usage["completion_tokens"]
@@ -407,7 +397,6 @@ async def async_run_document_qa_global(
     run_id: str,
     *,
     corpus_scope: str = "subset",
-    context_renderer: Any | None = None,
     prepare_only: bool = False,
 ):
     """Run Zep with one Graphiti corpus for all questions in a subset.
@@ -608,16 +597,7 @@ async def async_run_document_qa_global(
             search_t0 = time.perf_counter()
             results = await graphiti.search_(sample.question, config=search_config, group_ids=[group_id])
             search_ms = (time.perf_counter() - search_t0) * 1000.0
-            rendered_context = (
-                context_renderer.render(results)
-                if context_renderer is not None
-                else None
-            )
-            context = (
-                rendered_context.text
-                if rendered_context is not None
-                else search_ctx(results, **context_limits)
-            )
+            context = search_ctx(results, **context_limits)
             docs = extract_docs(results)
             prompt = answer_prompt_template.format(
                 context=context or "No retrieved documents.",
@@ -683,8 +663,6 @@ async def async_run_document_qa_global(
                 "zep_reference_time": reference_time.isoformat(),
                 **ingest_stats,
             }
-            if rendered_context is not None:
-                extra.update(rendered_context.trace_extra)
             if ingestion_budget_summary is not None:
                 extra["ingestion_previous_context_budget"] = ingestion_budget_summary
             prediction_row = {

@@ -34,7 +34,6 @@ def parse_args() -> argparse.Namespace:
         choices=[
             "nq-rear",
             "hotpotqa",
-            "frames",
             "graphrag-bench-medical",
             "graphrag-bench-novel",
             "2wikimultihopqa",
@@ -47,11 +46,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--nq-corpus", default="/raid5/zhiyangli/benchmark/HippoRAG2/nq_rear_corpus.json")
     p.add_argument("--split", default="dev")
     p.add_argument("--graphrag-bench-root", default=base.DEFAULTS["graphrag_bench_root"])
-    p.add_argument("--multihoprag-root", default=base.DEFAULTS["multihoprag_root"])
     p.add_argument("--two-wiki-root", default=base.DEFAULTS["two_wiki_root"])
-    p.add_argument("--frames-root", default=base.DEFAULTS["frames_root"])
-    p.add_argument("--frames-article-cache", default=base.DEFAULTS["frames_article_cache"])
-    p.add_argument("--skip-missing-articles", action=argparse.BooleanOptionalAction, default=True)
     p.add_argument("--llm-base-url", default="http://127.0.0.1:8010/v1")
     p.add_argument("--llm-model", default=base.DEFAULTS["llm_model"])
     p.add_argument("--embed-base-url", default="http://127.0.0.1:8012/v1")

@@ -202,7 +202,7 @@ docker run -d --name neo4j-zep-graphrag-bench \
 
 ## 计划中的文件
 
-- `src/ragbench/methods/memory/zep_document_qa.py`：独立 document-aware Graphiti adapter；
+- `src/ragbench/methods/zep/zep_document_qa.py`：独立 document-aware Graphiti adapter；
 - `scripts/run_zep_document_qa.py`：复用 shared document-QA loaders 的 async runner；
 - `configs/methods/zep_docqa.yaml`、HotpotQA/TriviaQA/2Wiki/FRAMES experiment YAML；
 - `pyarrow==22.0.0`：`.venv-zep` 以 `--no-deps` 补充，安装前后 freeze 仅新增该包。

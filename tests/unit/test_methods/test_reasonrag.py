@@ -4,7 +4,7 @@ import pytest
 
 from ragbench.core.types import Document, Query, Sample
 from ragbench.llm.base import LLMClient, LLMResponse
-from ragbench.methods.agentic.reasonrag import (
+from ragbench.methods.reasonrag.reasonrag import (
     ReasonRAGConfig,
     ReasonRAG,
     extract_answer,

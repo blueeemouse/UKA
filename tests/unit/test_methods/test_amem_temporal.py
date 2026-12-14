@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from ragbench.methods.memory.amem_temporal import (
+from ragbench.methods.tcr.amem_temporal import (
     AMemTemporalConfig,
     AMemTemporalMethod,
     AMemNoLinkTemporalConfig,
@@ -13,7 +13,7 @@ from ragbench.methods.memory.amem_temporal import (
     parse_temporal_response,
     _parse_reference_time,
 )
-from ragbench.methods.memory.document_qa import (
+from ragbench.methods.common.document_qa import (
     DOCUMENT_QA_ANSWER_PROMPT,
     DOCUMENT_QA_SYSTEM_PROMPT,
 )
@@ -175,7 +175,7 @@ def test_temporal_extraction_failure_retries_then_degrades_without_blocking(monk
         )
         _self._last_prepare_stats = {}
 
-    from ragbench.methods.memory.amem_no_link_read import AMemNoLinkReadMethod
+    from ragbench.methods.amem_variants.amem_no_link_read import AMemNoLinkReadMethod
 
     monkeypatch.setattr(AMemNoLinkReadMethod, "prepare_sample", fake_prepare)
     method.prepare_sample(SimpleNamespace())
@@ -203,7 +203,7 @@ def test_temporal_annotations_use_a_separate_snapshot_sidecar(tmp_path, monkeypa
         )
         _self._last_prepare_stats = {}
 
-    from ragbench.methods.memory.amem_no_link_read import AMemNoLinkReadMethod
+    from ragbench.methods.amem_variants.amem_no_link_read import AMemNoLinkReadMethod
 
     monkeypatch.setattr(AMemNoLinkReadMethod, "prepare_sample", fake_prepare)
     sample = SimpleNamespace(qid="sample", sample_id="sample", context_docs=[], conversation_turns=[])

@@ -140,7 +140,7 @@ files are the matching `.memory_eval.json` and `.memory_eval.md` under the
 results `reports/` directory.
 
 HotpotQA uses the independent QA adapter
-`ragbench.methods.structure.raptor_qa_adapter:RAPTORSourceReadQA` and the
+`ragbench.methods.raptor.raptor_qa_adapter:RAPTORSourceReadQA` and the
 document-QA runner/config `configs/experiments/raptor_i03_source_read_hotpotqa.yaml`.
 The adapter loads the already-built main-branch per-question trees directly;
 it does not alter the core RAPTOR implementation or rebuild the trees. The

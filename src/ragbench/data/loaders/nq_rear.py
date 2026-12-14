@@ -29,12 +29,11 @@ def load_nq_rear(
     skip_empty: bool = True,
     corpus_max_docs: int | None = None,
 ) -> list[Sample]:
-    """Load NQ-REAR questions and their shared Wikipedia corpus.
+    """Load HippoRAG2/REAR's fixed NQ shared-corpus setting.
 
-    The released question file stores supporting contexts inline, while the
-    retrieval corpus is provided as a separate JSON list. Supporting contexts
-    are used only to recover ground-truth document IDs; every sample receives
-    the same shared corpus for retrieval.
+    The released question file contains query-local ``contexts`` with
+    supporting labels.  Those contexts are retained only as evaluation
+    metadata; methods receive the independent shared corpus file.
     """
     if corpus_max_docs is not None and corpus_max_docs <= 0:
         raise ValueError("corpus_max_docs must be positive or None")
@@ -49,31 +48,27 @@ def load_nq_rear(
     for row_index, row in enumerate(raw_corpus):
         if not isinstance(row, dict):
             continue
-
         text = _clean_text(row.get("text"))
         if not text:
             continue
-
         doc_id = _first_value(row, "idx", "id", "doc_id")
         if doc_id is None:
             doc_id = f"passage-{row_index:05d}"
-        doc_id = str(doc_id)
         title = _clean_text(row.get("title")) or "Wikipedia"
-
         corpus_documents.append(
             Document(
-                doc_id=doc_id,
+                doc_id=str(doc_id),
                 title=title,
                 text=text,
                 metadata={
                     "dataset": "nq_rear",
                     "corpus_scope": "shared",
                     "passage_index": len(corpus_documents),
+                    "retrieval_text": f"{title}\n{text}",
                 },
             )
         )
-        corpus_keys.setdefault((title, text), []).append(doc_id)
-
+        corpus_keys.setdefault((title, text), []).append(str(doc_id))
         if corpus_max_docs is not None and len(corpus_documents) >= corpus_max_docs:
             break
 
@@ -91,7 +86,6 @@ def load_nq_rear(
             break
         if not isinstance(data, dict):
             continue
-
         question = _clean_text(data.get("question"))
         raw_answers = data.get("reference", [])
         if isinstance(raw_answers, str):
@@ -102,19 +96,17 @@ def load_nq_rear(
         if skip_empty and (not question or not answers):
             continue
 
-        supporting_titles: set[str] = set()
+        supporting_titles = set()
         supporting_doc_ids: list[str] = []
         for context in data.get("contexts", []):
             if not isinstance(context, dict) or not context.get("is_supporting"):
                 continue
-
             title = _clean_text(context.get("title")) or "Wikipedia"
             text = _clean_text(context.get("text"))
             supporting_titles.add(title)
             for doc_id in corpus_keys.get((title, text), []):
                 if doc_id not in supporting_doc_ids:
                     supporting_doc_ids.append(doc_id)
-
         samples.append(
             Sample(
                 qid=f"nq-rear-{row_index:04d}",

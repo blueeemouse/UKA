@@ -72,7 +72,7 @@ mem0_g：读取 tool_calls，写入/检索图数据库
 
 ## 3. 当前 mem0_g 的实际依赖位置
 
-本框架的 `src/ragbench/methods/memory/mem0_g.py` 主要负责：配置、逐 batch 调用
+本框架的 `src/ragbench/methods/mem0_g/mem0_g.py` 主要负责：配置、逐 batch 调用
 `Memory.add()`、`Memory.search()`、以及把结果映射成统一的 `Document`/`Trace`。它本身**不**解析
 `response.choices[0].message.tool_calls`。
 
@@ -165,7 +165,7 @@ Neo4j 写入失败率，以及与已有 Qwen run 的抽取数量分布。
 新增而非替换原方法：
 
 ```text
-src/ragbench/methods/memory/mem0_g.py
+src/ragbench/methods/mem0_g/mem0_g.py
   原 native-tool 方法，保持不动
 
 src/ragbench/methods/memory/mem0_g_json.py

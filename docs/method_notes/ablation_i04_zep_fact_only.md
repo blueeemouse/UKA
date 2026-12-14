@@ -1,5 +1,7 @@
 # I04: Zep Fact-Only
 
+> 历史实验记录：文中 Zep 消融实例及其配置、实现已从当前整合版移除。
+
 ## Status
 
 Implemented as separate reader branches for the conversational Zep runner and
@@ -39,21 +41,21 @@ representation comparison.
 
 The LoCoMo main runner uses
 `scripts/run_zep_locomo.py` and
-`src/ragbench/methods/memory/_run_zep_async.py`. Its question loop calls
+`src/ragbench/methods/zep/_run_zep_async.py`. Its question loop calls
 `graphiti.search_`, then `search_ctx(results)`, which currently renders edges,
 nodes, episodes, and communities. The configured LoCoMo baseline has
 `skip_community: true`; nevertheless, nodes and episodes are available to the
 reader when returned. The synchronous `ZepMemoryMethod` in `zep.py` is a
 different path. HotpotQA uses
 `scripts/run_zep_document_qa.py` and
-`src/ragbench/methods/memory/zep_document_qa.py`; its I04 branch now injects the
+`src/ragbench/methods/zep/zep_document_qa.py`; its I04 branch now injects the
 same Fact-Only renderer while preserving the Document-QA prompt and its
 two-edge context budget.
 
 ## Planned implementation boundary
 
 The dedicated `ZepFactOnlyContextRenderer` in
-`src/ragbench/methods/memory/zep_fact_only.py` is injected into either shared
+`src/ragbench/methods/zep/zep_fact_only.py` is injected into either shared
 runner. It shares baseline ingestion and search helpers but owns answer-context
 rendering, while complete retrieval results remain in the trace without feeding
 non-fact records to the answer model.
@@ -167,7 +169,7 @@ answer endpoint, embedding endpoint, dataset sample set, and run order.
 The follow-up condition removes only entity summaries. It keeps retrieved
 temporal facts and source episodes, while still excluding communities. This is
 implemented by the shared `_ZepContextRenderer` in
-`src/ragbench/methods/memory/zep_fact_only.py`, with the named
+`src/ragbench/methods/zep/zep_fact_only.py`, with the named
 `ZepNoEntitySummaryContextRenderer` wrapper. The existing
 `ZepFactOnlyContextRenderer` remains unchanged and continues to mean facts
 only; no graph or search implementation is duplicated.

@@ -87,7 +87,7 @@ begin_reasoning
 
 ## 项目内迁移
 
-- Adapter: `src/ragbench/methods/agentic/reasonrag.py`
+- Adapter: `src/ragbench/methods/reasonrag/reasonrag.py`
 - Method config: `configs/methods/reasonrag.yaml`
 - Model serving config: `configs/models/reasonrag-qwen25-7b-instruct-vllm.yaml`
 - Smoke/full experiment: `configs/experiments/reasonrag_docqa_hotpotqa.yaml`

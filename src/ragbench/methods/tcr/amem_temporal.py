@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ragbench.methods.amem.amem_no_link_read import (
+from ragbench.methods.amem_variants.amem_no_link_read import (
     AMemSnapshotConfig,
     AMemSnapshotDocumentQAConfig,
     AMemSnapshotDocumentQAMethod,

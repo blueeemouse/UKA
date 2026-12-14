@@ -200,8 +200,8 @@ TriviaQA RC 中个别样本原始 `search_results.title` 与 `description` 均�
 
 相关实现：
 
-- `src/ragbench/methods/memory/document_qa.py`
-- `src/ragbench/methods/memory/mem0_document_qa.py`
-- `src/ragbench/methods/memory/amem_document_qa.py`
+- `src/ragbench/methods/common/document_qa.py`
+- `src/ragbench/methods/mem0/mem0_document_qa.py`
+- `src/ragbench/methods/amem/amem_document_qa.py`
 - `src/ragbench/pipelines/run_document_qa_benchmark.py`
 - `scripts/run_document_qa_memory.py`

@@ -1,4 +1,4 @@
-from ragbench.methods.memory._run_zep_async import _select_qa_items
+from ragbench.methods.zep._run_zep_async import _select_qa_items
 
 
 def test_zep_category_filter_keeps_only_requested_categories():

@@ -23,7 +23,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from ragbench.llm.local_vllm import LocalVLLMClient
-from ragbench.methods.structure.raptor import RAPTOR, RAPTORConfig
+from ragbench.methods.raptor.raptor import RAPTOR, RAPTORConfig
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
 from ragbench.retrievers.dense import DenseRetriever
 from ragbench.retrievers.openai_embeddings import OpenAIEmbeddingClient

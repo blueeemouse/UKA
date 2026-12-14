@@ -245,11 +245,11 @@ bash scripts/eval_memory_predictions.sh \
 
 - `src/ragbench/retrievers/dense.py`
 - `src/ragbench/retrievers/reranker.py`
-- `src/ragbench/methods/classic/naive_rag.py`
-- `src/ragbench/methods/process/rerank_rag.py`
-- `src/ragbench/methods/process/subquery_rag.py`
+- `src/ragbench/methods/naive_rag/naive_rag.py`
+- `src/ragbench/methods/rerank_rag/rerank_rag.py`
+- `src/ragbench/methods/subquery_rag/subquery_rag.py`
 - `src/ragbench/methods/process/ircot.py`
-- `src/ragbench/methods/process/adaptive_rag.py`
+- `src/ragbench/methods/adaptive_rag/adaptive_rag.py`
 
 暂不迁移：
 
@@ -274,10 +274,10 @@ bash scripts/eval_memory_predictions.sh \
 |----------|----------------------|---------|
 | `src/ragbench/retrievers/dense.py` | 同路径 | 无 |
 | `src/ragbench/retrievers/reranker.py` | 同路径 | 无 |
-| `src/ragbench/methods/classic/naive_rag.py` | 同路径 | prompt 替换为 memory-aware 版本；`method_name` 改为 `naive_rag`；`DEFAULT_PROMPT_TEMPLATE` 中 `Context:` → `Conversation history context:` |
-| `src/ragbench/methods/process/rerank_rag.py` | 同路径 | 同上 prompt 替换；`retrieve_top_k` 默认 20，`rerank_top_k` 默认 10；`method_name` 改为 `rerank_rag` |
-| `src/ragbench/methods/process/subquery_rag.py` | 同路径 | 回答 prompt 替换同上；分解 prompt（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`）照搬不做修改；`top_k` 默认 10（per sub-query），`rerank_top_k` 默认 10（merge 后 top-k）；`method_name` 改为 `subquery_rag`；新增 `method_name` 字段到 `SubQueryRAGConfig` |
-| `src/ragbench/methods/process/adaptive_rag.py` | 同路径 | 回答 prompt（`ANSWER_SYSTEM`/`ANSWER_TEMPLATE`）替换为 memory-aware `DEFAULT_SYSTEM`/`DEFAULT_PROMPT_TEMPLATE`；`CLASSIFY_SYSTEM`/`CLASSIFY_TEMPLATE` 从泛用 "external information/documents" 适配为 "conversation history/conversation turns"；其余 prompt（`NO_RETRIEVAL`/`NEXT_QUERY`/`EVIDENCE`）照搬不做修改；`top_k` 默认 10；新增 `_format_context()`；`method_name` 改为 `adaptive_rag` |
+| `src/ragbench/methods/naive_rag/naive_rag.py` | `src/ragbench/methods/classic/naive_rag.py` | prompt 替换为 memory-aware 版本；`method_name` 改为 `naive_rag`；`DEFAULT_PROMPT_TEMPLATE` 中 `Context:` → `Conversation history context:` |
+| `src/ragbench/methods/rerank_rag/rerank_rag.py` | `src/ragbench/methods/process/rerank_rag.py` | 同上 prompt 替换；`retrieve_top_k` 默认 20，`rerank_top_k` 默认 10；`method_name` 改为 `rerank_rag` |
+| `src/ragbench/methods/subquery_rag/subquery_rag.py` | `src/ragbench/methods/process/subquery_rag.py` | 回答 prompt 替换同上；分解 prompt（`DECOMPOSE_SYSTEM` / `DECOMPOSE_TEMPLATE`）照搬不做修改；`top_k` 默认 10（per sub-query），`rerank_top_k` 默认 10（merge 后 top-k）；`method_name` 改为 `subquery_rag`；新增 `method_name` 字段到 `SubQueryRAGConfig` |
+| `src/ragbench/methods/adaptive_rag/adaptive_rag.py` | `src/ragbench/methods/process/adaptive_rag.py` | 回答 prompt（`ANSWER_SYSTEM`/`ANSWER_TEMPLATE`）替换为 memory-aware `DEFAULT_SYSTEM`/`DEFAULT_PROMPT_TEMPLATE`；`CLASSIFY_SYSTEM`/`CLASSIFY_TEMPLATE` 从泛用 "external information/documents" 适配为 "conversation history/conversation turns"；其余 prompt（`NO_RETRIEVAL`/`NEXT_QUERY`/`EVIDENCE`）照搬不做修改；`top_k` 默认 10；新增 `_format_context()`；`method_name` 改为 `adaptive_rag` |
 
 ## 14B 实验
 

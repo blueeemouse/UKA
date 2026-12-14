@@ -65,7 +65,7 @@ candidate and sent-context token distributions must still be reported.
 
 ## Code boundary
 
-- New implementation: `src/ragbench/methods/memory/amem_no_link_read.py`.
+- New implementation: `src/ragbench/methods/amem_variants/amem_no_link_read.py`.
 - I02 temporarily supplies its calibrated direct candidate limit to the
   inherited reader and forces `expand_linked_neighbors=false`.
 - The original `AMemMemoryMethod` and `AMemDocumentQAMethod` retain baseline

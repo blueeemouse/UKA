@@ -1,5 +1,7 @@
 # LLM-KnowledgeArena 评测方法实现说明
 
+> 历史记录：文中提及的 `scripts/run_graphrag_bench.py` 和 `scripts/run_frames_bench.py` 已从当前整合版移除；当前实验请使用 `run.py`。
+
 本文档记录了历史 runner 的实现方式；其中 IRCoT 已从当前整合代码中移除，不再是可运行方法。TriviaQA 也已从当前代码、配置和 loader 中移除。当前支持组合以 `run.py --list` 为准。历史实验队列命令归档在 [`experiment_launcher_archive.md`](experiment_launcher_archive.md)。
 
 > 说明：这里描述的是当前代码实现，不是方法论文的理想化流程。很多改动是为了在统一 benchmark、统一本地 evidence pool、统一本地 vLLM endpoint 下公平比较。
@@ -20,12 +22,12 @@
 
 核心方法类在：
 
-- `src/ragbench/methods/classic/naive_rag.py`
-- `src/ragbench/methods/process/rerank_rag.py`
-- `src/ragbench/methods/process/subquery_rag.py`
-- `src/ragbench/methods/process/adaptive_rag.py`
+- `src/ragbench/methods/naive_rag/naive_rag.py`
+- `src/ragbench/methods/rerank_rag/rerank_rag.py`
+- `src/ragbench/methods/subquery_rag/subquery_rag.py`
+- `src/ragbench/methods/adaptive_rag/adaptive_rag.py`
 - `src/ragbench/methods/process/ircot.py`
-- `src/ragbench/methods/process/rat.py`
+- `src/ragbench/methods/rat/method.py`
 - `src/ragbench/methods/agentic/react.py`
 
 RAPTOR 和 GraphRAG 不在 `src/ragbench/methods` 内直接实现，而是分别由独立脚本包装外部实现或官方包：
@@ -100,7 +102,7 @@ LLM:
 
 ### 2.1 代码位置
 
-- 方法类：`src/ragbench/methods/classic/naive_rag.py`
+- 方法类：`src/ragbench/methods/naive_rag/naive_rag.py`
 - 单独 runner：
   - `scripts/run_naive_rag_hotpotqa.py`
   - `scripts/run_naive_rag_triviaqa.py`
@@ -142,7 +144,7 @@ LLM:
 
 ### 3.1 代码位置
 
-- 方法类：`src/ragbench/methods/process/rerank_rag.py`
+- 方法类：`src/ragbench/methods/rerank_rag/rerank_rag.py`
 - reranker wrapper：`src/ragbench/retrievers/reranker.py`
 - runner：
   - `scripts/run_rerank_rag_hotpotqa.py`
@@ -181,7 +183,7 @@ LLM:
 
 ### 4.1 代码位置
 
-- 方法类：`src/ragbench/methods/process/subquery_rag.py`
+- 方法类：`src/ragbench/methods/subquery_rag/subquery_rag.py`
 - runner：
   - `scripts/run_subquery_rag_hotpotqa.py`
   - `scripts/run_subquery_rag_triviaqa.py`
@@ -223,7 +225,7 @@ LLM:
 
 ### 5.1 代码位置
 
-- 方法类：`src/ragbench/methods/process/adaptive_rag.py`
+- 方法类：`src/ragbench/methods/adaptive_rag/adaptive_rag.py`
 - runner：
   - `scripts/run_adaptive_rag_hotpotqa.py`
   - `scripts/run_adaptive_rag_triviaqa.py`
@@ -385,7 +387,7 @@ IRCoT 当前实现：
 
 ### 8.1 代码位置
 
-- 方法类：`src/ragbench/methods/process/rat.py`
+- 方法类：`src/ragbench/methods/rat/method.py`
 - runner：
   - `scripts/run_rat_hotpotqa.py`
   - `scripts/run_rat_triviaqa.py`

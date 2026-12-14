@@ -4,7 +4,7 @@ from pathlib import Path
 
 from ragbench.core.types import Query, Sample
 from ragbench.llm.base import LLMResponse
-from ragbench.methods.memory.mem0_rerank import Mem0RerankConfig, Mem0RerankMemoryMethod
+from ragbench.methods.rsr.mem0_rerank import Mem0RerankConfig, Mem0RerankMemoryMethod
 
 
 class _AnswerLLM:

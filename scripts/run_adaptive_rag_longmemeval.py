@@ -9,6 +9,6 @@ for _path in (ROOT, ROOT / "src", ROOT / "scripts"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 if __name__ == "__main__":
-    runpy.run_module("ragbench.methods.adaptive_rag.run_adaptive_rag_longmemeval", run_name="__main__")
+    runpy.run_module("ragbench.methods.adaptive_rag.run_adaptive_rag_mab_lme", run_name="__main__")
 else:
-    sys.modules[__name__] = importlib.import_module("ragbench.methods.adaptive_rag.run_adaptive_rag_longmemeval")
+    sys.modules[__name__] = importlib.import_module("ragbench.methods.adaptive_rag.run_adaptive_rag_mab_lme")

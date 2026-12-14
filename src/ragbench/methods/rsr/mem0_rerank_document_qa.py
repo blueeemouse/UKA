@@ -8,7 +8,7 @@ from typing import cast
 
 from ...core.types import Answer, Query, Trace
 from ...retrievers.reranker import CrossEncoderReranker
-from ragbench.methods.memory.document_qa import format_document_qa_context
+from ragbench.methods.common.document_qa import format_document_qa_context
 from ragbench.methods.mem0.mem0_document_qa import Mem0DocumentQAConfig, Mem0DocumentQAMethod
 
 

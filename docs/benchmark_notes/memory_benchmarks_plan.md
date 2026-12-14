@@ -431,7 +431,7 @@ src/ragbench/pipelines/run_memory_benchmark.py
 ### 方法 adapter
 
 ```text
-src/ragbench/methods/memory/mem0.py
+src/ragbench/methods/mem0/mem0.py
 ```
 
 原因：第一个接入的 memory 方法。实现 `RAGMethod` 接口（`prepare_sample` + `answer`），内部调用 mem0 SDK。

@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from ...core.types import Answer, Document, Sample, Trace
-from ragbench.methods.memory.document_qa import DOCUMENT_QA_SYSTEM_PROMPT, format_document_qa_context
+from ragbench.methods.common.document_qa import DOCUMENT_QA_SYSTEM_PROMPT, format_document_qa_context
 from ragbench.methods.memgpt.letta import MEMGPT_PAPER_MODES, MemGPTLettaConfig, MemGPTLettaMemoryMethod
 
 DOCUMENT_QA_ANSWER_PROMPT = """Context:

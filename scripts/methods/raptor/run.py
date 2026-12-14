@@ -8,7 +8,7 @@ if str(ROOT) not in sys.path:
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from ragbench.methods.raptor.runner import main
+from ragbench.methods.raptor.run_raptor import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

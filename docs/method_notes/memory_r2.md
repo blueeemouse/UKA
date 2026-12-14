@@ -96,7 +96,7 @@ Document QA 的输入是参考文档而非个人对话，smoke 显示通用 Qwen
 
 实现入口：
 
-- `src/ragbench/methods/memory/memory_r2.py`
+- `src/ragbench/methods/memory_r2/memory_r2.py`
 - `configs/methods/memory_r2.yaml`
 - `scripts/run_memory_r2_locomo.py`
 - `configs/experiments/memory_r2_locomo.yaml`

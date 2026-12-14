@@ -32,21 +32,15 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from ragbench.data.loaders.hotpotqa import load_hotpotqa
-from ragbench.data.loaders.frames import load_frames
 from ragbench.data.loaders.graphrag_bench import load_graphrag_bench
-from ragbench.data.loaders.multihoprag import load_multihoprag
 from ragbench.data.loaders.msrs import load_msrs_story
-from ragbench.data.loaders.natural_questions_memory import (
-    load_natural_questions,
-    load_nq_open,
-    load_nq_rear,
-)
+from ragbench.data.loaders.nq_rear import load_nq_rear
 from ragbench.data.loaders.twowiki import load_twowiki
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.core.types import Sample
-from ragbench.methods.memory.document_qa import apply_msrs_story_answer_profile
+from ragbench.methods.common.document_qa import apply_msrs_story_answer_profile
 from ragbench.retrievers.dense import DenseRetriever
-from ragbench.methods.memory.mem0_g_state import (
+from ragbench.methods.mem0_g.mem0_g_state import (
     build_graph_state,
     load_graph_state,
     summarize_graph_build_metadata,
@@ -122,14 +116,6 @@ def _load_samples(dataset: dict[str, Any], data_root: str | None = None):
     loader = str(config.pop("loader"))
     if loader == "hotpotqa":
         return load_hotpotqa(config["path"], n_samples=config.get("n_samples"))
-    if loader == "frames":
-        return load_frames(
-            config["root"],
-            split=str(config.get("split", "test")),
-            n_samples=config.get("n_samples"),
-            article_cache=config.get("article_cache"),
-            skip_missing_articles=bool(config.get("skip_missing_articles", False)),
-        )
     if loader == "twowiki":
         return load_twowiki(config["path"], n_samples=config.get("n_samples"))
     if loader == "graphrag_bench":
@@ -140,34 +126,11 @@ def _load_samples(dataset: dict[str, Any], data_root: str | None = None):
             max_chars=int(config.get("chunk_chars", 1800)),
             overlap_chars=int(config.get("chunk_overlap_chars", 200)),
         )
-    if loader == "multihoprag":
-        return load_multihoprag(
-            config["root"],
-            n_samples=config.get("n_samples"),
-            max_chars=int(config.get("chunk_chars", 1800)),
-            overlap_chars=int(config.get("chunk_overlap_chars", 200)),
-            attach_corpus=True,
-        )
     if loader == "msrs_story":
         return load_msrs_story(
             config["root"],
             split=str(config.get("split", "test")),
             n_samples=config.get("n_samples"),
-        )
-    if loader == "nq_html":
-        return load_natural_questions(
-            config["path"],
-            n_samples=config.get("n_samples"),
-            skip_empty=bool(config.get("skip_empty", True)),
-        )
-    if loader == "nq_open":
-        return load_nq_open(
-            config["path"],
-            config["corpus_path"],
-            n_samples=config.get("n_samples"),
-            skip_empty=bool(config.get("skip_empty", True)),
-            corpus_format=str(config.get("corpus_format", "auto")),
-            corpus_max_docs=config.get("corpus_max_docs"),
         )
     if loader == "nq_rear":
         return load_nq_rear(
@@ -291,7 +254,7 @@ def main(*, method_factory=None) -> int:
 
     if args.n_samples is not None:
         dataset_config["n_samples"] = args.n_samples
-    if args.max_corpus_docs is not None and dataset_config.get("loader") in {"nq_open", "nq_rear"}:
+    if args.max_corpus_docs is not None and dataset_config.get("loader") in {"nq_rear"}:
         dataset_config["corpus_max_docs"] = args.max_corpus_docs
     dataset_payload["config"] = dataset_config
     if args.llm_base_url:
@@ -357,7 +320,7 @@ def main(*, method_factory=None) -> int:
         samples = samples[args.sample_start:sample_end]
     dataset_loader = str(dataset_config.get("loader"))
     scope = args.scope or dataset_config.get("corpus_scope") or (
-        "shared" if dataset_loader in {"nq_open", "nq_rear"} else "sample"
+        "shared" if dataset_loader in {"nq_rear"} else "sample"
     )
     apply_msrs_story_answer_profile(
         method_config,
@@ -372,7 +335,7 @@ def main(*, method_factory=None) -> int:
             else "document_qa"
         )
     if scope in {"subset", "shared"} and dataset_loader not in {
-        "graphrag_bench", "multihoprag", "msrs_story", "nq_open", "nq_rear"
+        "graphrag_bench", "msrs_story", "nq_rear"
     }:
         raise ValueError("--scope subset/shared is supported only for shared-corpus document-QA loaders")
     if args.max_corpus_docs is not None:

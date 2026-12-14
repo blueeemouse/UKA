@@ -1,5 +1,5 @@
 from ragbench.core.types import Document
-from ragbench.methods.memory.document_qa import fit_document_qa_answer_prompt
+from ragbench.methods.common.document_qa import fit_document_qa_answer_prompt
 
 
 class _WhitespaceTokenizer:

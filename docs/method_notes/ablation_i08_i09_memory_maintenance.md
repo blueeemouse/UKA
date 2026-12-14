@@ -1,5 +1,9 @@
 # I08–I09：Memory maintenance ablations (historical Zep plan)
 
+> 历史实验记录：文中 Zep 消融实例及其配置、实现已从当前整合版移除。
+
+> 历史实验记录：I08 no-invalidation 实例及其配置和代码已从当前整合版移除；下文相关命令仅保留历史记录。
+
 > The MemoryOS I10 section formerly in this file is retired. The active I10
 > definition is the official legacy Mem0 maintenance experiment in
 > [`ablation_i10_mem0_legacy_maintenance.md`](ablation_i10_mem0_legacy_maintenance.md).
@@ -531,10 +535,10 @@ Temporal filters are therefore added only when explicitly populated
 The edge search query selects `expired_at`, `valid_at`, and `invalid_at` and
 returns the edge ([`search_utils.py:245-256`](../../third_party/graphiti/graphiti_core/search/search_utils.py:245)); it does not implicitly
 exclude an invalidated edge. The benchmark adapter calls `search_()` without a
-temporal filter ([`_run_zep_async.py:424-435`](../../src/ragbench/methods/memory/_run_zep_async.py:424)).
+temporal filter ([`_run_zep_async.py:424-435`](../../src/ragbench/methods/zep/_run_zep_async.py:424)).
 
 The adapter then renders these fields into reader context as `(Expired at: …)`
-and `(Valid until: …)` ([`_run_zep_async.py:174-184`](../../src/ragbench/methods/memory/_run_zep_async.py:174)). Thus the currently plausible harm channels are: an old edge remains in
+and `(Valid until: …)` ([`_run_zep_async.py:174-184`](../../src/ragbench/methods/zep/_run_zep_async.py:174)). Thus the currently plausible harm channels are: an old edge remains in
 the candidate/top-k set, and its temporal label can change how the answer
 model interprets it. This is not the same as proving that the answer changes;
 the reranker and reader must be measured.

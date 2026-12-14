@@ -9,6 +9,6 @@ for _path in (ROOT, ROOT / "src", ROOT / "scripts"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 if __name__ == "__main__":
-    runpy.run_module("ragbench.methods.instructrag.run_instructrag_instances", run_name="__main__")
+    runpy.run_module("ragbench.methods.instructrag.run_instructrag", run_name="__main__")
 else:
-    sys.modules[__name__] = importlib.import_module("ragbench.methods.instructrag.run_instructrag_instances")
+    sys.modules[__name__] = importlib.import_module("ragbench.methods.instructrag.run_instructrag")

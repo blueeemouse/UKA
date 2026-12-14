@@ -9,7 +9,7 @@ import pytest
 faiss = pytest.importorskip("faiss")
 np = pytest.importorskip("numpy")
 
-from ragbench.methods.memory.mem0_g import Mem0GConfig, Mem0GMemoryMethod
+from ragbench.methods.mem0_g.mem0_g import Mem0GConfig, Mem0GMemoryMethod
 
 
 def test_native_vector_load_is_read_only_and_checks_sample(tmp_path):

@@ -12,7 +12,7 @@ def run_cli(*args):
 def test_dry_run_routes_ssr_and_preserves_options():
     result = run_cli('--method', 'ssr', '--benchmark', 'locomo', '--dry-run', '--n-samples', '3')
     assert result.returncode == 0
-    assert 'run_memorybank_score_pruning_locomo.py' in result.stdout
+    assert 'run_ssr_locomo.py' in result.stdout
     assert 'memorybank_score_pruning_locomo.yaml' in result.stdout
     assert '--n-samples 3' in result.stdout
 
@@ -20,7 +20,7 @@ def test_dry_run_routes_ssr_and_preserves_options():
 def test_document_qa_routes_to_method_entry():
     result = run_cli('--method', 'memorybank', '--benchmark', 'hotpotqa', '--dry-run')
     assert result.returncode == 0
-    assert 'methods/memorybank/docqa.py' in result.stdout
+    assert 'methods/memorybank/run_memorybank_doc_qa.py' in result.stdout
     assert 'memorybank_docqa_hotpotqa.yaml' in result.stdout
 
 
@@ -53,7 +53,7 @@ def test_all_paper_benchmarks_route_to_the_expected_configs():
             assert Path(dataset_ref).stem == benchmark
             if benchmark not in ('locomo', 'mab_lme'):
                 family = method
-                assert script == f"src/ragbench/methods/{family}/" + ('run_zep_document_qa.py' if method == 'zep' else 'docqa.py')
+                assert script == f"src/ragbench/methods/{family}/" + f'run_{family}_doc_qa.py'
                 expected = {'ssr': 'memorybank_score_pruning_docqa', 'mem0_g': 'mem0_g_docqa_neo4j'}.get(method, method + '_docqa')
                 assert Path(method_ref).stem == expected
             else:
@@ -83,9 +83,9 @@ def test_instance_routes_keep_method_classes_and_dataset_configs():
             assert method_config['class'] == expected_classes[method, is_conversation]
             if is_conversation:
                 family = 'rsr' if method == 'rsr' else 'tcr'
-                assert runner == f"src/ragbench/methods/{family}/run_{family}_{'locomo' if benchmark == 'locomo' else 'longmemeval'}.py"
+                assert runner == f"src/ragbench/methods/{family}/run_{family}_{'locomo' if benchmark == 'locomo' else 'mab_lme'}.py"
             else:
-                assert runner == 'src/ragbench/methods/rsr/docqa.py'
+                assert runner == 'src/ragbench/methods/rsr/run_rsr_doc_qa.py'
 
 
 def test_instructrag_routes_select_one_method_and_complete_benchmark():
@@ -95,8 +95,8 @@ def test_instructrag_routes_select_one_method_and_complete_benchmark():
     for method, variant in module['INSTRUCTRAG_VARIANTS'].items():
         for benchmark, dataset in module['INSTRUCTRAG_BENCHMARKS'].items():
             runner, _ = registry[method, benchmark]
-            expected = ('src/ragbench/methods/instructrag/run_instructrag_instances.py'
-                        if method == 'instructrag' else f'src/ragbench/methods/{method}/runner.py')
+            expected = ('src/ragbench/methods/instructrag/run_instructrag.py'
+                        if method == 'instructrag' else f'src/ragbench/methods/{method}/run_{method}.py')
             assert runner == expected
             result = run_cli('--method', method, '--benchmark', benchmark,
                              '--config', str(ROOT / 'configs/experiments/instructrag_suite.example.yaml'),
@@ -131,14 +131,14 @@ def test_memgpt_uses_formal_agentloop_configs_and_queue_scopes():
     module = runpy.run_path(str(ROOT / 'run.py'))
     registry = module['RUNS']
     expected = {
-        'locomo': ('src/ragbench/methods/memgpt/run_memgpt_letta_locomo.py', 'memgpt_agentloop_locomo_qwen35_27b.yaml'),
-        'mab_lme': ('src/ragbench/methods/memgpt/run_memgpt_letta_longmemeval.py', 'memgpt_agentloop_mab_lme_qwen35_27b.yaml'),
-        'hotpotqa': ('src/ragbench/methods/memgpt/docqa.py', 'memgpt_agentloop_hotpotqa_qwen35_27b.yaml'),
-        'nq_rear': ('src/ragbench/methods/memgpt/docqa.py', 'memgpt_agentloop_nq_rear_qwen35_27b.yaml'),
-        'twowikimultihopqa': ('src/ragbench/methods/memgpt/docqa.py', 'memgpt_agentloop_2wiki_qwen35_27b.yaml'),
-        'graphrag_bench_medical': ('src/ragbench/methods/memgpt/docqa.py', 'memgpt_agentloop_graphrag_bench_medical_qwen35_27b.yaml'),
-        'graphrag_bench_novel': ('src/ragbench/methods/memgpt/docqa.py', 'memgpt_agentloop_graphrag_bench_novel_qwen35_27b.yaml'),
-        'msrs_story': ('src/ragbench/methods/memgpt/docqa.py', 'memgpt_agentloop_msrs_story_qwen35_27b.yaml'),
+        'locomo': ('src/ragbench/methods/memgpt/run_memgpt_locomo.py', 'memgpt_agentloop_locomo_qwen35_27b.yaml'),
+        'mab_lme': ('src/ragbench/methods/memgpt/run_memgpt_mab_lme.py', 'memgpt_agentloop_mab_lme_qwen35_27b.yaml'),
+        'hotpotqa': ('src/ragbench/methods/memgpt/run_memgpt_doc_qa.py', 'memgpt_agentloop_hotpotqa_qwen35_27b.yaml'),
+        'nq_rear': ('src/ragbench/methods/memgpt/run_memgpt_doc_qa.py', 'memgpt_agentloop_nq_rear_qwen35_27b.yaml'),
+        'twowikimultihopqa': ('src/ragbench/methods/memgpt/run_memgpt_doc_qa.py', 'memgpt_agentloop_2wiki_qwen35_27b.yaml'),
+        'graphrag_bench_medical': ('src/ragbench/methods/memgpt/run_memgpt_doc_qa.py', 'memgpt_agentloop_graphrag_bench_medical_qwen35_27b.yaml'),
+        'graphrag_bench_novel': ('src/ragbench/methods/memgpt/run_memgpt_doc_qa.py', 'memgpt_agentloop_graphrag_bench_novel_qwen35_27b.yaml'),
+        'msrs_story': ('src/ragbench/methods/memgpt/run_memgpt_doc_qa.py', 'memgpt_agentloop_msrs_story_qwen35_27b.yaml'),
     }
     assert {benchmark: registry['memgpt', benchmark] for benchmark in expected} == expected
     for benchmark, (_runner, config) in expected.items():

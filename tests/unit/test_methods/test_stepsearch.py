@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ragbench.core.types import Document, Query, Sample
 from ragbench.llm.base import LLMClient, LLMResponse
-from ragbench.methods.agentic.stepsearch import (
+from ragbench.methods.stepsearch.stepsearch import (
     STEPSEARCH_INVALID_ACTION_WARNING,
     STEPSEARCH_QA_PROMPT,
     StepSearchConfig,

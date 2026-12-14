@@ -30,8 +30,8 @@ bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5
 ## Adapter 入口
 
 ```text
-方法类: ragbench.methods.memory.memorybank:MemoryBankMemoryMethod
-配置类: ragbench.methods.memory.memorybank:MemoryBankConfig
+方法类: ragbench.methods.memorybank.memorybank:MemoryBankMemoryMethod
+配置类: ragbench.methods.memorybank.memorybank:MemoryBankConfig
 LOCOMO Runner:   scripts/run_memorybank_locomo.py
 LongMemEval Runner: scripts/run_memorybank_longmemeval.py
 ```

@@ -8,7 +8,7 @@ if str(ROOT) not in sys.path:
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from ragbench.methods.rat.runner import build, main
+from ragbench.methods.rat.run_rat import build, main
 
 
 if __name__ == "__main__":

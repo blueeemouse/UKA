@@ -6,7 +6,7 @@ import numpy as np
 
 from ragbench.core.types import Query
 from ragbench.core.types import Sample
-from ragbench.methods.memory.memorybank_score_pruning import (
+from ragbench.methods.ssr.memorybank_score_pruning import (
     MemoryBankScorePruningConfig,
     MemoryBankScorePruningMemoryMethod,
     select_evidence_prefix,

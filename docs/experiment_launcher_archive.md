@@ -1,5 +1,7 @@
 # Historical Experiment Launcher Commands
 
+> 历史命令存档：其中 `run_graphrag_bench.py` 和 `run_frames_bench.py` 已从当前整合版移除。
+
 These are archived source copies of experiment-specific shell launchers that were removed from `scripts/`. They document prior runs; use the current `run.py` entry point for new experiments. Machine-specific paths and ports are preserved as historical settings. The hard-coded local Neo4j password in one archived command is replaced with `<NEO4J_PASSWORD>`.
 
 ## `eval_magma_qwen35_27b_reuse7b_simplify_8005.sh`

@@ -297,14 +297,14 @@
 | 方法／范围 | 文件 |
 | --- | --- |
 | Naive / Rerank / SubQuery / Adaptive 当前批次 | [no-guess runner](../runs/rag4_all_no_guess_20260921/run.py) |
-| Naive RAG | [naive_rag.py](../src/ragbench/methods/classic/naive_rag.py) |
-| Rerank RAG | [rerank_rag.py](../src/ragbench/methods/process/rerank_rag.py) |
-| SubQuery RAG | [subquery_rag.py](../src/ragbench/methods/process/subquery_rag.py) |
-| Adaptive-RAG | [adaptive_rag.py](../src/ragbench/methods/process/adaptive_rag.py) |
-| ReAct / RAT | [react.py](../src/ragbench/methods/agentic/react.py)、[rat.py](../src/ragbench/methods/process/rat.py) |
+| Naive RAG | [naive_rag.py](../src/ragbench/methods/naive_rag/naive_rag.py) |
+| Rerank RAG | [rerank_rag.py](../src/ragbench/methods/rerank_rag/rerank_rag.py) |
+| SubQuery RAG | [subquery_rag.py](../src/ragbench/methods/subquery_rag/subquery_rag.py) |
+| Adaptive-RAG | [adaptive_rag.py](../src/ragbench/methods/adaptive_rag/adaptive_rag.py) |
+| ReAct / RAT | [react.py](../src/ragbench/methods/agentic/react.py)、[rat.py](../src/ragbench/methods/rat/method.py) |
 | RAPTOR | [run_raptor_eval.py](../scripts/run_raptor_eval.py) |
 | GraphRAG 当前查询修复 | [retained-entity runner](../runs/graphrag_retained_full_20260921/run.py) |
-| InstructRAG / DRAG | [主表适配器](../runs/agentic_suite_20260918/adapters.py)、[InstructRAG](../src/ragbench/methods/classic/instructrag.py)、[DRAG](../src/ragbench/methods/agentic/drag.py) |
+| InstructRAG / DRAG | [主表适配器](../runs/agentic_suite_20260918/adapters.py)、[InstructRAG](../src/ragbench/methods/instructrag/instructrag.py)、[DRAG](../src/ragbench/methods/drag/method.py) |
 | ETC | [etc.py](../src/ragbench/methods/agentic/etc.py)、[批次说明](etc_suite_20260919.md) |
 | 22 个方法逐数据集结果来源 | [主表审计索引](../runs/summary_sync_20260922/results.json) |
 | 本说明使用的安全参数摘录与来源路径 | [main_table_methods_provenance.json](main_table_methods_provenance.json) |

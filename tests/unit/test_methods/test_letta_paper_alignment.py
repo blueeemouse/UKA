@@ -9,7 +9,7 @@ reconstruction.
 from __future__ import annotations
 
 from ragbench.core.types import Query, Sample
-from ragbench.methods.memory.letta import (
+from ragbench.methods.memgpt.letta import (
     MEMGPT_INGESTION_SYSTEM_PROMPT,
     MEMGPT_PAPER_SYSTEM_PROMPT,
     MemGPTLettaConfig,

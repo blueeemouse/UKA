@@ -4,7 +4,7 @@ from pathlib import Path
 
 from ragbench.core.types import Document, Query, Sample
 from ragbench.llm.base import LLMResponse
-from ragbench.methods.memory.mem0_rerank_document_qa import (
+from ragbench.methods.rsr.mem0_rerank_document_qa import (
     Mem0RerankDocumentQAConfig,
     Mem0RerankDocumentQAMethod,
 )

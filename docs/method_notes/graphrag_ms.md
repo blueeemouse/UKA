@@ -405,7 +405,7 @@ answer_max_tokens/temperature。这些字段都在现有 Trace 的 extra/retriev
 ## 当前实现入口
 
 ~~~
-src/ragbench/methods/structure/graphrag_ms.py
+src/ragbench/methods/graphrag/graphrag_ms.py
 configs/methods/graphrag_ms.yaml
 scripts/run_graphrag_ms_memory.py
 scripts/run_graphrag_ms_locomo.py

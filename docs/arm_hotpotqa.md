@@ -52,7 +52,7 @@ and aggregation functions directly.
 
 ## Files and execution
 
-- Method adapter: `src/ragbench/methods/agentic/arm.py`
+- Method adapter: `src/ragbench/methods/arm/arm.py`
 - CLI: `scripts/run_arm_hotpotqa.py`
 - Author examples and download provenance: `runs/arm_reproduction_20260917/author_data/`
 - Each sample's native stage files: `<work-dir>/<run-id>/<qid>/`

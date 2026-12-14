@@ -19,12 +19,12 @@ ROOT = Path(__file__).resolve().parent
 # checked belong here. Adding a name does not imply that other pairs work.
 RUNS = {
     ("mem0", "locomo"): ("run_mem0_locomo.py", "mem0_locomo.yaml"),
-    ("mem0", "mab_lme"): ("run_mem0_longmemeval.py", "mem0_mab_lme.yaml"),
+    ("mem0", "mab_lme"): ("run_mem0_mab_lme.py", "mem0_mab_lme.yaml"),
     ("memorybank", "locomo"): ("run_memorybank_locomo.py", "memorybank_locomo.yaml"),
-    ("memorybank", "mab_lme"): ("run_memorybank_longmemeval.py", "memorybank_mab_lme.yaml"),
+    ("memorybank", "mab_lme"): ("run_memorybank_mab_lme.py", "memorybank_mab_lme.yaml"),
     ("memorybank", "hotpotqa"): ("run_document_qa_memory.py", "memorybank_docqa_hotpotqa.yaml"),
-    ("ssr", "locomo"): ("run_memorybank_score_pruning_locomo.py", "memorybank_score_pruning_locomo.yaml"),
-    ("ssr", "mab_lme"): ("run_memorybank_score_pruning_longmemeval.py", "memorybank_score_pruning_mab_lme.yaml"),
+    ("ssr", "locomo"): ("run_ssr_locomo.py", "memorybank_score_pruning_locomo.yaml"),
+    ("ssr", "mab_lme"): ("run_ssr_mab_lme.py", "memorybank_score_pruning_mab_lme.yaml"),
     ("ssr", "hotpotqa"): ("run_document_qa_memory.py", "memorybank_score_pruning_docqa_hotpotqa.yaml"),
 }
 
@@ -32,7 +32,7 @@ RUNS = {
 # runners; document-QA benchmarks share the scope-aware config-driven adapter.
 for method in ("naive_rag", "rerank_rag", "subquery_rag", "adaptive_rag"):
     RUNS[(method, "locomo")] = (f"run_{method}_locomo.py", f"{method}_locomo.yaml")
-    RUNS[(method, "mab_lme")] = (f"run_{method}_longmemeval.py", f"{method}_mab_lme.yaml")
+    RUNS[(method, "mab_lme")] = (f"run_{method}_mab_lme.py", f"{method}_mab_lme.yaml")
     for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
                       "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
         RUNS[(method, benchmark)] = ("run_rag.py", f"{method}_docqa.yaml")
@@ -45,7 +45,7 @@ for method in ("drag", "graphrag", "raptor", "rat"):
                       "twowikimultihopqa", "graphrag_bench_medical",
                       "graphrag_bench_novel", "msrs_story"):
         RUNS[(method, benchmark)] = (
-            f"src/ragbench/methods/{method}/runner.py", f"{method}_rag.yaml"
+            f"src/ragbench/methods/{method}/run_{method}.py", f"{method}_rag.yaml"
         )
 
 # Formal MemGPT/Letta results used the paper-aligned agent loop and the eight
@@ -62,8 +62,8 @@ MEMGPT_AGENTLOOP = {
     "msrs_story": "memgpt_agentloop_msrs_story_qwen35_27b.yaml",
 }
 for benchmark, filename in MEMGPT_AGENTLOOP.items():
-    runner = ("run_memgpt_letta_locomo.py" if benchmark == "locomo" else
-              "run_memgpt_letta_longmemeval.py" if benchmark == "mab_lme" else
+    runner = ("run_memgpt_locomo.py" if benchmark == "locomo" else
+              "run_memgpt_mab_lme.py" if benchmark == "mab_lme" else
               "run_document_qa_memory.py")
     RUNS[("memgpt", benchmark)] = (runner, filename)
 
@@ -72,21 +72,21 @@ for benchmark, filename in MEMGPT_AGENTLOOP.items():
 for benchmark in ("locomo", "mab_lme"):
     suffix = "locomo" if benchmark == "locomo" else "mab_lme"
     RUNS[("tcr", benchmark)] = (
-        "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_longmemeval.py",
+        "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_mab_lme.py",
         f"amem_temporal_snapshot_load_{suffix}.yaml",
     )
 for benchmark in ("locomo", "mab_lme"):
     RUNS[("tcr_amem_prompt", benchmark)] = (
-        "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_longmemeval.py",
+        "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_mab_lme.py",
         f"amem_temporal_amem_prompt_snapshot_load_{benchmark}.yaml",
     )
 for benchmark, suffix in (("locomo", "locomo"), ("mab_lme", "mab_lme")):
     RUNS[("tcr_no_link", benchmark)] = (
-        "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_longmemeval.py",
+        "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_mab_lme.py",
         f"amem_no_link_temporal_snapshot_load_{suffix}.yaml",
     )
     RUNS[("tcr_no_link_per_query", benchmark)] = (
-        "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_longmemeval.py",
+        "run_amem_locomo.py" if benchmark == "locomo" else "run_amem_mab_lme.py",
         f"amem_no_link_temporal_per_query_snapshot_load_{suffix}.yaml",
     )
 
@@ -114,7 +114,7 @@ for method, runner_prefix in (
         f"run_{runner_prefix}_locomo.py", f"{runner_prefix}_locomo.yaml"
     )
     RUNS[(method, "mab_lme")] = (
-        f"run_{runner_prefix}_longmemeval.py", f"{runner_prefix}_mab_lme.yaml"
+        f"run_{runner_prefix}_mab_lme.py", f"{runner_prefix}_mab_lme.yaml"
     )
 
 # The document-QA runner dispatches by the method class and dataset loader in
@@ -136,7 +136,7 @@ for method, prefix in (("amem", "amem_docqa"),
 # configurations have distinct historical filenames and Neo4j settings.
 for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
                   "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
-    RUNS[("zep", benchmark)] = ("run_zep_document_qa.py", f"zep_docqa_{benchmark}.yaml")
+    RUNS[("zep", benchmark)] = ("run_zep_doc_qa.py", f"zep_docqa_{benchmark}.yaml")
     config = {
         "hotpotqa": "mem0_g_docqa_neo4j_hotpotqa.yaml",
         "twowikimultihopqa": "mem0_g_docqa_neo4j_twowikimultihopqa.yaml",
@@ -167,7 +167,7 @@ RUNS[("rsr_truncate", "locomo")] = (
     "run_mem0_locomo.py", "mem0_rerank_truncate_locomo_qwen25_7b_snapshot_load_8008.yaml"
 )
 RUNS[("rsr_truncate", "mab_lme")] = (
-    "run_mem0_longmemeval.py", "mem0_rerank_truncate_mab_lme_qwen25_7b_snapshot_load_8010.yaml"
+    "run_mem0_mab_lme.py", "mem0_rerank_truncate_mab_lme_qwen25_7b_snapshot_load_8010.yaml"
 )
 for benchmark, filename in {
     "hotpotqa": "mem0_docqa_truncate_hotpotqa_qwen25_7b_snapshot_load_8010.yaml",
@@ -193,7 +193,7 @@ INSTRUCTRAG_VARIANTS = {
 }
 for method in INSTRUCTRAG_VARIANTS:
     for benchmark in INSTRUCTRAG_BENCHMARKS:
-        RUNS[(method, benchmark)] = ("run_instructrag_instances.py", "instructrag_suite.example.yaml")
+        RUNS[(method, benchmark)] = ("run_instructrag.py", "instructrag_suite.example.yaml")
 
 # These three RAG methods have per-benchmark main-table experiment records in
 # docs/main_table_methods_provenance.json, including resolved configs. Their
@@ -208,7 +208,8 @@ for benchmark, config in {
     "graphrag_bench_novel": "reasonrag_docqa_graphrag_bench_novel.yaml",
     "msrs_story": "reasonrag_docqa_msrs_story.yaml",
 }.items():
-    RUNS[("reasonrag", benchmark)] = ("run_reasonrag_memory.py", config)
+    runner = "run_reasonrag_memory.py" if benchmark in {"locomo", "mab_lme"} else "run_document_qa_memory.py"
+    RUNS[("reasonrag", benchmark)] = (runner, config)
 
 for benchmark, config in {
     "locomo": "search_r1_locomo.yaml",
@@ -222,7 +223,8 @@ for benchmark, config in {
     # budget. The obs2048 YAML is a diagnostic variant, not the table run.
     "msrs_story": "search_r1_docqa_msrs_story.yaml",
 }.items():
-    RUNS[("search_r1", benchmark)] = ("run_search_r1_memory.py", config)
+    runner = "run_search_r1_memory.py" if benchmark in {"locomo", "mab_lme"} else "run_document_qa_memory.py"
+    RUNS[("search_r1", benchmark)] = (runner, config)
 
 for benchmark, config in {
     "locomo": "stepsearch_locomo.yaml",
@@ -234,28 +236,29 @@ for benchmark, config in {
     "graphrag_bench_novel": "stepsearch_docqa_graphrag_bench_novel.yaml",
     "msrs_story": "stepsearch_docqa_msrs_story.yaml",
 }.items():
-    RUNS[("stepsearch", benchmark)] = ("run_stepsearch_memory.py", config)
+    runner = "run_stepsearch_memory.py" if benchmark in {"locomo", "mab_lme"} else "run_document_qa_memory.py"
+    RUNS[("stepsearch", benchmark)] = (runner, config)
 
 _METHOD_RUNNER_FAMILIES = {
-    "instructrag": ("run_instructrag_instances.py",),
-    "naive_rag": ("run_naive_rag_locomo.py", "run_naive_rag_longmemeval.py"),
-    "rerank_rag": ("run_rerank_rag_locomo.py", "run_rerank_rag_longmemeval.py"),
-    "subquery_rag": ("run_subquery_rag_locomo.py", "run_subquery_rag_longmemeval.py"),
-    "adaptive_rag": ("run_adaptive_rag_locomo.py", "run_adaptive_rag_longmemeval.py"),
+    "instructrag": ("run_instructrag.py",),
+    "naive_rag": ("run_naive_rag_locomo.py", "run_naive_rag_mab_lme.py"),
+    "rerank_rag": ("run_rerank_rag_locomo.py", "run_rerank_rag_mab_lme.py"),
+    "subquery_rag": ("run_subquery_rag_locomo.py", "run_subquery_rag_mab_lme.py"),
+    "adaptive_rag": ("run_adaptive_rag_locomo.py", "run_adaptive_rag_mab_lme.py"),
     "reasonrag": ("run_reasonrag_memory.py",),
     "search_r1": ("run_search_r1_memory.py",),
     "stepsearch": ("run_stepsearch_memory.py",),
-    "amem": ("run_amem_locomo.py", "run_amem_longmemeval.py"),
+    "amem": ("run_amem_locomo.py", "run_amem_mab_lme.py"),
     "magma": ("run_magma_locomo.py", "run_magma_mab_lme.py"),
     "memory_r2": ("run_memory_r2_locomo.py", "run_memory_r2_mab_lme.py"),
-    "mem0": ("run_mem0_locomo.py", "run_mem0_longmemeval.py"),
-    "mem0_g": ("run_mem0_g_locomo.py", "run_mem0_g_longmemeval.py"),
-    "memorybank": ("run_memorybank_locomo.py", "run_memorybank_longmemeval.py"),
-    "ssr": ("run_memorybank_score_pruning_locomo.py", "run_memorybank_score_pruning_longmemeval.py"),
-    "memochat": ("run_memochat_locomo.py", "run_memochat_longmemeval.py"),
-    "memoryos": ("run_memoryos_locomo.py", "run_memoryos_longmemeval.py"),
-    "memgpt": ("run_memgpt_letta_locomo.py", "run_memgpt_letta_longmemeval.py"),
-    "zep": ("run_zep_locomo.py", "run_zep_longmemeval.py", "run_zep_document_qa.py"),
+    "mem0": ("run_mem0_locomo.py", "run_mem0_mab_lme.py"),
+    "mem0_g": ("run_mem0_g_locomo.py", "run_mem0_g_mab_lme.py"),
+    "memorybank": ("run_memorybank_locomo.py", "run_memorybank_mab_lme.py"),
+    "ssr": ("run_ssr_locomo.py", "run_ssr_mab_lme.py"),
+    "memochat": ("run_memochat_locomo.py", "run_memochat_mab_lme.py"),
+    "memoryos": ("run_memoryos_locomo.py", "run_memoryos_mab_lme.py"),
+    "memgpt": ("run_memgpt_locomo.py", "run_memgpt_mab_lme.py"),
+    "zep": ("run_zep_locomo.py", "run_zep_mab_lme.py", "run_zep_doc_qa.py"),
 }
 _RUNNER_PATHS = {runner: f"src/ragbench/methods/{family}/{runner}"
                  for family, runners in _METHOD_RUNNER_FAMILIES.items() for runner in runners}
@@ -263,25 +266,26 @@ for _pair, (_runner, _config) in list(RUNS.items()):
     if _runner in _RUNNER_PATHS:
         RUNS[_pair] = (_RUNNER_PATHS[_runner], _config)
     if _pair[0] in {"rsr", "rsr_truncate"} and _pair[1] in {"locomo", "mab_lme"}:
-        _suffix = "locomo" if _pair[1] == "locomo" else "longmemeval"
+        _suffix = "locomo" if _pair[1] == "locomo" else "mab_lme"
         RUNS[_pair] = (f"src/ragbench/methods/{_pair[0]}/run_{_pair[0]}_{_suffix}.py", _config)
     if _pair[0] in {"tcr", "tcr_amem_prompt", "tcr_no_link", "tcr_no_link_per_query"}:
-        _suffix = "locomo" if _pair[1] == "locomo" else "longmemeval"
+        _suffix = "locomo" if _pair[1] == "locomo" else "mab_lme"
         RUNS[_pair] = (f"src/ragbench/methods/{_pair[0]}/run_{_pair[0]}_{_suffix}.py", _config)
     if _pair[0] in {"ir_pr", "ir_fr", "efs"}:
-        RUNS[_pair] = (f"src/ragbench/methods/{_pair[0]}/runner.py", _config)
+        RUNS[_pair] = (f"src/ragbench/methods/{_pair[0]}/run_{_pair[0]}.py", _config)
 
 _DOCQA_FAMILIES = {
     "amem": "amem", "mem0": "mem0", "mem0_g": "mem0_g",
     "rsr": "rsr", "rsr_truncate": "rsr_truncate", "memorybank": "memorybank",
     "ssr": "ssr", "memgpt": "memgpt", "memochat": "memochat",
+    "stepsearch": "stepsearch", "reasonrag": "reasonrag", "search_r1": "search_r1",
     "memoryos": "memoryos", "magma": "magma", "memory_r2": "memory_r2",
 }
 for _pair, (_runner, _config) in list(RUNS.items()):
     if _runner == "run_document_qa_memory.py":
-        RUNS[_pair] = (f"src/ragbench/methods/{_DOCQA_FAMILIES[_pair[0]]}/docqa.py", _config)
+        RUNS[_pair] = (f"src/ragbench/methods/{_DOCQA_FAMILIES[_pair[0]]}/run_{_DOCQA_FAMILIES[_pair[0]]}_doc_qa.py", _config)
     elif _runner == "run_rag.py":
-        RUNS[_pair] = (f"src/ragbench/methods/{_pair[0]}/docqa.py", _config)
+        RUNS[_pair] = (f"src/ragbench/methods/{_pair[0]}/run_{_pair[0]}_doc_qa.py", _config)
 
 
 
@@ -347,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
         os.environ.pop("RAGBENCH_USER_CONFIG", None)
     script = ROOT / runner if runner.startswith("src/") else ROOT / "scripts" / runner
     command = [sys.executable, str(script), "--config", str(config)]
-    classic_docqa = runner.endswith("/docqa.py") and pair[0] in {
+    classic_docqa = runner.endswith("_doc_qa.py") and pair[0] in {
         "naive_rag", "rerank_rag", "subquery_rag", "adaptive_rag"
     }
     needs_dataset_config = classic_docqa or pair[0] in {"drag", "graphrag", "raptor", "rat"}

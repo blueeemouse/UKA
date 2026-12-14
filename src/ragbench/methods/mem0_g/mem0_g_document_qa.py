@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ...core.types import Answer, Document, Query, Sample, Trace
-from ragbench.methods.memory.document_qa import (
+from ragbench.methods.common.document_qa import (
     DOCUMENT_QA_ANSWER_PROMPT,
     DOCUMENT_QA_FACT_EXTRACTION_INSTRUCTIONS,
     DOCUMENT_QA_GRAPH_RELATION_INSTRUCTIONS,

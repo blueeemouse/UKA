@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import MethodType
 
-from ragbench.methods.memory.memoryos import (
+from ragbench.methods.memoryos.memoryos import (
     MemoryOSConfig,
     _MemoryOSRuntime,
     _PageRecord,

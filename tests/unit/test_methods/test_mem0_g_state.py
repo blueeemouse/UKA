@@ -5,8 +5,8 @@ import json
 import pytest
 
 from ragbench.core.types import Sample
-from ragbench.methods.memory.mem0_g import Mem0GConfig, Mem0GMemoryMethod
-from ragbench.methods.memory.mem0_g_state import (
+from ragbench.methods.mem0_g.mem0_g import Mem0GConfig, Mem0GMemoryMethod
+from ragbench.methods.mem0_g.mem0_g_state import (
     build_graph_state,
     load_graph_state,
     summarize_graph_build_metadata,

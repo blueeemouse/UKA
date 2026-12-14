@@ -24,15 +24,15 @@ SkewRoute:          score distribution → 选择 small / large LLM
 
 | 输入类型 | 方法类 | 配置 |
 |---|---|---|
-| LOCOMO / LongMemEval 等会话记忆 | `ragbench.methods.memory.memorybank_score_pruning:MemoryBankScorePruningMemoryMethod` | `configs/methods/memorybank_score_pruning.yaml` |
-| HotpotQA / NQ-REAR / 2Wiki 等 Document-QA | `ragbench.methods.memory.memorybank_score_pruning_document_qa:MemoryBankScorePruningDocumentQAMethod` | `configs/methods/memorybank_score_pruning_docqa.yaml` |
+| LOCOMO / LongMemEval 等会话记忆 | `ragbench.methods.ssr.memorybank_score_pruning:MemoryBankScorePruningMemoryMethod` | `configs/methods/memorybank_score_pruning.yaml` |
+| HotpotQA / NQ-REAR / 2Wiki 等 Document-QA | `ragbench.methods.ssr.memorybank_score_pruning_document_qa:MemoryBankScorePruningDocumentQAMethod` | `configs/methods/memorybank_score_pruning_docqa.yaml` |
 
 共享 selector 与 snapshot 逻辑分别位于：
 
 ```text
-src/ragbench/methods/memory/memorybank_score_pruning.py
-src/ragbench/methods/memory/memorybank_score_pruning_document_qa.py
-src/ragbench/methods/memory/memorybank_snapshot.py
+src/ragbench/methods/ssr/memorybank_score_pruning.py
+src/ragbench/methods/ssr/memorybank_score_pruning_document_qa.py
+src/ragbench/methods/memorybank/memorybank_snapshot.py
 ```
 
 `enable_forgetting: true` 不允许与会话版本方法混用；遗忘是独立 ablation，不能被静默忽略。

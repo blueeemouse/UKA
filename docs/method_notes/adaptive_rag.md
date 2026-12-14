@@ -30,7 +30,7 @@ bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5
 
 - 原始论文: [Adaptive-RAG: Learning to Adapt Retrieval-Augmented Large Language Models through Question Complexity (Jeong et al., NAACL 2024)](https://arxiv.org/abs/2403.14403)
 - 原始实现使用 T5 分类器判断复杂度；本实现使用 LLM 做复杂度分类（简化版）。
-- 本迁移基于 main 分支 commit `975e27dd` 的实现（`src/ragbench/methods/process/adaptive_rag.py`）。
+- 本迁移基于 main 分支 commit `975e27dd` 的实现（当时路径为 `src/ragbench/methods/process/adaptive_rag.py`，当前路径为 `src/ragbench/methods/adaptive_rag/adaptive_rag.py`）。
 
 ## 核心思路
 

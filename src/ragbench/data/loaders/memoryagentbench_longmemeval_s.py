@@ -94,3 +94,26 @@ def load_memoryagentbench_longmemeval_s(
     if n_samples is not None:
         records = records[:n_samples]
     return [_sample_from_record(record, index) for index, record in enumerate(records)]
+
+
+def load_mab_lme_questions(path: str | Path, n_samples: int | None = None) -> list[Sample]:
+    """Flatten MAB-LME histories into question-level samples."""
+    samples: list[Sample] = []
+    for conversation in load_memoryagentbench_longmemeval_s(path):
+        sample_id = str(conversation.sample_id or conversation.qid)
+        docs = [Document(doc_id=doc.doc_id, text=doc.text, title=doc.title,
+                         metadata={"dataset": "mab-lme", "sample_id": sample_id,
+                                   "role": doc.metadata.get("role"),
+                                   "session_id": doc.metadata.get("session_id"),
+                                   "timestamp": doc.metadata.get("timestamp")})
+                for doc in conversation.context_docs]
+        for qa in conversation.qa_items:
+            if n_samples is not None and len(samples) >= n_samples:
+                return samples
+            source_qid = str(qa["qid"])
+            samples.append(Sample(qid=f"{sample_id}:{source_qid}",
+                question=qa["question"], answers=qa["answers"], context_docs=docs,
+                metadata={"dataset": "mab-lme", "sample_id": sample_id,
+                          "type": qa["metadata"].get("question_type"),
+                          "category": "longmemeval_s", "source_qid": source_qid}))
+    return samples

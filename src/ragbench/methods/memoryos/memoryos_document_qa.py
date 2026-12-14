@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from ...core.types import Answer, Document, Query, Sample, Trace
-from ragbench.methods.memory.document_qa import (
+from ragbench.methods.common.document_qa import (
     DOCUMENT_QA_ANSWER_PROMPT,
     DOCUMENT_QA_SYSTEM_PROMPT,
     format_document_qa_context,

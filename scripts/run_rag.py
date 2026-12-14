@@ -74,7 +74,7 @@ def _dataset_samples(benchmark: str, n_samples: int | None, chunk_chars: int,
         "hotpotqa": ("ragbench.data.loaders.hotpotqa", "load_hotpotqa"),
         "nq_rear": ("ragbench.data.loaders.nq_rear", "load_nq_rear"),
         "graphrag_bench": ("ragbench.data.loaders.graphrag_bench", "load_graphrag_bench"),
-        "twowiki": ("ragbench.data.loaders.two_wiki_multihop", "load_2wiki_multihop"),
+        "twowiki": ("ragbench.data.loaders.twowiki", "load_2wiki_multihop"),
         "msrs_story": ("ragbench.data.loaders.msrs", "load_msrs_story"),
     }
     if loader_name not in loaders:
@@ -195,7 +195,7 @@ def _build_method(method_name: str, llm: LocalVLLMClient,
                   embed_model: str, settings: dict[str, Any]):
     if method_name not in METHOD_LABELS:
         raise ValueError(f"Unsupported method: {method_name}")
-    entry = importlib.import_module(f"ragbench.methods.{method_name}.docqa")
+    entry = importlib.import_module(f"ragbench.methods.{method_name}.run_{method_name}_doc_qa")
     return entry.build_method(llm, embed_model, settings)
 
 

@@ -19,10 +19,11 @@ Method implementations and dedicated runners are grouped under
 `src/ragbench/methods/<method>/`. DRAG, GraphRAG, RAPTOR and RAT use
 `scripts/_benchmark_runner.py` for dataset loading and the existing benchmark
 pipelines. Classic RAG and memory document-QA routes select the method's
-`docqa.py` entry, which calls the shared `scripts/run_rag.py` or
-`scripts/run_document_qa_memory.py` execution component. Zep retains its
+`run_<method>_doc_qa.py` entry, which calls the shared `scripts/run_rag.py` or
+`scripts/run_document_qa_memory.py` execution component. StepSearch, Search-R1 and ReasonRAG use their own `run_<method>_doc_qa.py` for document QA and `run_<method>_memory.py` for conversation benchmarks. Zep retains its
 dedicated asynchronous document-QA runner.
-Older script and module paths remain as compatibility entry points.
+Older script paths remain as compatibility entry points. Python imports use
+the method directories under `ragbench.methods`.
 
 Mem0-G, RSR, SSR and TCR have their own method directories and reuse their
 parent methods where appropriate. IR-PR, IR-FR and EFS each select their own

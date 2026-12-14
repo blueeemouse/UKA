@@ -423,8 +423,8 @@ neo4j_database: neo4j
 ## 代码结构
 
 ```text
-src/ragbench/methods/memory/mem0_g.py     # Mem0GConfig + Mem0GMemoryMethod
-src/ragbench/methods/memory/mem0_g_state.py # Neo4j graph state manifest / validation
+src/ragbench/methods/mem0_g/mem0_g.py     # Mem0GConfig + Mem0GMemoryMethod
+src/ragbench/methods/mem0_g/mem0_g_state.py # Neo4j graph state manifest / validation
     Mem0GConfig: 方法配置 dataclass，默认 enable_graph=True
     Mem0GMemoryMethod: 继承 RAGMethod
         _create_memory_runtime(): 创建带 graph_store 的 Memory 实例

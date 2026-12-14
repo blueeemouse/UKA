@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from ragbench.core.types import Query, Sample
 from ragbench.core.types import Document
-from ragbench.methods.memory.magma import (
+from ragbench.methods.magma.magma import (
     MAGMAConfig,
     MAGMADocumentQAConfig,
     MAGMADocumentQAMethod,

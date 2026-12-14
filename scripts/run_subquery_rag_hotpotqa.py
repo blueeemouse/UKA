@@ -23,7 +23,7 @@ if str(SRC) not in sys.path:
 
 from ragbench.data.loaders.hotpotqa import load_hotpotqa
 from ragbench.llm.local_vllm import LocalVLLMClient
-from ragbench.methods.process.subquery_rag import SubQueryRAG, SubQueryRAGConfig
+from ragbench.methods.subquery_rag.subquery_rag import SubQueryRAG, SubQueryRAGConfig
 from ragbench.pipelines.run_method import run_method
 from ragbench.retrievers.dense import DenseRetriever
 

@@ -1,4 +1,4 @@
-"""Run StepSearch on a conversation-level memory benchmark."""
+"""Run StepSearch on conversation-level memory benchmarks."""
 
 from __future__ import annotations
 

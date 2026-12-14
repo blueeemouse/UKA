@@ -156,7 +156,7 @@ extra_body:
 - `LocalVLLMClient.extra_body`，透传到 chat/completions 请求；
 - `MemoryBankConfig.memory_llm_extra_body`，透传到 MemoryBank 的 memory LLM 请求。
 
-相关实现位于 [src/ragbench/llm/local_vllm.py](../src/ragbench/llm/local_vllm.py) 和 [src/ragbench/methods/memory/memorybank.py](../src/ragbench/methods/memory/memorybank.py)。
+相关实现位于 [src/ragbench/llm/local_vllm.py](../src/ragbench/llm/local_vllm.py) 和 [src/ragbench/methods/memorybank/memorybank.py](../src/ragbench/methods/memorybank/memorybank.py)。
 
 ## 7. 完整依赖版本快照
 

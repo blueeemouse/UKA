@@ -1,5 +1,7 @@
 # 代码仓库整理：待讨论问题
 
+> 历史记录：文中提及的 `scripts/run_graphrag_bench.py` 已从当前整合版移除。
+
 本文记录整个仓库整理过程中尚待确认的设计、复现与工程问题。以下先记录 InstructRAG / EFS 相关发现；后续问题继续追加。
 
 ## InstructRAG / EFS：已核对的历史行为

@@ -27,7 +27,7 @@ if str(SRC) not in sys.path:
 
 from ragbench.data.loaders.longmemeval import load_longmemeval
 from ragbench.llm.local_vllm import LocalVLLMClient
-from ragbench.methods.process.rat import RAT, RATConfig
+from ragbench.methods.rat.method import RAT, RATConfig
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
 from ragbench.retrievers.dense import DenseRetriever
 

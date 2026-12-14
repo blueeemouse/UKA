@@ -1,6 +1,6 @@
 from ragbench.core.types import Document, Query
 from ragbench.llm.base import LLMResponse
-from ragbench.methods.process.subquery_rag import SubQueryRAG
+from ragbench.methods.subquery_rag.subquery_rag import SubQueryRAG
 
 
 class FakeLLM:

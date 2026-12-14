@@ -9,6 +9,6 @@ for _path in (ROOT, ROOT / "src", ROOT / "scripts"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 if __name__ == "__main__":
-    runpy.run_module("ragbench.methods.zep.run_zep_document_qa", run_name="__main__")
+    runpy.run_module("ragbench.methods.zep.run_zep_doc_qa", run_name="__main__")
 else:
-    sys.modules[__name__] = importlib.import_module("ragbench.methods.zep.run_zep_document_qa")
+    sys.modules[__name__] = importlib.import_module("ragbench.methods.zep.run_zep_doc_qa")

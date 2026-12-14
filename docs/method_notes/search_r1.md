@@ -431,7 +431,7 @@ inference protocol。环境说明以 `envs/README.md` 的 `.venv` / `.venv-local
 ## 9. Code layout
 
 ```text
-src/ragbench/methods/agentic/search_r1.py
+src/ragbench/methods/search_r1/search_r1.py
     prompt、tag parser、agent loop、retrieval injection、trace logging
 
 configs/methods/search_r1.yaml

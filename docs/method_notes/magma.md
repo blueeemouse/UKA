@@ -138,7 +138,7 @@ prompts; the adapter injects a local LLM controller rather than replacing them.
 
 `magma_docqa` is intentionally different: its external-answer prompt comes
 from the shared Arena extension in
-`src/ragbench/methods/memory/document_qa.py`. The short-answer template is
+`src/ragbench/methods/common/document_qa.py`. The short-answer template is
 `Context: {context}\n\nQuestion: {question}\nAnswer:` with a system
 instruction to ground answers in the supplied context. MSRS-Story selects the
 shared long-form answer profile. Neither QA prompt is claimed to be the

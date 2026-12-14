@@ -1,5 +1,7 @@
 # MemoryBank-SC（Self-Contained）方法笔记
 
+> 历史实验记录：MemoryBank-SC 已从当前整合版移除，文中的运行命令和代码路径仅供回顾。
+
 ## 目标
 
 验证「构造时语境自足（construct-time context self-sufficiency）」假设：
@@ -18,7 +20,7 @@
 
 为不影响 memorybank 的可复现性，**不修改任何现有文件**，新增一个独立方法 + 独立运行脚本：
 
-- **新增方法文件**：`src/ragbench/methods/memory/memorybank_sc.py`，类 `MemoryBankSCMemoryMethod`
+- **新增方法文件**：`src/ragbench/methods/memorybank/memorybank_sc.py`，类 `MemoryBankSCMemoryMethod`
   （`name = "memorybank_sc"`）。实现基于 memorybank 逻辑复制并改造：
   - `summary_prompt_template` / `personality_prompt_template` 默认值换成**自足版**（含
     `{session_timestamp}` 占位符，要求消解指代、换算相对时间、内嵌锚点）；
@@ -26,7 +28,7 @@
     `format()`（`prepare_sample` 调用时传入）；
   - 与 `memorybank.py` **无任何 import 依赖**（完全独立）。
 - **新增方法 config**：`configs/methods/memorybank_sc.yaml`，`class` 指向
-  `ragbench.methods.memory.memorybank_sc:MemoryBankSCMemoryMethod`，`method_name: memorybank_sc`。
+  `ragbench.methods.memorybank.memorybank_sc:MemoryBankSCMemoryMethod`，`method_name: memorybank_sc`。
 - **新增实验**：`configs/experiments/memorybank_sc_locomo.yaml`，
   run_id 形如 `memorybank_sc__locomo__qwen2.5-7b-instruct__seed42__top10__...`，与 vanilla 不冲突。
 - **新增运行脚本**：`scripts/run_memorybank_sc_locomo.py`（基于 `run_memorybank_locomo.py`，

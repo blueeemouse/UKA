@@ -62,7 +62,7 @@ def _load_samples(benchmark: str, n_samples: int | None,
         "hotpotqa": ("ragbench.data.loaders.hotpotqa", "load_hotpotqa"),
         "nq_rear": ("ragbench.data.loaders.nq_rear", "load_nq_rear"),
         "graphrag_bench": ("ragbench.data.loaders.graphrag_bench", "load_graphrag_bench"),
-        "twowiki": ("ragbench.data.loaders.two_wiki_multihop", "load_2wiki_multihop"),
+        "twowiki": ("ragbench.data.loaders.twowiki", "load_2wiki_multihop"),
         "msrs_story": ("ragbench.data.loaders.msrs", "load_msrs_story"),
     }
     module_name, function_name = loaders[loader_name]

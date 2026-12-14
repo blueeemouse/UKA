@@ -1,5 +1,5 @@
 from ragbench.core.types import Document
-from ragbench.methods.process.adaptive_rag import AdaptiveRAG, AdaptiveRAGConfig
+from ragbench.methods.adaptive_rag.adaptive_rag import AdaptiveRAG, AdaptiveRAGConfig
 
 
 def test_iterative_merge_preserves_step_order():

@@ -27,7 +27,7 @@ if str(SRC) not in sys.path:
 
 from ragbench.data.loaders.hotpotqa import load_hotpotqa
 from ragbench.llm.local_vllm import LocalVLLMClient
-from ragbench.methods.classic.naive_rag import NaiveRAG, NaiveRAGConfig
+from ragbench.methods.naive_rag.naive_rag import NaiveRAG, NaiveRAGConfig
 from ragbench.pipelines.run_method import run_method
 from ragbench.retrievers.dense import DenseRetriever
 

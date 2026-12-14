@@ -22,7 +22,7 @@ from ragbench.core.types import Document, Sample
 ])
 def test_registry_selects_method_entry(name, family):
     runner, config = run.RUNS[name, 'hotpotqa']
-    assert runner == f'src/ragbench/methods/{family}/docqa.py'
+    assert runner == f'src/ragbench/methods/{family}/run_{family}_doc_qa.py'
     assert (run.ROOT / runner).is_file()
     assert (run.ROOT / 'configs/experiments' / config).is_file()
 
@@ -31,7 +31,7 @@ def test_registry_selects_method_entry(name, family):
     'amem', 'mem0', 'mem0_g', 'rsr', 'rsr_truncate', 'ssr', 'memorybank', 'memgpt', 'memochat', 'memoryos', 'magma', 'memory_r2',
 ])
 def test_memory_entry_builds_method_and_uses_shared_pipeline(family, monkeypatch, tmp_path):
-    entry = importlib.import_module(f'ragbench.methods.{family}.docqa')
+    entry = importlib.import_module(f'ragbench.methods.{family}.run_{family}_doc_qa')
 
     @dataclass
     class Config:
@@ -53,7 +53,7 @@ def test_memory_entry_builds_method_and_uses_shared_pipeline(family, monkeypatch
     monkeypatch.setattr(memory_runner, 'LocalVLLMClient', lambda **kwargs: 'fake-llm')
     pipeline = MagicMock(return_value={'n': 1})
     monkeypatch.setattr(memory_runner, 'run_document_qa_benchmark', pipeline)
-    monkeypatch.setattr(sys, 'argv', ['docqa.py', '--config', 'unused.yaml', '--output-dir', str(tmp_path), '--run-id', 'test'])
+    monkeypatch.setattr(sys, 'argv', ['run_doc_qa.py', '--config', 'unused.yaml', '--output-dir', str(tmp_path), '--run-id', 'test'])
     assert entry.main() == 0
     method = pipeline.call_args.args[0]
     assert isinstance(method, Method)
@@ -63,7 +63,7 @@ def test_memory_entry_builds_method_and_uses_shared_pipeline(family, monkeypatch
 
 @pytest.mark.parametrize('family', ['naive_rag', 'rerank_rag', 'subquery_rag', 'adaptive_rag'])
 def test_classic_entry_builds_own_method(family, monkeypatch):
-    entry = importlib.import_module(f'ragbench.methods.{family}.docqa')
+    entry = importlib.import_module(f'ragbench.methods.{family}.run_{family}_doc_qa')
     module = importlib.import_module(f'ragbench.methods.{family}.{family}')
     clsname = {'naive_rag': 'NaiveRAG', 'rerank_rag': 'RerankRAG',
                'subquery_rag': 'SubQueryRAG', 'adaptive_rag': 'AdaptiveRAG'}[family]

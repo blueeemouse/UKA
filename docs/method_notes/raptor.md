@@ -81,7 +81,7 @@ memory-benchmark 变体，本项目不应用它；主表 RAPTOR 仍遵循 main �
 | `preselect_top_docs` | `null` | 不在 RAPTOR 建树前预筛选文档 |
 
 main 的 `top_k=0` 不是直接传给 upstream retriever。当前 adapter 在
-`src/ragbench/methods/structure/raptor.py` 的 `answer()` 中执行：
+`src/ragbench/methods/raptor/raptor.py` 的 `answer()` 中执行：
 
 ```python
 query_top_k = self.config.top_k or len(self._ra.tree.all_nodes)

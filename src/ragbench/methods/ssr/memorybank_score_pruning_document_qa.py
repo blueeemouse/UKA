@@ -9,7 +9,7 @@ from typing import Literal
 import numpy as np
 
 from ...core.types import Answer, Document, Query, Trace
-from ragbench.methods.memory.document_qa import format_document_qa_context
+from ragbench.methods.common.document_qa import format_document_qa_context
 from ragbench.methods.memorybank.memorybank_document_qa import MemoryBankDocumentQAConfig, MemoryBankDocumentQAMethod
 from ragbench.methods.ssr.memorybank_score_pruning import (
     MemoryBankScorePruningConfig,

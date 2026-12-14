@@ -1,7 +1,7 @@
 name: amem_docqa_snapshot
 description: Baseline A-MEM document-QA reader with optional reusable post-evolution snapshots.
-class: ragbench.methods.amem.amem_no_link_read:AMemSnapshotDocumentQAMethod
-config_class: ragbench.methods.amem.amem_no_link_read:AMemSnapshotDocumentQAConfig
+class: ragbench.methods.amem_variants.amem_no_link_read:AMemSnapshotDocumentQAMethod
+config_class: ragbench.methods.amem_variants.amem_no_link_read:AMemSnapshotDocumentQAConfig
 config:
   top_k: 5
   retriever_type: dense

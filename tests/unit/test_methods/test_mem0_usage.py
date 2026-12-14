@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from ragbench.methods.memory._mem0_usage import (
+from ragbench.methods.mem0._mem0_usage import (
     format_mem0_ingest_stats,
     install_mem0_usage_tracker,
 )

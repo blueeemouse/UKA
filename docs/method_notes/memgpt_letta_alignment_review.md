@@ -1,6 +1,6 @@
 # MemGPT / Letta 对齐审查（2026-09-12）
 
-审查对象：`src/ragbench/methods/memory/letta.py`、`letta_document_qa.py`、`configs/methods/memgpt_letta*.yaml`、
+审查对象：`src/ragbench/methods/memgpt/letta.py`、`letta_document_qa.py`、`configs/methods/memgpt_letta*.yaml`、
 `configs/experiments/memgpt_letta*.yaml`、`third_party/letta`（tag `0.16.8`，commit `113153571`）。
 
 参照物：
@@ -252,7 +252,7 @@ agent 自主决定写入哪层”，C5 仍不在 benchmark 范围内。
 
 **代码**
 
-- `src/ragbench/methods/memory/letta.py`：新增模块级身份定义
+- `src/ragbench/methods/memgpt/letta.py`：新增模块级身份定义
   （`MEMGPT_PAPER_MODES`、`LETTA_MEMORY_BACKEND_MODES`）、`method_family()`、
   `_identity_trace_fields()`；三条 answer 路径与 `letta_document_qa.py` 的 `Trace.extra`
   现在都带 `method_family` / `paper_aligned` / `paper_components` / `identity_note`。

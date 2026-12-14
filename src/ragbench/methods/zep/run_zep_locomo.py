@@ -207,19 +207,9 @@ def main() -> int:
 
     import asyncio
     method_name = str(method_config.get("method_name", "zep"))
-    if method_name not in {"zep", "zep_fact_only", "zep_no_entity_summary"}:
-        raise ValueError(
-            f"Unknown conversational method_name {method_name!r}; expected "
-            "'zep', 'zep_fact_only', or 'zep_no_entity_summary'"
-        )
-    if method_name == "zep_fact_only":
-        from ragbench.methods.zep.zep_fact_only import async_run_fact_only as run_zep
-    elif method_name == "zep_no_entity_summary":
-        from ragbench.methods.zep.zep_fact_only import (
-            async_run_no_entity_summary as run_zep,
-        )
-    else:
-        from ragbench.methods.memory._run_zep_async import async_run as run_zep
+    if method_name != "zep":
+        raise ValueError(f"Unknown conversational method_name {method_name!r}; expected 'zep'")
+    from ragbench.methods.zep._run_zep_async import async_run as run_zep
 
     # Keep ingesting each complete conversation once, but apply the category
     # filter inside the QA loop so excluded categories are never answered.

@@ -6,7 +6,7 @@
 
 ## 生命周期与隔离
 
-- 实现：`src/ragbench/methods/memory/mem0_g_document_qa.py:Mem0GDocumentQAMethod`；
+- 实现：`src/ragbench/methods/mem0_g/mem0_g_document_qa.py:Mem0GDocumentQAMethod`；
 - 配置：`configs/methods/mem0_g_docqa.yaml`；
 - runner：`scripts/run_document_qa_memory.py`；
 - 每题创建独立 runtime，以 `{qid}::documents` 为唯一 `user_id` / vector 与 graph scope；逐篇写入该题

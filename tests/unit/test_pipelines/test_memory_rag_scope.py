@@ -1,6 +1,6 @@
 from ragbench.core.types import Answer, Document, Sample, Trace
 from ragbench.llm.base import LLMResponse
-from ragbench.methods.classic.naive_rag import NaiveRAG, NaiveRAGConfig
+from ragbench.methods.naive_rag.naive_rag import NaiveRAG, NaiveRAGConfig
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
 
 class Retriever:

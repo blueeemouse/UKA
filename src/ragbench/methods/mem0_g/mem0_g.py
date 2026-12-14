@@ -13,7 +13,7 @@ from typing import Any
 from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
-from ragbench.methods.memory._mem0_usage import (
+from ragbench.methods.mem0._mem0_usage import (
     empty_mem0_usage,
     format_mem0_ingest_stats,
     install_mem0_usage_tracker,

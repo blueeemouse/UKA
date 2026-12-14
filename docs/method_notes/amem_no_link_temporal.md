@@ -14,7 +14,7 @@ reader-side choices:
 The instance is named by its behavior rather than by an ablation ID. It is
 implemented as `AMemNoLinkTemporalMethod` with
 `AMemNoLinkTemporalConfig` in
-`src/ragbench/methods/memory/amem_temporal.py`.
+`src/ragbench/methods/tcr/amem_temporal.py`.
 
 The same temporal layer is also exposed as the separate baseline reader
 `AMemTemporalMethod` with `AMemTemporalConfig`. It inherits the original

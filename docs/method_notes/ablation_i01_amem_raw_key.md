@@ -34,7 +34,7 @@ this I01 is well-defined for the checked revision and replaces the final
 corpus representation regardless of which upstream path produced it.
 
 The adapter implementation is in
-`src/ragbench/methods/memory/amem_no_link_read.py`. After normal A-MEM
+`src/ragbench/methods/amem_variants/amem_no_link_read.py`. After normal A-MEM
 preparation (or fixed-snapshot loading), it replaces only the retriever's
 `corpus`, `embeddings`, and `document_ids` with keys generated from
 `note.content`. The `MemoryNote` objects are not modified. The inherited

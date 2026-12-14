@@ -166,3 +166,28 @@ def load_locomo(path: str | Path, n_samples: int | None = None) -> list[Sample]:
         records = records[:n_samples]
 
     return [_sample_from_record(record, index) for index, record in enumerate(records)]
+
+
+def load_locomo_questions(path: str | Path, n_samples: int | None = None) -> list[Sample]:
+    """Flatten conversations into question-level samples for RAG pipelines.
+
+    ``n_samples`` limits questions here, while ``load_locomo`` limits conversations.
+    """
+    samples: list[Sample] = []
+    for conversation in load_locomo(path):
+        docs = []
+        for doc in conversation.context_docs:
+            docs.append(Document(doc_id=doc.doc_id, text=doc.text, title=doc.title,
+                metadata={"dataset": "locomo", "sample_id": conversation.sample_id,
+                          "speaker": doc.metadata.get("speaker"),
+                          "session_id": doc.metadata.get("session_id"),
+                          "timestamp": doc.metadata.get("timestamp")}))
+        for qa in conversation.qa_items:
+            if n_samples is not None and len(samples) >= n_samples:
+                return samples
+            category = qa.get("category")
+            samples.append(Sample(qid=qa["qid"], question=qa["question"],
+                answers=qa["answers"], context_docs=docs,
+                metadata={"dataset": "locomo", "sample_id": conversation.sample_id,
+                          "type": category, "category": category}))
+    return samples

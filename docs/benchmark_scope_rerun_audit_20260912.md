@@ -1,5 +1,7 @@
 # 7B 实验重跑范围审计（2026-09-12）
 
+> 历史记录：文中提及的 `scripts/run_graphrag_bench.py` 已从当前整合版移除。
+
 本次只检查代码、数据和结果文件，没有启动推理、改算法或重建索引。保留 Qwen2.5-7B-Instruct、原 MiniLM embedding；GraphRAG 只考虑 Local。NQ 暂按现有 NQ-REAR 解释；GraphRAG-Bench 分别统计 Medical 和 Novel。
 
 ## 如果新实验采用每个数据集内部的固定共享语料库

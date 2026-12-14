@@ -1,4 +1,4 @@
-from ragbench.methods.memory._run_zep_async import format_ingest_stats
+from ragbench.methods.zep._run_zep_async import format_ingest_stats
 
 
 def test_zep_prepare_stats_use_only_canonical_prepare_fields():

@@ -1,7 +1,7 @@
 name: amem_docqa_i01_raw_key
 description: "A-MEM DocQA I01: retain full notes and links, but embed only note.content for retrieval keys."
-class: ragbench.methods.amem.amem_no_link_read:AMemRawKeyDocumentQAMethod
-config_class: ragbench.methods.amem.amem_no_link_read:AMemRawKeyDocumentQAConfig
+class: ragbench.methods.amem_variants.amem_no_link_read:AMemRawKeyDocumentQAMethod
+config_class: ragbench.methods.amem_variants.amem_no_link_read:AMemRawKeyDocumentQAConfig
 config:
   top_k: 5
   retriever_type: dense

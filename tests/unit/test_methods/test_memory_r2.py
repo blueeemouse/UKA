@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from ragbench.core.types import Query, Sample
-from ragbench.methods.memory.memory_r2 import MemoryR2Config, MemoryR2MemoryMethod
+from ragbench.methods.memory_r2.memory_r2 import MemoryR2Config, MemoryR2MemoryMethod
 
 
 class _Manager:

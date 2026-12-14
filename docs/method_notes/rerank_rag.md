@@ -28,7 +28,7 @@ bash scripts/eval_memory_predictions.sh --benchmark mab_lme --predictions /raid5
 
 ## 来源
 
-基于 main 分支 commit `975e27dd` 的实现（`src/ragbench/methods/process/rerank_rag.py`）。
+基于 main 分支 commit `975e27dd` 的实现（当时路径为 `src/ragbench/methods/process/rerank_rag.py`，当前路径为 `src/ragbench/methods/rerank_rag/rerank_rag.py`）。
 
 ## 核心思路
 

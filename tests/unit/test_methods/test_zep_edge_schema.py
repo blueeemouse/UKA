@@ -1,6 +1,6 @@
 from graphiti_core.prompts.extract_edges import ExtractedEdges
 
-from ragbench.methods.memory._robust_openai_client import (
+from ragbench.methods.zep._robust_openai_client import (
     _normalize_edge_items,
     _normalize_payload_for_schema,
 )

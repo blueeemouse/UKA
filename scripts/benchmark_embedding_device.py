@@ -20,7 +20,6 @@ import sys
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragbench.data.loaders.frames import load_frames
 from ragbench.data.loaders.hotpotqa import load_hotpotqa
 from ragbench.data.loaders.locomo import load_locomo
 from ragbench.data.loaders.memoryagentbench_longmemeval_s import (
@@ -34,9 +33,7 @@ DATASETS = {
     "locomo": "/raid5/zhiyangli/benchmark/locomo/data/locomo10.json",
     "mab_lme": "/raid5/zhiyangli/benchmark/MemoryAgentBench/data/longmemeval_s.jsonl",
     "hotpotqa": "/raid5/zhiyangli/benchmark/HotpotQA/distractor/validation-00000-of-00001.parquet",
-    "frames": "/raid5/zhiyangli/benchmark/frames-benchmark",
 }
-FRAMES_ARTICLE_CACHE = "/raid5/zhiyangli/benchmark/frames-benchmark/wiki_articles.local_qa_parquet.jsonl"
 
 
 def parse_args() -> argparse.Namespace:
@@ -58,14 +55,6 @@ def load_samples(bench: str, path: str, n_samples: int | None):
         return load_locomo(path, n_samples=n_samples)
     if bench == "mab_lme":
         return load_memoryagentbench_longmemeval_s(path, n_samples=n_samples)
-    if bench == "frames":
-        return load_frames(
-            path,
-            split="test",
-            n_samples=n_samples,
-            article_cache=FRAMES_ARTICLE_CACHE,
-            skip_missing_articles=True,
-        )
     return load_hotpotqa(path, n_samples=n_samples)
 
 
@@ -112,7 +101,7 @@ def main() -> int:
         sync(args.device)
         total_index_s += time.perf_counter() - t_index
 
-        if args.bench in {"hotpotqa", "frames"}:
+        if args.bench == "hotpotqa":
             queries = [
                 {
                     "qid": sample.qid,

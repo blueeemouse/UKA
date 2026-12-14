@@ -1,7 +1,7 @@
 name: amem_i01_raw_key
 description: "A-MEM I01: retain full notes and links, but embed only note.content for retrieval keys."
-class: ragbench.methods.amem.amem_no_link_read:AMemRawKeyMethod
-config_class: ragbench.methods.amem.amem_no_link_read:AMemRawKeyConfig
+class: ragbench.methods.amem_variants.amem_no_link_read:AMemRawKeyMethod
+config_class: ragbench.methods.amem_variants.amem_no_link_read:AMemRawKeyConfig
 config:
   top_k: 10
   retriever_type: dense

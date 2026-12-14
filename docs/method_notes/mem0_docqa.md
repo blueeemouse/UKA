@@ -5,7 +5,7 @@
 
 ## 实现与隔离
 
-- 实现：`src/ragbench/methods/memory/mem0_document_qa.py:Mem0DocumentQAMethod`；
+- 实现：`src/ragbench/methods/mem0/mem0_document_qa.py:Mem0DocumentQAMethod`；
 - 配置：`configs/methods/mem0_docqa.yaml`；
 - runner：`scripts/run_document_qa_memory.py`；
 - 每题创建独立 Mem0 runtime，使用 `{qid}::documents` 作为局部 namespace；不同 QA 不共享 memory。

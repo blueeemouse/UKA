@@ -53,24 +53,12 @@ if "faiss" not in sys.modules:
         faiss_stub.IndexFlatIP = _MissingFaiss
         sys.modules["faiss"] = faiss_stub
 
-from ragbench.data.loaders.bamboogle import (
-    DEFAULT_PARQUET as DEFAULT_BAMBOOGLE_PARQUET,
-    load_bamboogle,
-)
 from ragbench.data.loaders.hotpotqa import load_hotpotqa
-from ragbench.data.loaders.frames import (
-    DEFAULT_ROOT as DEFAULT_FRAMES_ROOT,
-    load_frames,
-)
 from ragbench.data.loaders.graphrag_bench import (
     DEFAULT_ROOT as DEFAULT_GRAPHRAG_BENCH_ROOT,
     load_graphrag_bench,
 )
-from ragbench.data.loaders.multihoprag import (
-    DEFAULT_ROOT as DEFAULT_MULTIHOPRAG_ROOT,
-    load_multihoprag,
-)
-from ragbench.data.loaders.two_wiki_multihop import (
+from ragbench.data.loaders.twowiki import (
     DEFAULT_ROOT as DEFAULT_2WIKI_ROOT,
     load_2wiki_multihop,
 )
@@ -89,12 +77,8 @@ from raptor.SummarizationModels import BaseSummarizationModel
 
 DEFAULTS = {
     "hotpotqa_parquet": "/raid5/zhiyangli/benchmark/HotpotQA/distractor/validation-00000-of-00001.parquet",
-    "bamboogle_parquet": str(DEFAULT_BAMBOOGLE_PARQUET),
     "graphrag_bench_root": str(DEFAULT_GRAPHRAG_BENCH_ROOT),
-    "multihoprag_root": str(DEFAULT_MULTIHOPRAG_ROOT),
     "two_wiki_root": str(DEFAULT_2WIKI_ROOT),
-    "frames_root": str(DEFAULT_FRAMES_ROOT),
-    "frames_article_cache": str(DEFAULT_FRAMES_ROOT / "wiki_articles.jsonl"),
     "embed_model": "/raid5/zhiyangli/model/all-MiniLM-L6-v2",
     "llm_base_url": "http://localhost:8001/v1",
     "llm_model": "/raid5/zhiyangli/model/Qwen2.5-7B-Instruct",
@@ -221,8 +205,6 @@ def parse_args() -> argparse.Namespace:
         "--dataset",
         choices=[
             "hotpotqa",
-            "bamboogle",
-            "frames",
             "graphrag-bench-medical",
             "graphrag-bench-novel",
             "graphrag_bench_medical",
@@ -231,18 +213,13 @@ def parse_args() -> argparse.Namespace:
             "2wiki",
             "two_wiki_multihopqa",
             "2wiki-multihopqa",
-            "multihoprag",
         ],
         required=True,
     )
     parser.add_argument("--parquet", default=None)
     parser.add_argument("--graphrag-bench-root", default=DEFAULTS["graphrag_bench_root"])
-    parser.add_argument("--multihoprag-root", default=DEFAULTS["multihoprag_root"])
     parser.add_argument("--two-wiki-root", default=DEFAULTS["two_wiki_root"])
     parser.add_argument("--split", default="dev", help="Dataset split for split-based benchmark loaders.")
-    parser.add_argument("--frames-root", default=DEFAULTS["frames_root"])
-    parser.add_argument("--frames-article-cache", default=DEFAULTS["frames_article_cache"])
-    parser.add_argument("--skip-missing-articles", action="store_true")
     parser.add_argument("--n", type=int, default=DEFAULTS["n"])
     parser.add_argument("--embed-model", default=DEFAULTS["embed_model"])
     parser.add_argument("--device", default=None)
@@ -294,10 +271,6 @@ def _is_2wiki(dataset: str) -> bool:
     return dataset.replace("_", "-") in {"2wikimultihopqa", "2wiki", "2wiki-multihopqa", "two-wiki-multihopqa"}
 
 
-def _is_multihoprag(dataset: str) -> bool:
-    return dataset.replace("_", "-") in {"multihoprag", "multihop-rag"}
-
-
 def _load_samples(args: argparse.Namespace):
     n_samples = None if args.n < 0 else args.n
     subset = _graphrag_bench_subset(args.dataset)
@@ -321,31 +294,7 @@ def _load_samples(args: argparse.Namespace):
             str(Path(args.two_wiki_root) / f"{args.split}.parquet"),
         )
 
-    if args.dataset == "frames":
-        return (
-            load_frames(
-                args.frames_root,
-                n_samples=n_samples,
-                article_cache=args.frames_article_cache,
-                skip_missing_articles=args.skip_missing_articles,
-            ),
-            str(Path(args.frames_root) / "test.tsv"),
-        )
-
-    if _is_multihoprag(args.dataset):
-        return (
-            load_multihoprag(
-                args.multihoprag_root,
-                n_samples=n_samples,
-            ),
-            str(Path(args.multihoprag_root) / "MultiHopRAG.json"),
-        )
-
     parquet = args.parquet
-    if args.dataset == "bamboogle":
-        parquet = parquet or DEFAULTS["bamboogle_parquet"]
-        return load_bamboogle(parquet, n_samples=n_samples), parquet
-
     if args.dataset == "hotpotqa":
         parquet = parquet or DEFAULTS["hotpotqa_parquet"]
         return load_hotpotqa(parquet, n_samples=n_samples), parquet
@@ -364,7 +313,7 @@ def _sample_text(sample, docs=None) -> str:
 
 def _uses_shared_corpus(dataset: str) -> bool:
     """Datasets whose questions all query one common corpus/tree."""
-    return _graphrag_bench_subset(dataset) is not None or _is_multihoprag(dataset)
+    return _graphrag_bench_subset(dataset) is not None
 
 
 def _tree_config_identity(args: argparse.Namespace) -> dict[str, Any]:

@@ -27,7 +27,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from ragbench.llm.local_vllm import LocalVLLMClient
-from ragbench.methods.structure.graphrag_ms import GraphRAGConfig, MicrosoftGraphRAG
+from ragbench.methods.graphrag.graphrag_ms import GraphRAGConfig, MicrosoftGraphRAG
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
 
 

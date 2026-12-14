@@ -38,11 +38,11 @@ def load(dataset: str, paths: dict[str, str], n_samples: int | None = None):
     if limit < 1:
         raise ValueError("n_samples must be positive")
     if dataset == "locomo":
-        from ragbench.data.loaders.locomo_flat import load_locomo
-        samples = load_locomo(path("locomo"), n_samples=limit)
+        from ragbench.data.loaders.locomo import load_locomo_questions
+        samples = load_locomo_questions(path("locomo"), n_samples=limit)
     elif dataset == "mab-lme":
-        from ragbench.data.loaders.memoryagentbench_longmemeval_s_flat import load_memoryagentbench_longmemeval_s
-        samples = load_memoryagentbench_longmemeval_s(path("mab_lme"), n_samples=limit)
+        from ragbench.data.loaders.memoryagentbench_longmemeval_s import load_mab_lme_questions
+        samples = load_mab_lme_questions(path("mab_lme"), n_samples=limit)
     elif dataset == "nq-rear":
         from ragbench.data.loaders.nq_rear import load_nq_rear
         samples = load_nq_rear(path("nq_questions"), path("nq_corpus"), n_samples=limit)
@@ -50,7 +50,7 @@ def load(dataset: str, paths: dict[str, str], n_samples: int | None = None):
         from ragbench.data.loaders.hotpotqa import load_hotpotqa
         samples = load_hotpotqa(path("hotpotqa"), n_samples=limit)
     elif dataset == "2wikimultihopqa":
-        from ragbench.data.loaders.two_wiki_multihop import load_2wiki_multihop
+        from ragbench.data.loaders.twowiki import load_2wiki_multihop
         samples = load_2wiki_multihop(root=path("twowiki_root"), split="dev", n_samples=limit)
     elif dataset.startswith("graphrag-bench-"):
         from ragbench.data.loaders.graphrag_bench import load_graphrag_bench

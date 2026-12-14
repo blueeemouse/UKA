@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from ragbench.methods.memory._run_zep_async import _ExtractionPreviousContextBudget
+from ragbench.methods.zep._run_zep_async import _ExtractionPreviousContextBudget
 
 
 class _Budgeter(_ExtractionPreviousContextBudget):

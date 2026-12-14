@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from ragbench.methods.memory.letta import MemGPTLettaConfig, MemGPTLettaMemoryMethod
+from ragbench.methods.memgpt.letta import MemGPTLettaConfig, MemGPTLettaMemoryMethod
 
 
 class _AnswerLLM:

@@ -1,9 +1,9 @@
 import unittest
 from types import SimpleNamespace
 from ragbench.core.types import Document, Answer, Trace, Query
-from ragbench.methods.agentic.instructrag_controlled import (
+from ragbench.methods.instructrag.instructrag_controlled import (
     ControlledInstructRAG, decision_from_text, merge_hits)
-from ragbench.methods.classic.instructrag import ReaderView
+from ragbench.methods.instructrag.instructrag import ReaderView
 
 class Tokenizer:
     def encode(self, text, **kwargs): return text.split()
@@ -44,7 +44,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(parse(next_query='')['next_query'],'original')
         self.assertFalse(decision_from_text('broken','q',['q'],[],Tokenizer())['stop'])
     def test_reader_usage_and_failure_preserved(self):
-        from ragbench.methods.classic.instructrag import InstructRAGICL
+        from ragbench.methods.instructrag.instructrag import InstructRAGICL
         import time
         m=object.__new__(InstructRAGICL)
         m.answer_format="final"

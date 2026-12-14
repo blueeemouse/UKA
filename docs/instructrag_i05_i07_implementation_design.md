@@ -1,6 +1,6 @@
 # I05–I07：InstructRAG-ICL 实验与代码设计
 
-> 当前代码整理：主表 InstructRAG 基线位于 `src/ragbench/methods/classic/instructrag.py` 的 `InstructRAGICL`；三个控制变体仍由 `src/ragbench/methods/agentic/instructrag_controlled.py` 的 `ControlledInstructRAG` 实现。下方 `PublishedICL`、旧文件路径和 `runs/` 名称是 2026-09-22 的历史记录。
+> 当前代码整理：主表 InstructRAG 基线位于 `src/ragbench/methods/instructrag/instructrag.py` 的 `InstructRAGICL`；三个控制变体仍由 `src/ragbench/methods/instructrag/instructrag_controlled.py` 的 `ControlledInstructRAG` 实现。下方 `PublishedICL`、旧文件路径和 `runs/` 名称是 2026-09-22 的历史记录。
 
 状态：2026-09-22，已完成代码实现及 smoke：单题 4 条、小批量 96 条全部成功。详见 [测试报告](../runs/instructrag_instances_smoke_20260922/REPORT.md)。下文保留设计依据；实际接口为 `format_reader_prompt()` / `generate_from_prompt()`，`PublishedICL` 提供主表兼容适配，`ControlledInstructRAG` 提供三个模式。
 
@@ -194,7 +194,7 @@ def generate_from_view(self, query, view) -> tuple[Answer, Trace]: ...
 
 `CachedICL.prepare_sample()` 中抽出 `prepare_index(sample)` 和 `search(query)`，保留索引缓存、语料 hash、top-5、分词与排序配置。建议把实际跑分兼容适配器迁到正式模块并让新入口使用；历史实验脚本和结果不必覆盖。迁移必须核对 formatter 修复与长答案开关，不能仅继承未修复的基类。
 
-### 新文件：`src/ragbench/methods/agentic/instructrag_controlled.py`
+### 新文件：`src/ragbench/methods/instructrag/instructrag_controlled.py`
 
 一个类、三个 mode，禁止复制三份 reader：
 
@@ -284,7 +284,7 @@ HotpotQA、2Wiki 的证据标签只在运行结束后用于覆盖率分析。没
 
 ## 11. 本次实现与设计的对应
 
-- 已新增 `src/ragbench/methods/agentic/instructrag_controlled.py` 和 `scripts/run_instructrag_instances.py`；历史 `CachedICL` 脚本保持不动。
+- 已新增 `src/ragbench/methods/instructrag/instructrag_controlled.py` 和 `scripts/run_instructrag_instances.py`；历史 `CachedICL` 脚本保持不动。
 - ReaderView 使用 `prompt`、`evidence`、`truncation` 字段；通过捕获作者 formatter 的 token 裁切位置还原可见证据。
 - CLI 使用 `--instances`、`--datasets`、`--n`、`--ports`、唯一 `--output-dir`，自动写固定样本 manifest，不覆盖已有目录。当前入口不支持外部 manifest 或断点续跑。
 - smoke 的工作文件先存仓库内 `runs/instructrag_instances_smoke_20260922/`，SUMMARY 仅追加带 smoke 标识的记录，不替换主表。

@@ -4,7 +4,7 @@ from pathlib import Path
 import yaml
 
 from ragbench.core.types import Answer, Sample, Trace
-from ragbench.methods.agentic import instructrag_controlled
+from ragbench.methods.instructrag import instructrag_controlled
 from scripts import run_instructrag_instances
 
 

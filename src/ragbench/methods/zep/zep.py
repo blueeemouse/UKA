@@ -12,7 +12,7 @@ from typing import Any
 from ...core.method import RAGMethod
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ...llm.base import LLMClient
-from ragbench.methods.memory._run_zep_async import (
+from ragbench.methods.zep._run_zep_async import (
     build_search_config,
     format_ingest_stats,
     get_graphiti_llm_usage,
@@ -102,7 +102,7 @@ class ZepMemoryMethod(RAGMethod):
         from graphiti_core.driver.falkordb_driver import FalkorDriver
         from graphiti_core.embedder.openai import OpenAIEmbedder, OpenAIEmbedderConfig
         from graphiti_core.llm_client.config import LLMConfig
-        from ragbench.methods.memory._robust_openai_client import RobustOpenAIGenericClient
+        from ragbench.methods.zep._robust_openai_client import RobustOpenAIGenericClient
 
         llm_config = LLMConfig(
             api_key=self.config.memory_llm_api_key,

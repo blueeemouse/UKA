@@ -407,7 +407,7 @@ MemoryData 的 answer agent 会在 runtime 输出后做 retrieved-context cleanu
 
 ## 需要落到代码里的文件
 
-- `src/ragbench/methods/memory/memoryos.py`
+- `src/ragbench/methods/memoryos/memoryos.py`
 - `configs/methods/memoryos.yaml`
 - `configs/experiments/memoryos_locomo.yaml`
 - `configs/experiments/memoryos_longmemeval.yaml`
@@ -470,7 +470,7 @@ MemoryOS 的实现优先级上，核心不是“把某个仓库整段搬过来�
 
 ### dataclass 来源
 
-本项目 `src/ragbench/methods/memory/memoryos.py` 中的内部 dataclass 主要对齐 MemoryData runtime：
+本项目 `src/ragbench/methods/memoryos/memoryos.py` 中的内部 dataclass 主要对齐 MemoryData runtime：
 
 ```text
 /home/lhz/code/all_mem/MemoryData/methods/memoryos/source/memoryos/runtime.py:38-88
