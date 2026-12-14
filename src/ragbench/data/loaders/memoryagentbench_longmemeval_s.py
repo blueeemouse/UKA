@@ -98,8 +98,13 @@ def load_memoryagentbench_longmemeval_s(
 
 def load_mab_lme_questions(path: str | Path, n_samples: int | None = None) -> list[Sample]:
     """Flatten MAB-LME histories into question-level samples."""
+    return flatten_mab_lme_questions(load_memoryagentbench_longmemeval_s(path), n_samples=n_samples)
+
+
+def flatten_mab_lme_questions(conversations: list[Sample], n_samples: int | None = None) -> list[Sample]:
+    """Flatten already-loaded histories without re-reading the dataset."""
     samples: list[Sample] = []
-    for conversation in load_memoryagentbench_longmemeval_s(path):
+    for conversation in conversations:
         sample_id = str(conversation.sample_id or conversation.qid)
         docs = [Document(doc_id=doc.doc_id, text=doc.text, title=doc.title,
                          metadata={"dataset": "mab-lme", "sample_id": sample_id,

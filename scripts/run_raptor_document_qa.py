@@ -56,7 +56,6 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--run-id")
     parser.add_argument("--llm-base-url")
     parser.add_argument("--embed-model")
-    parser.add_argument("--embed-base-url")
     parser.add_argument("--tree-cache-dir")
     parser.add_argument("--device")
     return parser.parse_args()
@@ -81,8 +80,6 @@ def main() -> int:
         llm_config["base_url"] = args.llm_base_url
     if args.embed_model:
         embedder_config["model_name_or_path"] = args.embed_model
-    if args.embed_base_url:
-        embedder_config["base_url"] = args.embed_base_url
     if args.tree_cache_dir:
         method_config["tree_cache_dir"] = args.tree_cache_dir
     if args.device:

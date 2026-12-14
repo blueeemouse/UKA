@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -12,20 +11,45 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 sys.path[:0] = [str(ROOT / 'src'), str(ROOT)]
-from ragbench.data.instructrag_suite import COUNTS, load
+from scripts._benchmark_runner import _load_samples
 from ragbench.pipelines.run_method import run_method
 from scripts._machine_config import apply_machine_overrides
 
 VARIANTS = ('baseline', 'i05', 'i06', 'i07')
+DATASETS = {
+    'locomo': 'locomo', 'mab-lme': 'mab_lme', 'hotpotqa': 'hotpotqa',
+    'nq-rear': 'nq_rear', '2wikimultihopqa': 'twowikimultihopqa',
+    'graphrag-bench-medical': 'graphrag_bench_medical',
+    'graphrag-bench-novel': 'graphrag_bench_novel', 'msrs-story': 'msrs_story',
+}
+
+
+def load(dataset, paths, n_samples=None):
+    """Use the common benchmark loader with optional dataset path overrides."""
+    benchmark = DATASETS[dataset]
+    keys = {
+        'locomo': {'path': 'locomo'}, 'mab-lme': {'path': 'mab_lme'},
+        'hotpotqa': {'path': 'hotpotqa'},
+        'nq-rear': {'path': 'nq_questions', 'corpus_path': 'nq_corpus'},
+        'graphrag-bench-medical': {'root': 'graphrag_root'},
+        'graphrag-bench-novel': {'root': 'graphrag_root'},
+        'msrs-story': {'root': 'msrs_root'},
+    }
+    overrides = {field: paths[key] for field, key in keys.get(dataset, {}).items()
+                 if paths.get(key)}
+    if dataset == '2wikimultihopqa' and paths.get('twowiki_root'):
+        overrides['path'] = str(Path(paths['twowiki_root']) / 'dev.parquet')
+    return _load_samples(benchmark, n_samples, dataset_overrides=overrides,
+                         question_level=True, chunk_msrs=True)
 
 
 def main(argv=None, *, selected_instance=None, method_factory=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--config', type=Path, required=True, help='YAML model, demonstrations and dataset paths')
-    p.add_argument('--datasets', nargs='+', choices=list(COUNTS), default=['hotpotqa'])
+    p.add_argument('--datasets', nargs='+', choices=list(DATASETS), default=['hotpotqa'])
     p.add_argument('--instances', nargs='+', choices=VARIANTS,
                    default=[selected_instance] if selected_instance else list(VARIANTS))
-    p.add_argument('--n', type=int, default=3, help='First N questions per dataset')
+    p.add_argument('--n', type=int, default=None, help='Maximum questions per dataset')
     p.add_argument('--ports', nargs='+', type=int, default=[7010], help='One local endpoint port (serial runner)')
     p.add_argument('--base-url', help='OpenAI-compatible endpoint; overrides --ports')
     p.add_argument('--output-dir', type=Path, required=True)
@@ -33,7 +57,7 @@ def main(argv=None, *, selected_instance=None, method_factory=None):
     p.add_argument('--repo')
     p.add_argument('--demos')
     a = p.parse_args(argv)
-    if a.n < 1 or len(a.ports) != 1:
+    if (a.n is not None and a.n < 1) or len(a.ports) != 1:
         p.error('--n must be positive and exactly one --ports value is required')
     if len(set(a.datasets)) != len(a.datasets) or len(set(a.instances)) != len(a.instances):
         p.error('datasets and instances must not contain duplicates')
@@ -53,19 +77,6 @@ def main(argv=None, *, selected_instance=None, method_factory=None):
 
     a.output_dir.mkdir(parents=True, exist_ok=False)
     samples = {ds: load(ds, config['datasets'], n_samples=a.n) for ds in a.datasets}
-    paths = [Path(__file__), ROOT / 'src/ragbench/data/instructrag_suite.py',
-             ROOT / 'src/ragbench/methods/instructrag/instructrag.py',
-             ROOT / 'src/ragbench/methods/instructrag/instructrag_controlled.py',
-             ROOT / 'src/ragbench/pipelines/run_method.py']
-    manifest = {'config': vars(a), 'config_sha256': hashlib.sha256(a.config.read_bytes()).hexdigest(),
-                'demos_sha256': hashlib.sha256(Path(a.demos).read_bytes()).hexdigest(),
-                'code_hashes': {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
-                                for path in paths},
-                'samples': {ds: [{'qid': sample.qid, 'corpus_hash': sample.metadata['corpus_hash']}
-                                 for sample in rows] for ds, rows in samples.items()},
-                'execution': 'independent serial runs; no cross-method response cache',
-                'metric_protocol': 'raw QA EM/F1; answer simplification not included'}
-    (a.output_dir / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2, default=str) + '\n')
     summary = []
     failures = 0
     for ds, rows in samples.items():

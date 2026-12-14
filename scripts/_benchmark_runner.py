@@ -48,15 +48,26 @@ def _attach_msrs_long_form_metrics(output_dir: Path, run_id: str) -> None:
 
 
 def _load_samples(benchmark: str, n_samples: int | None,
-                  dataset_config: Path | None = None) -> list[Sample]:
+                  dataset_config: Path | None = None, *,
+                  dataset_overrides: dict[str, Any] | None = None,
+                  question_level: bool = False,
+                  chunk_msrs: bool = False) -> list[Sample]:
     payload = _yaml(dataset_config or ROOT / "configs" / "datasets" / BENCHMARKS[benchmark])
     settings = dict(payload.get("config") or {})
-    if n_samples is not None:
+    settings.update(dataset_overrides or {})
+    if n_samples is not None and not (question_level and benchmark in {"locomo", "mab_lme"}):
         settings["n_samples"] = n_samples
     if benchmark in {"locomo", "mab_lme"}:
         from scripts._conversation_dataset import load_conversation_samples
 
-        return load_conversation_samples(payload, settings)
+        samples = load_conversation_samples(payload, settings)
+        if question_level:
+            if benchmark == "locomo":
+                from ragbench.data.loaders.locomo import flatten_locomo_questions
+                return flatten_locomo_questions(samples, n_samples=n_samples)
+            from ragbench.data.loaders.memoryagentbench_longmemeval_s import flatten_mab_lme_questions
+            return flatten_mab_lme_questions(samples, n_samples=n_samples)
+        return samples
     loader_name = settings.pop("loader")
     loaders = {
         "hotpotqa": ("ragbench.data.loaders.hotpotqa", "load_hotpotqa"),
@@ -85,6 +96,16 @@ def _load_samples(benchmark: str, n_samples: int | None,
         settings.pop("corpus_scope", None)
         settings.pop("answer_prompt_profile", None)
         settings.pop("answer_max_tokens", None)
+        samples = list(loader(**settings))
+        if chunk_msrs and samples:
+            from ragbench.data.loaders.graphrag_bench import _chunk_text
+            corpus = []
+            for doc in samples[0].context_docs:
+                corpus.extend(_chunk_text(doc.text, doc_prefix=doc.doc_id, title=doc.title,
+                                          max_chars=1800, overlap_chars=200))
+            for sample in samples:
+                sample.context_docs = corpus
+        return samples
     return list(loader(**settings))
 
 

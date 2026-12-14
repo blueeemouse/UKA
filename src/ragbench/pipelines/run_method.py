@@ -1,4 +1,4 @@
-"""Run a RAGMethod over a list of Samples; write predictions, traces, metrics."""
+"""Run sample-level question answering and write predictions, traces and metrics."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def run_method(
     progress: bool = True,
     judge_llm: LLMClient | None = None,
 ) -> dict[str, Any]:
-    """Iterate samples, call ``method.answer`` per sample, persist outputs.
+    """Prepare each sample, answer its question, score and persist outputs.
 
     Returns the aggregated metrics dict.
     """

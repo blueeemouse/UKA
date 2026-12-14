@@ -1,5 +1,7 @@
 # RAPTOR
 
+> 历史记录：文中使用 RAPTOR 远程 embedding 接口的旧命令已不再适用；当前使用本地 embedding 模型。
+
 ## 2026-09-17：时间戳输入的 7B controller 命令
 
 RAPTOR 默认使用 `8006–8010`，每个 sample 由一个端口完整负责：

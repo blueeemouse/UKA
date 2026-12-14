@@ -26,7 +26,6 @@ from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.methods.raptor.raptor import RAPTOR, RAPTORConfig
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
 from ragbench.retrievers.dense import DenseRetriever
-from ragbench.retrievers.openai_embeddings import OpenAIEmbeddingClient
 
 
 def _load_yaml(path: str | Path) -> dict[str, Any]:
@@ -174,8 +173,6 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--summary-model", default=None)
     parser.add_argument("--summary-base-url", default=None)
     parser.add_argument("--embed-model", default=None)
-    parser.add_argument("--embed-base-url", default=None)
-    parser.add_argument("--embed-api-key", default=None)
     parser.add_argument("--device", default=None)
     parser.add_argument("--top-k", type=int, default=None)
     parser.add_argument("--preselect-top-docs", type=int, default=None)
@@ -221,10 +218,6 @@ def main() -> int:
         summary_llm_config["base_url"] = args.summary_base_url
     if args.embed_model:
         embedder_config["model_name_or_path"] = args.embed_model
-    if args.embed_base_url:
-        embedder_config["base_url"] = args.embed_base_url
-    if args.embed_api_key:
-        embedder_config["api_key"] = args.embed_api_key
     if args.device:
         embedder_config["device"] = args.device
     if args.top_k is not None:
@@ -265,19 +258,8 @@ def main() -> int:
     print(f"Loaded {len(samples)} {experiment.get('dataset_name', 'memory')} samples")
     if method_config.get("hf_home"):
         os.environ.setdefault("HF_HOME", str(method_config["hf_home"]))
-    if embedder_config.get("base_url"):
-        print(
-            f"Connecting embedding API at {embedder_config['base_url']} "
-            f"(model={embedder_config.get('model_name_or_path')})"
-        )
-        embedding_model = OpenAIEmbeddingClient(
-            model=str(embedder_config.get("model_name_or_path")),
-            base_url=str(embedder_config["base_url"]),
-            api_key=embedder_config.get("api_key"),
-        )
-    else:
-        print(f"Loading embedding model: {embedder_config.get('model_name_or_path')}")
-        embedding_model = DenseRetriever(**embedder_config)
+    print(f"Loading embedding model: {embedder_config.get('model_name_or_path')}")
+    embedding_model = DenseRetriever(**embedder_config)
     method_config.setdefault("embedding_model_id", str(embedder_config.get("model_name_or_path")))
     print(f"Connecting answer LLM at {llm_config.get('base_url')} (model={llm_config.get('model')})")
     answer_llm = LocalVLLMClient(**llm_config)

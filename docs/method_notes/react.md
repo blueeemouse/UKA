@@ -1,5 +1,7 @@
 # ReAct
 
+> 历史记录：文中的 retrieval recall 脚本和指标模块已从当前整合版移除。
+
 ## MAB LME（7B 正式运行）
 
 ```bash

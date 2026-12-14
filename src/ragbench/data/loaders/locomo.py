@@ -173,8 +173,13 @@ def load_locomo_questions(path: str | Path, n_samples: int | None = None) -> lis
 
     ``n_samples`` limits questions here, while ``load_locomo`` limits conversations.
     """
+    return flatten_locomo_questions(load_locomo(path), n_samples=n_samples)
+
+
+def flatten_locomo_questions(conversations: list[Sample], n_samples: int | None = None) -> list[Sample]:
+    """Flatten already-loaded conversations without re-reading the dataset."""
     samples: list[Sample] = []
-    for conversation in load_locomo(path):
+    for conversation in conversations:
         docs = []
         for doc in conversation.context_docs:
             docs.append(Document(doc_id=doc.doc_id, text=doc.text, title=doc.title,
