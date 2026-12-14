@@ -193,55 +193,19 @@ class FrozenContextReader:
 
 def _build_method(method_name: str, llm: LocalVLLMClient,
                   embed_model: str, settings: dict[str, Any]):
-    from ragbench.methods.classic.naive_rag import NaiveRAG, NaiveRAGConfig
-    from ragbench.methods.process.adaptive_rag import AdaptiveRAG, AdaptiveRAGConfig
-    from ragbench.methods.process.rerank_rag import RerankRAG, RerankRAGConfig
-    from ragbench.methods.process.subquery_rag import SubQueryRAG, SubQueryRAGConfig
-    from ragbench.retrievers.reranker import CrossEncoderReranker
-
-    retriever = DenseRetriever(embed_model, device=settings.get("device"))
-    common = {"max_tokens": int(settings["max_tokens"])}
-    if method_name == "naive_rag":
-        method = NaiveRAG(retriever, llm, NaiveRAGConfig(top_k=int(settings["top_k"]), **common))
-    elif method_name == "rerank_rag":
-        reranker = CrossEncoderReranker(
-            settings["reranker_model"], device=settings.get("reranker_device")
-        )
-        method = RerankRAG(
-            retriever, reranker, llm,
-            RerankRAGConfig(
-                retrieve_top_k=int(settings["retrieve_top_k"]),
-                rerank_top_k=int(settings["rerank_top_k"]), **common,
-            ),
-        )
-    elif method_name == "subquery_rag":
-        method = SubQueryRAG(
-            retriever, llm,
-            SubQueryRAGConfig(
-                top_k=int(settings["top_k"]),
-                rerank_top_k=int(settings["rerank_top_k"]), **common,
-            ),
-        )
-    elif method_name == "adaptive_rag":
-        method = AdaptiveRAG(
-            retriever, llm,
-            AdaptiveRAGConfig(
-                top_k=int(settings["top_k"]),
-                multi_step_max_steps=int(settings["multi_step_max_steps"]),
-                **common,
-            ),
-        )
-    else:
+    if method_name not in METHOD_LABELS:
         raise ValueError(f"Unsupported method: {method_name}")
-    return method
+    entry = importlib.import_module(f"ragbench.methods.{method_name}.docqa")
+    return entry.build_method(llm, embed_model, settings)
 
 
-def main() -> int:
+def main(*, selected_method: str | None = None, method_builder=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--dataset-config", type=Path,
                         help="Machine-overlaid dataset YAML selected by run.py.")
-    parser.add_argument("--method", choices=sorted(METHOD_LABELS), required=True)
+    parser.add_argument("--method", choices=sorted(METHOD_LABELS),
+                        default=selected_method, required=selected_method is None)
     parser.add_argument("--benchmark", choices=sorted(DATASETS), required=True)
     parser.add_argument("--retrieval-mode", choices=("reuse", "retrieve"), default=None,
                         help="HotpotQA only; default reuses the recorded no-guess retrieval context.")
@@ -254,6 +218,8 @@ def main() -> int:
     parser.add_argument("--output-dir")
     parser.add_argument("--run-id")
     args = parser.parse_args()
+    if selected_method is not None and args.method != selected_method:
+        parser.error("method must match this method entry point")
 
     config_path = args.config.resolve()
     config = _read_yaml(config_path)
@@ -303,8 +269,9 @@ def main() -> int:
             args.method, llm, rows, int(settings["max_tokens"]), trace_path,
         )
     else:
-        method = _build_method(
-            args.method, llm,
+        builder = method_builder or (lambda llm, embed, options: _build_method(args.method, llm, embed, options))
+        method = builder(
+            llm,
             args.embed_model or config["embedder"]["model_name_or_path"], settings,
         )
         shared_corpus = args.benchmark not in {"hotpotqa", "twowikimultihopqa"}

@@ -16,9 +16,6 @@
 [submodule "third_party/a-mem"]
 	path = third_party/a-mem
 	url = https://github.com/WujiangXu/AgenticMemory
-[submodule "third_party/mem0-legacy"]
-	path = third_party/mem0-legacy
-	url = https://github.com/mem0ai/mem0.git
 [submodule "third_party/magma"]
 	path = third_party/magma
 	url = https://github.com/blueeemouse/MAGMA.git

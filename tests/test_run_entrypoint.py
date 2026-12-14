@@ -17,10 +17,10 @@ def test_dry_run_routes_ssr_and_preserves_options():
     assert '--n-samples 3' in result.stdout
 
 
-def test_document_qa_routes_to_shared_runner():
+def test_document_qa_routes_to_method_entry():
     result = run_cli('--method', 'memorybank', '--benchmark', 'hotpotqa', '--dry-run')
     assert result.returncode == 0
-    assert 'run_document_qa_memory.py' in result.stdout
+    assert 'methods/memorybank/docqa.py' in result.stdout
     assert 'memorybank_docqa_hotpotqa.yaml' in result.stdout
 
 
@@ -44,7 +44,7 @@ def test_all_paper_benchmarks_route_to_the_expected_configs():
         assert {bench for name, bench in registry if name == method} == benchmarks
         for benchmark in benchmarks:
             script, filename = registry[(method, benchmark)]
-            assert (ROOT / 'scripts' / script).is_file()
+            assert (ROOT / script).is_file()
             experiment = yaml.safe_load((ROOT / 'configs' / 'experiments' / filename).read_text())
             method_ref = experiment['method']['ref']
             dataset_ref = experiment['dataset']['ref']
@@ -52,7 +52,8 @@ def test_all_paper_benchmarks_route_to_the_expected_configs():
             assert (ROOT / dataset_ref).is_file()
             assert Path(dataset_ref).stem == benchmark
             if benchmark not in ('locomo', 'mab_lme'):
-                assert script == ('run_zep_document_qa.py' if method == 'zep' else 'run_document_qa_memory.py')
+                family = method
+                assert script == f"src/ragbench/methods/{family}/" + ('run_zep_document_qa.py' if method == 'zep' else 'docqa.py')
                 expected = {'ssr': 'memorybank_score_pruning_docqa', 'mem0_g': 'mem0_g_docqa_neo4j'}.get(method, method + '_docqa')
                 assert Path(method_ref).stem == expected
             else:
@@ -68,13 +69,12 @@ def test_instance_routes_keep_method_classes_and_dataset_configs():
     benchmarks = ('locomo', 'mab_lme', 'hotpotqa', 'nq_rear', 'twowikimultihopqa',
                   'graphrag_bench_medical', 'graphrag_bench_novel', 'msrs_story')
     expected_classes = {
-        ('rsr', True): 'ragbench.methods.memory.mem0_rerank:Mem0RerankMemoryMethod',
-        ('rsr', False): 'ragbench.methods.memory.mem0_rerank_document_qa:Mem0RerankDocumentQAMethod',
-        ('tcr', True): 'ragbench.methods.memory.amem_temporal:AMemTemporalMethod',
-        ('tcr', False): 'ragbench.methods.memory.amem_temporal:AMemTemporalDocumentQAMethod',
+        ('rsr', True): 'ragbench.methods.rsr.mem0_rerank:Mem0RerankMemoryMethod',
+        ('rsr', False): 'ragbench.methods.rsr.mem0_rerank_document_qa:Mem0RerankDocumentQAMethod',
+        ('tcr', True): 'ragbench.methods.tcr.amem_temporal:AMemTemporalMethod',
     }
     for method in ('rsr', 'tcr'):
-        for benchmark in benchmarks:
+        for benchmark in (benchmarks if method == 'rsr' else ('locomo', 'mab_lme')):
             runner, config = registry[method, benchmark]
             experiment = yaml.safe_load((ROOT / 'configs/experiments' / config).read_text())
             method_config = yaml.safe_load((ROOT / experiment['method']['ref']).read_text())
@@ -82,9 +82,10 @@ def test_instance_routes_keep_method_classes_and_dataset_configs():
             is_conversation = benchmark in ('locomo', 'mab_lme')
             assert method_config['class'] == expected_classes[method, is_conversation]
             if is_conversation:
-                assert runner == f"run_{'mem0' if method == 'rsr' else 'amem'}_{'locomo' if benchmark == 'locomo' else 'longmemeval'}.py"
+                family = 'rsr' if method == 'rsr' else 'tcr'
+                assert runner == f"src/ragbench/methods/{family}/run_{family}_{'locomo' if benchmark == 'locomo' else 'longmemeval'}.py"
             else:
-                assert runner == 'run_document_qa_memory.py'
+                assert runner == 'src/ragbench/methods/rsr/docqa.py'
 
 
 def test_instructrag_routes_select_one_method_and_complete_benchmark():
@@ -94,7 +95,9 @@ def test_instructrag_routes_select_one_method_and_complete_benchmark():
     for method, variant in module['INSTRUCTRAG_VARIANTS'].items():
         for benchmark, dataset in module['INSTRUCTRAG_BENCHMARKS'].items():
             runner, _ = registry[method, benchmark]
-            assert runner == 'run_instructrag_instances.py'
+            expected = ('src/ragbench/methods/instructrag/run_instructrag_instances.py'
+                        if method == 'instructrag' else f'src/ragbench/methods/{method}/runner.py')
+            assert runner == expected
             result = run_cli('--method', method, '--benchmark', benchmark,
                              '--config', str(ROOT / 'configs/experiments/instructrag_suite.example.yaml'),
                              '--dry-run')
@@ -103,9 +106,9 @@ def test_instructrag_routes_select_one_method_and_complete_benchmark():
             assert ' --n ' not in result.stdout
 
 
-def test_instructrag_requires_config_and_does_not_allow_other_variants():
+def test_instructrag_has_default_config_and_does_not_allow_other_variants():
     result = run_cli('--method', 'efs', '--benchmark', 'locomo', '--dry-run')
-    assert result.returncode != 0 and 'requires --config' in result.stderr
+    assert result.returncode == 0 and 'instructrag_suite.example.yaml' in result.stdout
     result = run_cli('--method', 'efs', '--benchmark', 'locomo', '--config',
                      str(ROOT / 'configs/experiments/instructrag_suite.example.yaml'),
                      '--dry-run', '--instances', 'baseline')
@@ -117,7 +120,8 @@ def test_instructrag_sample_override_is_forwarded():
                      str(ROOT / 'configs/experiments/instructrag_suite.example.yaml'),
                      '--dry-run', '--n-samples', '2', '--output-dir', '/tmp/test-ir')
     assert result.returncode == 0
-    assert '--datasets mab-lme --instances i06 --n 2 --output-dir /tmp/test-ir' in result.stdout
+    assert '--datasets mab-lme --instances i06' in result.stdout
+    assert '--n 2' in result.stdout and '--output-dir /tmp/test-ir' in result.stdout
 
 
 def test_memgpt_uses_formal_agentloop_configs_and_queue_scopes():
@@ -127,14 +131,14 @@ def test_memgpt_uses_formal_agentloop_configs_and_queue_scopes():
     module = runpy.run_path(str(ROOT / 'run.py'))
     registry = module['RUNS']
     expected = {
-        'locomo': ('run_memgpt_letta_locomo.py', 'memgpt_agentloop_locomo_qwen35_27b.yaml'),
-        'mab_lme': ('run_memgpt_letta_longmemeval.py', 'memgpt_agentloop_mab_lme_qwen35_27b.yaml'),
-        'hotpotqa': ('run_document_qa_memory.py', 'memgpt_agentloop_hotpotqa_qwen35_27b.yaml'),
-        'nq_rear': ('run_document_qa_memory.py', 'memgpt_agentloop_nq_rear_qwen35_27b.yaml'),
-        'twowikimultihopqa': ('run_document_qa_memory.py', 'memgpt_agentloop_2wiki_qwen35_27b.yaml'),
-        'graphrag_bench_medical': ('run_document_qa_memory.py', 'memgpt_agentloop_graphrag_bench_medical_qwen35_27b.yaml'),
-        'graphrag_bench_novel': ('run_document_qa_memory.py', 'memgpt_agentloop_graphrag_bench_novel_qwen35_27b.yaml'),
-        'msrs_story': ('run_document_qa_memory.py', 'memgpt_agentloop_msrs_story_qwen35_27b.yaml'),
+        'locomo': ('src/ragbench/methods/memgpt/run_memgpt_letta_locomo.py', 'memgpt_agentloop_locomo_qwen35_27b.yaml'),
+        'mab_lme': ('src/ragbench/methods/memgpt/run_memgpt_letta_longmemeval.py', 'memgpt_agentloop_mab_lme_qwen35_27b.yaml'),
+        'hotpotqa': ('src/ragbench/methods/memgpt/docqa.py', 'memgpt_agentloop_hotpotqa_qwen35_27b.yaml'),
+        'nq_rear': ('src/ragbench/methods/memgpt/docqa.py', 'memgpt_agentloop_nq_rear_qwen35_27b.yaml'),
+        'twowikimultihopqa': ('src/ragbench/methods/memgpt/docqa.py', 'memgpt_agentloop_2wiki_qwen35_27b.yaml'),
+        'graphrag_bench_medical': ('src/ragbench/methods/memgpt/docqa.py', 'memgpt_agentloop_graphrag_bench_medical_qwen35_27b.yaml'),
+        'graphrag_bench_novel': ('src/ragbench/methods/memgpt/docqa.py', 'memgpt_agentloop_graphrag_bench_novel_qwen35_27b.yaml'),
+        'msrs_story': ('src/ragbench/methods/memgpt/docqa.py', 'memgpt_agentloop_msrs_story_qwen35_27b.yaml'),
     }
     assert {benchmark: registry['memgpt', benchmark] for benchmark in expected} == expected
     for benchmark, (_runner, config) in expected.items():
@@ -169,7 +173,7 @@ def test_tcr_prompt_and_rsr_truncate_variants_are_registered():
     assert set(benchmark for method, benchmark in registry if method == 'tcr_amem_prompt') == {'locomo', 'mab_lme'}
     all_benchmarks = {'locomo', 'mab_lme', 'hotpotqa', 'nq_rear', 'twowikimultihopqa',
                       'graphrag_bench_medical', 'graphrag_bench_novel', 'msrs_story'}
-    assert {benchmark for method, benchmark in registry if method == 'tcr_no_link'} == all_benchmarks
+    assert {benchmark for method, benchmark in registry if method == 'tcr_no_link'} == {'locomo', 'mab_lme'}
     assert {benchmark for method, benchmark in registry if method == 'tcr_no_link_per_query'} == {'locomo', 'mab_lme'}
     expected = {'locomo', 'mab_lme', 'hotpotqa', 'nq_rear', 'twowikimultihopqa',
                 'graphrag_bench_medical', 'graphrag_bench_novel', 'msrs_story'}
@@ -177,7 +181,7 @@ def test_tcr_prompt_and_rsr_truncate_variants_are_registered():
     for method in ('tcr_amem_prompt', 'rsr_truncate'):
         for benchmark in (benchmark for name, benchmark in registry if name == method):
             runner, config = registry[method, benchmark]
-            assert (ROOT / 'scripts' / runner).is_file()
+            assert (ROOT / runner).is_file()
             assert (ROOT / 'configs/experiments' / config).is_file()
 
 
@@ -185,8 +189,8 @@ def test_fresh_memory_overrides_saved_state_modes():
     result = run_cli('--method', 'rsr_truncate', '--benchmark', 'hotpotqa',
                      '--fresh-memory', '--dry-run')
     assert result.returncode == 0
-    assert 'rsr_truncate_hotpotqa_fresh_' in result.stdout
+    assert 'Fresh memory state: enabled' in result.stdout
     result = run_cli('--method', 'tcr', '--benchmark', 'locomo',
                      '--fresh-memory', '--dry-run')
     assert result.returncode == 0
-    assert 'tcr_locomo_fresh_' in result.stdout
+    assert 'Fresh memory state: enabled' in result.stdout

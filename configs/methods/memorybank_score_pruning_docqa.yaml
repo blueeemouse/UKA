@@ -1,7 +1,7 @@
 name: memorybank_score_pruning_docqa
 description: MemoryBank Document-QA with training-free score-distribution-aware evidence pruning.
-class: ragbench.methods.memorybank.memorybank_score_pruning_document_qa:MemoryBankScorePruningDocumentQAMethod
-config_class: ragbench.methods.memorybank.memorybank_score_pruning_document_qa:MemoryBankScorePruningDocumentQAConfig
+class: ragbench.methods.ssr.memorybank_score_pruning_document_qa:MemoryBankScorePruningDocumentQAMethod
+config_class: ragbench.methods.ssr.memorybank_score_pruning_document_qa:MemoryBankScorePruningDocumentQAConfig
 config:
   # Candidate pool, not the final prompt budget.
   top_k: 10

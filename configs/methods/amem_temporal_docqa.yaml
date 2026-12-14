@@ -1,7 +1,7 @@
 name: amem_temporal_docqa
 description: "Baseline A-MEM document QA with Zep-style temporal annotations and linked-neighbor retrieval."
-class: ragbench.methods.amem.amem_temporal:AMemTemporalDocumentQAMethod
-config_class: ragbench.methods.amem.amem_temporal:AMemTemporalDocumentQAConfig
+class: ragbench.methods.tcr.amem_temporal:AMemTemporalDocumentQAMethod
+config_class: ragbench.methods.tcr.amem_temporal:AMemTemporalDocumentQAConfig
 config:
   # Match the established A-MEM DocQA baseline protocol.
   top_k: 5

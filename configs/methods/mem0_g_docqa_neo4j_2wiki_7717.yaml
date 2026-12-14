@@ -1,7 +1,7 @@
 name: mem0_g_docqa_neo4j_2wiki_7717
 description: Isolated Mem0-G document-QA runtime for the repaired complete 2WikiMultihopQA graph on 7717.
-class: ragbench.methods.mem0.mem0_g_document_qa:Mem0GDocumentQAMethod
-config_class: ragbench.methods.mem0.mem0_g_document_qa:Mem0GDocumentQAConfig
+class: ragbench.methods.mem0_g.mem0_g_document_qa:Mem0GDocumentQAMethod
+config_class: ragbench.methods.mem0_g.mem0_g_document_qa:Mem0GDocumentQAConfig
 config:
   top_k: 5
   infer: true

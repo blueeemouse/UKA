@@ -1,5 +1,7 @@
 # I10：Legacy Mem0 知识维护（ADD/UPDATE/DELETE）
 
+> 历史记录：Mem0 legacy 的代码、配置及子模块已从当前整合版本移除，本文命令和路径不再可运行。
+
 ## 状态与范围
 
 I10 研究 Mem0 的写入阶段知识维护是否带来收益：同一套对话、embedding、检索和 answer LLM 下，对比 legacy Mem0 的原生维护流程与关闭 `infer` 后的原始消息写入。

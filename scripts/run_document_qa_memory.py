@@ -275,7 +275,7 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> int:
+def main(*, method_factory=None) -> int:
     args = _parse_args()
     experiment_path = Path(args.config).resolve()
     experiment = _load_yaml(experiment_path)
@@ -508,7 +508,8 @@ def main() -> int:
                 f"{method_name} requires an embedder.ref for the shared retriever"
             )
         method_kwargs["retriever"] = DenseRetriever(**embedder_payload["config"])
-    method = method_cls(**method_kwargs)
+    method = (method_factory(method_cls, **method_kwargs) if method_factory
+              else method_cls(**method_kwargs))
     print(f"Loaded {len(samples)} {dataset_name} samples; running {method_name}: {run_id}")
     if args.prepare_only and corpus_sample is not None:
         ingest_record, prepare_error = prepare_with_metadata(

@@ -68,6 +68,6 @@ Runs write predictions, metrics, logs, and method-specific artifacts to the conf
 
 ## Runner organization
 
-Method implementations and dedicated runners are grouped under `src/ragbench/methods/<method>/`. Some document-QA routes use the shared adapters `scripts/run_rag.py` or `scripts/run_document_qa_memory.py`; older script and module paths are retained as compatibility entry points. Some standalone utilities and research scripts are not registered by `run.py`; check the method notes and experiment configs before treating one as obsolete. MAGMA and Memory-R2 are registered for LoCoMo, MAB-LME and the six document-QA benchmarks; see their method notes for model and service requirements.
+Method implementations and dedicated runners are grouped under `src/ragbench/methods/<method>/`. Document-QA entries call shared execution components in `scripts/run_rag.py` or `scripts/run_document_qa_memory.py`; older script and module paths remain available. Some standalone utilities and research scripts are not registered by `run.py`; check the method notes and experiment configs before treating one as obsolete. MAGMA and Memory-R2 are registered for LoCoMo, MAB-LME and the six document-QA benchmarks; see their method notes for model and service requirements.
 
 For supported routes and configuration resolution, see [`docs/unified_runner.md`](docs/unified_runner.md). For a concrete method's implementation and service requirements, see its note in [`docs/method_notes/`](docs/method_notes/).

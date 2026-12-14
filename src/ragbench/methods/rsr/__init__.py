@@ -1,0 +1,1 @@
+"""RSR method variant."""

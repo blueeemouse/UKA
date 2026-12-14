@@ -1,7 +1,7 @@
 name: memorybank_score_pruning
 description: MemoryBank with training-free, score-distribution-aware evidence pruning before answer generation.
-class: ragbench.methods.memorybank.memorybank_score_pruning:MemoryBankScorePruningMemoryMethod
-config_class: ragbench.methods.memorybank.memorybank_score_pruning:MemoryBankScorePruningConfig
+class: ragbench.methods.ssr.memorybank_score_pruning:MemoryBankScorePruningMemoryMethod
+config_class: ragbench.methods.ssr.memorybank_score_pruning:MemoryBankScorePruningConfig
 config:
   # top_k is the raw candidate pool.  The selector controls how many are sent.
   top_k: 10

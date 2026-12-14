@@ -19,11 +19,12 @@ from scripts._machine_config import apply_machine_overrides
 VARIANTS = ('baseline', 'i05', 'i06', 'i07')
 
 
-def main(argv=None):
+def main(argv=None, *, selected_instance=None, method_factory=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--config', type=Path, required=True, help='YAML model, demonstrations and dataset paths')
     p.add_argument('--datasets', nargs='+', choices=list(COUNTS), default=['hotpotqa'])
-    p.add_argument('--instances', nargs='+', choices=VARIANTS, default=list(VARIANTS))
+    p.add_argument('--instances', nargs='+', choices=VARIANTS,
+                   default=[selected_instance] if selected_instance else list(VARIANTS))
     p.add_argument('--n', type=int, default=3, help='First N questions per dataset')
     p.add_argument('--ports', nargs='+', type=int, default=[7010], help='One local endpoint port (serial runner)')
     p.add_argument('--base-url', help='OpenAI-compatible endpoint; overrides --ports')
@@ -36,6 +37,8 @@ def main(argv=None):
         p.error('--n must be positive and exactly one --ports value is required')
     if len(set(a.datasets)) != len(a.datasets) or len(set(a.instances)) != len(a.instances):
         p.error('datasets and instances must not contain duplicates')
+    if selected_instance is not None and a.instances != [selected_instance]:
+        p.error(f'this entry point requires --instances {selected_instance}')
     import yaml
     config = yaml.safe_load(a.config.read_text(encoding='utf-8'))
     config = apply_machine_overrides(config, a.config, ROOT)
@@ -67,8 +70,9 @@ def main(argv=None):
     failures = 0
     for ds, rows in samples.items():
         for variant in a.instances:
-            method = create_instructrag_method(
-                variant, repo=a.repo, demos_path=a.demos,
+            factory = method_factory or (lambda **kwargs: create_instructrag_method(variant, **kwargs))
+            method = factory(
+                repo=a.repo, demos_path=a.demos,
                 base_url=a.base_url or f'http://127.0.0.1:{a.ports[0]}/v1', model=a.model,
                 long=ds.startswith('graphrag-bench') or ds == 'msrs-story',
             )

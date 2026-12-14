@@ -248,10 +248,10 @@ _METHOD_RUNNER_FAMILIES = {
     "amem": ("run_amem_locomo.py", "run_amem_longmemeval.py"),
     "magma": ("run_magma_locomo.py", "run_magma_mab_lme.py"),
     "memory_r2": ("run_memory_r2_locomo.py", "run_memory_r2_mab_lme.py"),
-    "mem0": ("run_mem0_locomo.py", "run_mem0_longmemeval.py",
-             "run_mem0_g_locomo.py", "run_mem0_g_longmemeval.py"),
-    "memorybank": ("run_memorybank_locomo.py", "run_memorybank_longmemeval.py",
-                   "run_memorybank_score_pruning_locomo.py", "run_memorybank_score_pruning_longmemeval.py"),
+    "mem0": ("run_mem0_locomo.py", "run_mem0_longmemeval.py"),
+    "mem0_g": ("run_mem0_g_locomo.py", "run_mem0_g_longmemeval.py"),
+    "memorybank": ("run_memorybank_locomo.py", "run_memorybank_longmemeval.py"),
+    "ssr": ("run_memorybank_score_pruning_locomo.py", "run_memorybank_score_pruning_longmemeval.py"),
     "memochat": ("run_memochat_locomo.py", "run_memochat_longmemeval.py"),
     "memoryos": ("run_memoryos_locomo.py", "run_memoryos_longmemeval.py"),
     "memgpt": ("run_memgpt_letta_locomo.py", "run_memgpt_letta_longmemeval.py"),
@@ -262,6 +262,26 @@ _RUNNER_PATHS = {runner: f"src/ragbench/methods/{family}/{runner}"
 for _pair, (_runner, _config) in list(RUNS.items()):
     if _runner in _RUNNER_PATHS:
         RUNS[_pair] = (_RUNNER_PATHS[_runner], _config)
+    if _pair[0] in {"rsr", "rsr_truncate"} and _pair[1] in {"locomo", "mab_lme"}:
+        _suffix = "locomo" if _pair[1] == "locomo" else "longmemeval"
+        RUNS[_pair] = (f"src/ragbench/methods/{_pair[0]}/run_{_pair[0]}_{_suffix}.py", _config)
+    if _pair[0] in {"tcr", "tcr_amem_prompt", "tcr_no_link", "tcr_no_link_per_query"}:
+        _suffix = "locomo" if _pair[1] == "locomo" else "longmemeval"
+        RUNS[_pair] = (f"src/ragbench/methods/{_pair[0]}/run_{_pair[0]}_{_suffix}.py", _config)
+    if _pair[0] in {"ir_pr", "ir_fr", "efs"}:
+        RUNS[_pair] = (f"src/ragbench/methods/{_pair[0]}/runner.py", _config)
+
+_DOCQA_FAMILIES = {
+    "amem": "amem", "mem0": "mem0", "mem0_g": "mem0_g",
+    "rsr": "rsr", "rsr_truncate": "rsr_truncate", "memorybank": "memorybank",
+    "ssr": "ssr", "memgpt": "memgpt", "memochat": "memochat",
+    "memoryos": "memoryos", "magma": "magma", "memory_r2": "memory_r2",
+}
+for _pair, (_runner, _config) in list(RUNS.items()):
+    if _runner == "run_document_qa_memory.py":
+        RUNS[_pair] = (f"src/ragbench/methods/{_DOCQA_FAMILIES[_pair[0]]}/docqa.py", _config)
+    elif _runner == "run_rag.py":
+        RUNS[_pair] = (f"src/ragbench/methods/{_pair[0]}/docqa.py", _config)
 
 
 
@@ -327,9 +347,13 @@ def main(argv: list[str] | None = None) -> int:
         os.environ.pop("RAGBENCH_USER_CONFIG", None)
     script = ROOT / runner if runner.startswith("src/") else ROOT / "scripts" / runner
     command = [sys.executable, str(script), "--config", str(config)]
-    if runner == "run_rag.py" or pair[0] in {"drag", "graphrag", "raptor", "rat"}:
+    classic_docqa = runner.endswith("/docqa.py") and pair[0] in {
+        "naive_rag", "rerank_rag", "subquery_rag", "adaptive_rag"
+    }
+    needs_dataset_config = classic_docqa or pair[0] in {"drag", "graphrag", "raptor", "rat"}
+    if needs_dataset_config:
         command += ["--method", pair[0], "--benchmark", pair[1]]
-    if runner == "run_rag.py" or pair[0] in {"drag", "graphrag", "raptor", "rat"}:
+    if needs_dataset_config:
         dataset_name = {
             "twowikimultihopqa": "twowikimultihopqa",
             "graphrag_bench_medical": "graphrag_bench_medical",

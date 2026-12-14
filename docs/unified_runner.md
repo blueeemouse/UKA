@@ -18,9 +18,17 @@ Use the environment containing that method's dependencies.
 Method implementations and dedicated runners are grouped under
 `src/ragbench/methods/<method>/`. DRAG, GraphRAG, RAPTOR and RAT use
 `scripts/_benchmark_runner.py` for dataset loading and the existing benchmark
-pipelines. Document-QA routes for the classic RAG and memory families continue
-to use `scripts/run_rag.py` and `scripts/run_document_qa_memory.py`, respectively.
+pipelines. Classic RAG and memory document-QA routes select the method's
+`docqa.py` entry, which calls the shared `scripts/run_rag.py` or
+`scripts/run_document_qa_memory.py` execution component. Zep retains its
+dedicated asynchronous document-QA runner.
 Older script and module paths remain as compatibility entry points.
+
+Mem0-G, RSR, SSR and TCR have their own method directories and reuse their
+parent methods where appropriate. IR-PR, IR-FR and EFS each select their own
+entry point while sharing the InstructRAG suite and reader. Some methods keep
+one benchmark-aware runner when it already handles their supported datasets;
+others retain separate conversation and document-QA entry points.
 
 TriviaQA is outside the supported benchmark set: its dataset config, loader,
 and method-specific experiment configs have been removed. Older method notes

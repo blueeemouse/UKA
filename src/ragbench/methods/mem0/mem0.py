@@ -215,7 +215,7 @@ class Mem0MemoryMethod(RAGMethod):
                     "embedding_model": self.config.memory_embedding_model,
                     "embedding_dim": self.config.memory_embedding_dim,
                     "batch_size": self.config.batch_size,
-                    "submodule": "third_party/mem0-legacy" if self.name == "mem0_legacy" else "third_party/mem0",
+                    "submodule": "third_party/mem0",
                 },
                 ensure_ascii=False,
                 indent=2,

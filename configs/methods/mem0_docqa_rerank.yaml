@@ -1,7 +1,7 @@
 name: mem0_docqa_rerank
 description: Mem0 document QA with baseline retrieve-5, cross-encoder rerank, and answer top-3.
-class: ragbench.methods.mem0.mem0_rerank_document_qa:Mem0RerankDocumentQAMethod
-config_class: ragbench.methods.mem0.mem0_rerank_document_qa:Mem0RerankDocumentQAConfig
+class: ragbench.methods.rsr.mem0_rerank_document_qa:Mem0RerankDocumentQAMethod
+config_class: ragbench.methods.rsr.mem0_rerank_document_qa:Mem0RerankDocumentQAConfig
 config:
   top_k: 3  # run-ID compatibility field; this method uses candidate_top_k/rerank_top_k.
   candidate_top_k: 5

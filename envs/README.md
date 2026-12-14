@@ -125,24 +125,6 @@ uv venv .venv-mem0 --python 3.11
 uv pip install --python .venv-mem0/bin/python -e "third_party/mem0" -e .
 ```
 
-### Legacy action-based Mem0 (I10)
-
-I10 uses the official `mem0ai/mem0` checkout at the pinned legacy commit in
-`third_party/mem0-legacy`.  The runner selects it through
-`Mem0LegacyMemoryMethod`; use a dedicated method environment before running
-the I10 configs:
-
-```bash
-uv venv /raid5/lhz/venvs/LLM-KnowledgeArena/.venv-mem0-legacy --python 3.11
-uv pip install --python .venv-mem0-legacy/bin/python -e third_party/mem0-legacy -e .
-```
-
-Because both packages import as `mem0`, keeping the environments separate is
-required: `.venv-mem0` remains the current V3 implementation, while
-`.venv-mem0-legacy` loads only `third_party/mem0-legacy`.  On the current
-machine the legacy environment is exposed in the repository as a symlink to
-that shared venv directory, matching the existing `.venv-mem0` layout.
-
 上面的环境只用于运行方法和生成 predictions/traces/runtime metrics，不安装完整评估依赖。这样可以避免不同 memory 方法环境和评估环境混在一起。
 
 ### Document-QA parquet support
