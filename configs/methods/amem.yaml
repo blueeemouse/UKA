@@ -20,5 +20,5 @@ config:
   max_linked_neighbors: 10
   suppress_amem_stdout: true
   # Disabled by default: normal A-MEM always performs its own prepare/evolution.
-  memory_snapshot_mode: off
+  memory_snapshot_mode: "off"
   memory_snapshot_dir: null

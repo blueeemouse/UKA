@@ -6,7 +6,7 @@ method:
     memory_snapshot_mode: load
     memory_snapshot_dir: ./results/amem_snapshots/locomo/qwen25-7b-instruct-temporal
     direct_candidate_limit: 10
-    candidate_counts_path: ./results/metadata/amem_context_counts_locomo.json
+    candidate_counts_path: ./configs/reference_data/tcr/amem_context_counts_locomo.json
 dataset:
   ref: configs/datasets/locomo.yaml
 llm:

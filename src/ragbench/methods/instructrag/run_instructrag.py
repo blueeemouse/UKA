@@ -54,6 +54,7 @@ def main(argv=None, *, selected_instance=None, method_factory=None):
     p.add_argument('--base-url', help='OpenAI-compatible endpoint; overrides --ports')
     p.add_argument('--output-dir', type=Path, required=True)
     p.add_argument('--model')
+    p.add_argument('--tokenizer-model', help='Local tokenizer path when the API model name is not a local path')
     p.add_argument('--repo')
     p.add_argument('--demos')
     a = p.parse_args(argv)
@@ -69,6 +70,7 @@ def main(argv=None, *, selected_instance=None, method_factory=None):
     if not isinstance(config, dict) or not isinstance(config.get('datasets'), dict):
         p.error('config must contain a datasets mapping')
     a.model = a.model or config.get('model')
+    a.tokenizer_model = a.tokenizer_model or config.get('tokenizer_model')
     a.repo = a.repo or config.get('instructrag_repo')
     a.demos = a.demos or config.get('demos')
     if not all((a.model, a.repo, a.demos)):
@@ -82,10 +84,12 @@ def main(argv=None, *, selected_instance=None, method_factory=None):
     for ds, rows in samples.items():
         for variant in a.instances:
             factory = method_factory or (lambda **kwargs: create_instructrag_method(variant, **kwargs))
+            tokenizer_options = {'tokenizer_model': a.tokenizer_model} if a.tokenizer_model else {}
             method = factory(
                 repo=a.repo, demos_path=a.demos,
                 base_url=a.base_url or f'http://127.0.0.1:{a.ports[0]}/v1', model=a.model,
                 long=ds.startswith('graphrag-bench') or ds == 'msrs-story',
+                **tokenizer_options,
             )
             run_id = f'instructrag_{variant}__{ds}'
             metrics = run_method(method, rows, a.output_dir, run_id)

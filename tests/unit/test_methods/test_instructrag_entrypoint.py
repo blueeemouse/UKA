@@ -37,7 +37,7 @@ def test_one_instance_uses_shared_runner_and_writes_qa_outputs(tmp_path, monkeyp
 
     created = []
     def create(name, **kwargs):
-        created.append(name)
+        created.append((name, kwargs))
         return FakeMethod()
 
     sample = Sample('q1', 'Where?', ['Paris'], metadata={'corpus_hash': 'test-hash'})
@@ -50,8 +50,11 @@ def test_one_instance_uses_shared_runner_and_writes_qa_outputs(tmp_path, monkeyp
                                       'demos': str(demos), 'datasets': {}}))
     output = tmp_path / 'output'
     run_instructrag_instances.main(['--config', str(config), '--instances', 'i07',
-                                    '--datasets', 'hotpotqa', '--output-dir', str(output)])
-    assert created == ['i07']
+                                    '--datasets', 'hotpotqa', '--output-dir', str(output),
+                                    '--tokenizer-model', '/local/tokenizer'])
+    assert created[0][0] == 'i07'
+    assert created[0][1]['model'] == 'fake'
+    assert created[0][1]['tokenizer_model'] == '/local/tokenizer'
     row = json.loads((output / 'predictions/instructrag_i07__hotpotqa.jsonl').read_text())
     assert row['qid'] == 'q1' and row['prediction'] == 'Paris' and row['f1'] == 1.0
     summary = json.loads((output / 'suite_summary.json').read_text())

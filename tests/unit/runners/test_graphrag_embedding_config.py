@@ -11,7 +11,7 @@ def test_graphrag_cli_passes_embedding_url_to_builder(monkeypatch, tmp_path):
     config = {'llm': {'model': 'fake', 'base_url': 'http://llm/v1'},
               'embedding': {'model_name_or_path': 'model'}, 'graphrag': {}}
     monkeypatch.setattr(_benchmark_runner, '_yaml', lambda path: config)
-    monkeypatch.setattr(_benchmark_runner, '_load_samples', lambda *args: [Sample('q', 'q', ['a'])])
+    monkeypatch.setattr(_benchmark_runner, '_load_samples', lambda *args, **kwargs: [Sample('q', 'q', ['a'])])
     monkeypatch.setattr(_benchmark_runner, 'run_memory_benchmark', lambda *args, **kwargs: {})
     captured = {}
     def build(benchmark, cfg, model, base_url, shared):

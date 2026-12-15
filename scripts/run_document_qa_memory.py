@@ -328,7 +328,7 @@ def main(*, method_factory=None) -> int:
         dataset_config,
         answer_stage=str(method_payload.get("answer_stage", "external")),
     )
-    if "answer_prompt_profile" in config_field_names:
+    if "answer_prompt_profile" in config_field_names and method_payload.get("answer_stage", "external") != "integrated":
         method_config["answer_prompt_profile"] = (
             str(dataset_config.get("answer_prompt_profile"))
             if dataset_config.get("answer_prompt_profile")

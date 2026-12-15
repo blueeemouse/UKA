@@ -25,6 +25,8 @@ def test_agentic_docqa_routes_and_runs_correct_scope(method_name, class_name, be
 
         def __init__(self, *, config, answer_llm, retriever):
             assert config.top_k == 3
+            if method_name == 'reasonrag':
+                assert config.answer_prompt_profile == 'short'
             assert answer_llm == 'llm'
             assert retriever == 'retriever'
 

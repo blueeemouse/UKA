@@ -58,7 +58,7 @@ class InstructRAGICL(RAGMethod):
     name = 'instructrag_icl'
     requires_corpus_index = False
 
-    def __init__(self,repo,demos_path,base_url,model,answer_format="final", *, long=False):
+    def __init__(self,repo,demos_path,base_url,model,answer_format="final", *, long=False, tokenizer_model=None):
         if answer_format not in {"raw", "final"}:raise ValueError(answer_format)
         self.answer_format=answer_format
         self.repo=Path(repo).resolve()
@@ -72,7 +72,7 @@ class InstructRAGICL(RAGMethod):
         self.demos=json.loads(Path(demos_path).read_text())
         if not self.demos or any(not d.get('rationale') for d in self.demos):
             raise ValueError('Original rationale demonstrations are required')
-        self.tokenizer=AutoTokenizer.from_pretrained(model,local_files_only=True)
+        self.tokenizer=AutoTokenizer.from_pretrained(tokenizer_model or model,local_files_only=True)
         self.tokenizer.model_max_length=4096
         # Adapt chat delimiters; optional final-answer formatting leaves demonstrations intact.
         self.prompt_dict['user_prefix']='<|im_start|>user\n'
@@ -86,7 +86,7 @@ class InstructRAGICL(RAGMethod):
                            for p in [src/'data_utils.py',src/'rag.json',src/'inference.py',src/'metrics.py']},
             demos_path=str(Path(demos_path).resolve()),demos_sha256=hashlib.sha256(Path(demos_path).read_bytes()).hexdigest(),
             demos_source='author dataset/2WikiMultiHopQA/demos.json',demo_count=len(self.demos),
-            base_url=base_url,model=model,n_docs=5,temperature=0,seed=42,
+            base_url=base_url,model=model,tokenizer_model=tokenizer_model or model,n_docs=5,temperature=0,seed=42,
             max_model_len=4096,max_generation_tokens=4096,
             retrieval='question-local BM25S 0.2.0 defaults; original 2Wiki uses BM25',
             adaptations=['HotpotQA distractor contexts','cross-dataset original 2Wiki demos',

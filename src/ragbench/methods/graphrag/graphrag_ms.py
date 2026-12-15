@@ -28,7 +28,7 @@ from ragbench.llm.base import LLMClient
 from .graphrag_usage_meter import GraphRAGUsageMeter
 
 
-DEFAULT_PROMPT_DIR = "./third_party/MS-GraphRAG/prompts"
+DEFAULT_PROMPT_DIR = "./prompts/graphrag"
 DEFAULT_EMBEDDING_BASE_URL = "http://localhost:7999/v1"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_SYSTEM_PROMPT = (

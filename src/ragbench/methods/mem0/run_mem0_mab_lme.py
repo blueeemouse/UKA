@@ -23,6 +23,9 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[4]
+# Avoid shadowing the third-party mem0 package with this directory's mem0.py.
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+sys.path[:] = [path for path in sys.path if str(Path(path or ".").resolve()) != _SCRIPT_DIR]
 for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))

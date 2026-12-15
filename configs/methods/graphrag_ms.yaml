@@ -4,7 +4,7 @@ class: ragbench.methods.graphrag:MicrosoftGraphRAG
 config:
   method_name: graphrag_ms
   workspace_root: ./results/graphrag-workspaces
-  prompt_dir: ./third_party/MS-GraphRAG/prompts
+  prompt_dir: ./prompts/graphrag
   index_method: standard
   skip_community_reports: false
   query_method: local

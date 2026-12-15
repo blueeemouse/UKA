@@ -11,7 +11,7 @@ embedding:
 graphrag:
   embedding_base_url: http://127.0.0.1:7999/v1
   workspace_root: ./results/graphrag-workspaces/advanced-rag
-  prompt_dir: ./third_party/MS-GraphRAG/prompts
+  prompt_dir: ./prompts/graphrag
   index_method: standard
   skip_community_reports: false
   query_method: local
@@ -23,4 +23,7 @@ graphrag:
   response_type: Single Short Answer
   include_unclustered_entities: true
   local_search_prompt: prompts/graphrag_short_answer.txt
+  msrs_story_local_search_prompt: prompts/graphrag_msrs_story.txt
+  msrs_story_response_type: A detailed summary
+  msrs_story_answer_max_tokens: 1024
 output_dir: ./results

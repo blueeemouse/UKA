@@ -11,9 +11,6 @@ retrieval:
   multi_step_max_steps: 2
   max_tokens: 192
   device: cuda:5
-hotpotqa:
-  retrieval_mode: reuse
-  provenance_file: docs/main_table_methods_provenance.json
 msrs_story:
   chunk_chars: 1800
   chunk_overlap_chars: 200

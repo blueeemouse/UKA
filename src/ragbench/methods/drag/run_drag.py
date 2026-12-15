@@ -70,6 +70,7 @@ def build(benchmark, config, model, base_url, shared_corpus):
         settings["repo"], base_url, model, settings["embedding_model"],
         max_query_debate_rounds=int(settings["max_query_debate_rounds"]),
         max_answer_debate_rounds=int(settings["max_answer_debate_rounds"]),
+        tokenizer_model=settings.get("tokenizer_model"),
     )
     method.provenance.update(retrieval_device="E5 remote embedding service",
                              retrieval_scope="shared/question-local/conversation-local by dataset manifest")

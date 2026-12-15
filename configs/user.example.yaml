@@ -6,7 +6,7 @@ paths:
   model_root: ./models
   output_dir: ./results
   instructrag_demos: 2WikiMultihopQA/demos.json
-  graphrag_prompt_dir: ./third_party/MS-GraphRAG/prompts
+  graphrag_prompt_dir: ./prompts/graphrag
   method_repos:
     drag: ./third_party/Debate-Augmented-RAG
     instructrag: ./third_party/InstructRAG

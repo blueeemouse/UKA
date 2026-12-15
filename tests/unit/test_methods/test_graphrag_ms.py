@@ -200,3 +200,18 @@ def test_answer_uses_framework_answer_limits_and_trace(tmp_path: Path):
     assert trace.token_usage == {"prompt_tokens": 11, "completion_tokens": 2}
     assert trace.extra["query_method"] == "hybrid"
     assert trace.extra["answer_max_tokens"] == 37
+
+
+def test_default_workspace_contains_index_and_answer_prompts(tmp_path: Path):
+    """The default prompt snapshot must cover GraphRAG's configured paths."""
+    method = MicrosoftGraphRAG(FakeLLM(), GraphRAGConfig(workspace_root=str(tmp_path)))
+    method._copy_prompts(tmp_path)
+    settings = method._settings()
+    for section, key in (
+        ('extract_graph', 'prompt'),
+        ('summarize_descriptions', 'prompt'),
+        ('community_reports', 'graph_prompt'),
+        ('community_reports', 'text_prompt'),
+        ('local_search', 'prompt'),
+    ):
+        assert (tmp_path / settings[section][key]).is_file()

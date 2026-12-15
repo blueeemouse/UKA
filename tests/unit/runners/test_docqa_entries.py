@@ -74,3 +74,30 @@ def test_classic_entry_builds_own_method(family, monkeypatch):
                 'retrieve_top_k': 10, 'rerank_top_k': 3, 'multi_step_max_steps': 2}
     assert entry.build_method('fake-llm', 'embedding', settings) == 'method'
     assert getattr(module, clsname).call_count == 1
+
+
+@pytest.mark.parametrize('runner', ['run_mem0_doc_qa.py', 'run_mem0_locomo.py', 'run_mem0_mab_lme.py'])
+def test_mem0_entry_does_not_shadow_third_party_package(runner):
+    import os
+    import subprocess
+
+    script = run.ROOT / 'src/ragbench/methods/mem0' / runner
+    code = (
+        'import importlib.util, pathlib, runpy, sys; '
+        'p = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(p.parent)); '
+        'runpy.run_path(str(p), run_name="test_entry"); '
+        'print(importlib.util.find_spec("mem0").origin)'
+    )
+    env = os.environ.copy()
+    env['PYTHONPATH'] = os.pathsep.join([str(run.ROOT / 'third_party/mem0'), str(run.ROOT / 'src')])
+    result = subprocess.run([sys.executable, '-c', code, str(script)], env=env,
+                            check=True, text=True, capture_output=True)
+    assert Path(result.stdout.strip()).resolve() == (run.ROOT / 'third_party/mem0/mem0/__init__.py').resolve()
+
+
+def test_amem_default_snapshot_mode_is_string():
+    import yaml
+
+    for filename in ('amem.yaml', 'amem_docqa.yaml'):
+        config = yaml.safe_load((run.ROOT / 'configs/methods' / filename).read_text())
+        assert config['config']['memory_snapshot_mode'] == 'off'

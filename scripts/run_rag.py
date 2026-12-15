@@ -5,12 +5,9 @@ import argparse
 import importlib
 import json
 import sys
-import time
 from pathlib import Path
 from types import MethodType
 from typing import Any
-
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -21,10 +18,9 @@ try:
 except ModuleNotFoundError:
     from scripts._machine_config import load_config_yaml
 
-from ragbench.core.types import Answer, Document, Sample, Trace
+from ragbench.core.types import Answer, Sample
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.pipelines.run_method import run_method
-from ragbench.retrievers.dense import DenseRetriever
 
 DATASETS = {
     "hotpotqa": "hotpotqa.yaml",
@@ -121,29 +117,6 @@ def _dataset_samples(benchmark: str, n_samples: int | None, chunk_chars: int,
     return samples
 
 
-def _load_provenance_cache(path: Path, method_name: str, samples: list[Sample]):
-    payload = _read_yaml(path) if path.suffix in {".yaml", ".yml"} else json.loads(path.read_text())
-    entry = next((item for item in payload["entries"]
-                  if item.get("method") == METHOD_LABELS[method_name]
-                  and item.get("dataset") == "hotpotqa"), None)
-    if entry is None:
-        raise ValueError(f"No HotpotQA trace record for {method_name} in {path}")
-    trace_path = Path(entry["trace_path"])
-    if not trace_path.is_file():
-        raise FileNotFoundError(f"Cached HotpotQA trace is missing: {trace_path}")
-    rows = {}
-    with trace_path.open(encoding="utf-8") as stream:
-        for line in stream:
-            if line.strip():
-                row = json.loads(line)
-                rows[str(row["qid"])] = row
-    expected = {sample.qid for sample in samples}
-    missing = expected - rows.keys()
-    if missing:
-        raise ValueError(f"HotpotQA cache is missing {len(missing)} question IDs; first={sorted(missing)[:3]}")
-    return rows, trace_path
-
-
 def _attach_msrs_long_form_metrics(output_dir: Path, run_id: str) -> None:
     from ragbench.pipelines.run_document_qa_global import _long_form_metrics
 
@@ -153,42 +126,6 @@ def _attach_msrs_long_form_metrics(output_dir: Path, run_id: str) -> None:
     metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
     metrics.update(_long_form_metrics(rows, reference_policy="best_rouge_l"))
     metrics_path.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
-class FrozenContextReader:
-    """Re-answer questions from the main-table no-guess prompts and contexts."""
-
-    def __init__(self, method_name: str, llm: LocalVLLMClient, rows: dict[str, Any],
-                 max_tokens: int, source: Path):
-        self.name = method_name
-        self.llm = llm
-        self.rows = rows
-        self.max_tokens = max_tokens
-        self.source = source
-
-    def prepare_sample(self, sample: Sample) -> None:
-        return None
-
-    def answer(self, query):
-        row = self.rows[str(query.qid)]
-        started = time.perf_counter()
-        response = self.llm.complete(
-            str(row["prompt"]), system=row.get("system_prompt"),
-            max_tokens=self.max_tokens, temperature=0.0,
-        )
-        docs = [Document(
-            doc_id=str(item.get("doc_id") or item.get("id") or f"cached-{i}"),
-            title=str(item.get("title") or ""), text=str(item.get("text") or ""),
-            score=item.get("score"),
-        ) for i, item in enumerate(row.get("retrieved_docs") or [])]
-        return Answer(response.text), Trace(
-            retrieved_docs=docs, prompt=str(row["prompt"]),
-            raw_completion=response.text,
-            token_usage={"prompt_tokens": response.prompt_tokens,
-                         "completion_tokens": response.completion_tokens},
-            latency_ms=(time.perf_counter() - started) * 1000,
-            extra={"retrieval_mode": "reuse", "source_trace": str(self.source)},
-        )
 
 
 def _build_method(method_name: str, llm: LocalVLLMClient,
@@ -207,8 +144,6 @@ def main(*, selected_method: str | None = None, method_builder=None) -> int:
     parser.add_argument("--method", choices=sorted(METHOD_LABELS),
                         default=selected_method, required=selected_method is None)
     parser.add_argument("--benchmark", choices=sorted(DATASETS), required=True)
-    parser.add_argument("--retrieval-mode", choices=("reuse", "retrieve"), default=None,
-                        help="HotpotQA only; default reuses the recorded no-guess retrieval context.")
     parser.add_argument("--n-samples", type=int)
     parser.add_argument("--llm-base-url")
     parser.add_argument("--llm-model")
@@ -254,65 +189,50 @@ def main(*, selected_method: str | None = None, method_builder=None) -> int:
     llm_config["base_url"] = args.llm_base_url or llm_config["base_url"]
     llm = LocalVLLMClient(model=llm_config["model"], base_url=llm_config["base_url"])
 
-    retrieval_mode = args.retrieval_mode or (
-        (config.get("hotpotqa") or {}).get("retrieval_mode", "reuse")
-        if args.benchmark == "hotpotqa" else "retrieve"
+    builder = method_builder or (lambda llm, embed, options: _build_method(args.method, llm, embed, options))
+    method = builder(
+        llm,
+        args.embed_model or config["embedder"]["model_name_or_path"], settings,
     )
-    if retrieval_mode == "reuse":
-        if args.benchmark != "hotpotqa":
-            raise ValueError("Cached retrieval reuse is currently defined only for HotpotQA")
-        provenance = Path((config.get("hotpotqa") or {}).get("provenance_file", "docs/main_table_methods_provenance.json"))
-        if not provenance.is_absolute():
-            provenance = ROOT / provenance
-        rows, trace_path = _load_provenance_cache(provenance, args.method, samples)
-        method = FrozenContextReader(
-            args.method, llm, rows, int(settings["max_tokens"]), trace_path,
-        )
-    else:
-        builder = method_builder or (lambda llm, embed, options: _build_method(args.method, llm, embed, options))
-        method = builder(
-            llm,
-            args.embed_model or config["embedder"]["model_name_or_path"], settings,
-        )
-        shared_corpus = args.benchmark not in {"hotpotqa", "twowikimultihopqa"}
-        if shared_corpus:
-            method.retriever.index_documents(samples[0].context_docs)
-            method.prepare_sample = MethodType(lambda self, sample: None, method)
+    shared_corpus = args.benchmark not in {"hotpotqa", "twowikimultihopqa"}
+    if shared_corpus:
+        method.retriever.index_documents(samples[0].context_docs)
+        method.prepare_sample = MethodType(lambda self, sample: None, method)
 
-        # MSRS-Story uses its benchmark-specific long-summary readout after
-        # the RAG method has selected evidence, as in the recorded main run.
-        if args.benchmark == "msrs_story":
-            original_answer = method.answer
-            summary_tokens = int((config.get("msrs_story") or {}).get("answer_max_tokens", 1024))
-            summary_system = (
-                "Write a coherent, evidence-grounded summary answering the question. "
-                "Include relevant details from the supplied sources. Do not force a "
-                "short entity answer. Do not invent facts. Return only the answer, "
-                "without source identifiers."
+    # MSRS-Story uses its benchmark-specific long-summary readout after
+    # the RAG method has selected evidence, as in the recorded main run.
+    if args.benchmark == "msrs_story":
+        original_answer = method.answer
+        summary_tokens = int((config.get("msrs_story") or {}).get("answer_max_tokens", 1024))
+        summary_system = (
+            "Write a coherent, evidence-grounded summary answering the question. "
+            "Include relevant details from the supplied sources. Do not force a "
+            "short entity answer. Do not invent facts. Return only the answer, "
+            "without source identifiers."
+        )
+
+        def answer_with_summary(query):
+            answer, trace = original_answer(query)
+            context = "\n\n".join(
+                f"{doc.title or doc.doc_id}\n{doc.text}" for doc in trace.retrieved_docs
             )
+            response = llm.complete(
+                f"Context:\n{context}\nQuestion: {query.question}",
+                system=summary_system, max_tokens=summary_tokens, temperature=0.0,
+            )
+            trace.extra.update(intermediate_answer=answer.text, final_reader="shared-summary-reader")
+            trace.raw_completion = response.text
+            trace.token_usage["prompt_tokens"] = int(trace.token_usage.get("prompt_tokens", 0)) + response.prompt_tokens
+            trace.token_usage["completion_tokens"] = int(trace.token_usage.get("completion_tokens", 0)) + response.completion_tokens
+            return Answer(response.text), trace
 
-            def answer_with_summary(query):
-                answer, trace = original_answer(query)
-                context = "\n\n".join(
-                    f"{doc.title or doc.doc_id}\n{doc.text}" for doc in trace.retrieved_docs
-                )
-                response = llm.complete(
-                    f"Context:\n{context}\nQuestion: {query.question}",
-                    system=summary_system, max_tokens=summary_tokens, temperature=0.0,
-                )
-                trace.extra.update(intermediate_answer=answer.text, final_reader="shared-summary-reader")
-                trace.raw_completion = response.text
-                trace.token_usage["prompt_tokens"] = int(trace.token_usage.get("prompt_tokens", 0)) + response.prompt_tokens
-                trace.token_usage["completion_tokens"] = int(trace.token_usage.get("completion_tokens", 0)) + response.completion_tokens
-                return Answer(response.text), trace
-
-            method.answer = answer_with_summary
+        method.answer = answer_with_summary
 
     output_dir = Path(args.output_dir or config.get("output_dir") or ROOT / "results")
     run_id = args.run_id or f"{args.method}__{args.benchmark}__qwen25-7b__n{len(samples)}__unified"
     print(f"Method={args.method}; benchmark={args.benchmark}; samples={len(samples)}; "
           f"scope={'question-local' if args.benchmark in {'hotpotqa', 'twowikimultihopqa'} else 'shared'}; "
-          f"retrieval_mode={retrieval_mode}; model={llm_config['model']}; run_id={run_id}")
+          f"model={llm_config['model']}; run_id={run_id}")
     run_method(method, samples, output_dir, run_id, save_traces=True, judge_llm=None)
     if args.benchmark == "msrs_story":
         _attach_msrs_long_form_metrics(output_dir, run_id)
@@ -333,7 +253,6 @@ def main(*, selected_method: str | None = None, method_builder=None) -> int:
                     "cwd": str(Path.cwd()),
                 },
                 "n_samples": len(samples),
-                "retrieval_mode": retrieval_mode,
                 "model": llm_config["model"],
                 "llm_base_url": llm_config["base_url"],
                 "embedding_model": args.embed_model or config["embedder"]["model_name_or_path"],

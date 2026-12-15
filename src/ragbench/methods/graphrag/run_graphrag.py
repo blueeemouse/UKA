@@ -14,6 +14,12 @@ def build(benchmark, config, model, base_url, shared_corpus):
     from ragbench.methods.graphrag.graphrag_ms import GraphRAGConfig, MicrosoftGraphRAG
 
     settings = dict(config["graphrag"])
+    msrs_prompt = settings.pop("msrs_story_local_search_prompt", "prompts/graphrag_msrs_story.txt")
+    msrs_response_type = settings.pop("msrs_story_response_type", "A detailed summary")
+    msrs_answer_tokens = settings.pop("msrs_story_answer_max_tokens", 1024)
+    if benchmark == "msrs_story":
+        settings.update(local_search_prompt=msrs_prompt, response_type=msrs_response_type,
+                        answer_max_tokens=int(msrs_answer_tokens))
     settings.update(dataset_name=benchmark, run_id=f"advanced-{benchmark}",
                     graphrag_llm_model=model, graphrag_llm_base_url=base_url,
                     embedding_model=config["embedding"]["model_name_or_path"])

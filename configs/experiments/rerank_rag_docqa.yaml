@@ -14,9 +14,6 @@ retrieval:
   reranker_device: cuda:5
 reranker:
   model_name_or_path: ./models/bge-reranker-v2-m3
-hotpotqa:
-  retrieval_mode: reuse
-  provenance_file: docs/main_table_methods_provenance.json
 msrs_story:
   chunk_chars: 1800
   chunk_overlap_chars: 200

@@ -145,7 +145,7 @@ def main(method_name: str, build: Callable, *, select_model: Callable | None = N
         config["drag"]["embedding_url"] = args.drag_embedding_url
     if args.device:
         config["embedding"]["device"] = args.device
-    samples = _load_samples(args.benchmark, args.n_samples, args.dataset_config)
+    samples = _load_samples(args.benchmark, args.n_samples, args.dataset_config, chunk_msrs=True)
     if not samples:
         raise ValueError(f"No samples loaded for {args.benchmark}")
     is_shared = args.benchmark in SHARED_CORPUS

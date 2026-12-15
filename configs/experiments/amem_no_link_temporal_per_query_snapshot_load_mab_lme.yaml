@@ -6,7 +6,7 @@ method:
     memory_snapshot_mode: load
     memory_snapshot_dir: ./results/amem_snapshots/mab_lme/qwen25-7b-instruct-temporal
     direct_candidate_limit: 10
-    candidate_counts_path: ./results/metadata/amem_context_counts_mab_lme.json
+    candidate_counts_path: ./configs/reference_data/tcr/amem_context_counts_mab_lme.json
 dataset:
   ref: configs/datasets/mab_lme.yaml
 llm:

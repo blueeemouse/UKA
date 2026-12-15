@@ -92,7 +92,8 @@ class OfficialDRAG(RAGMethod):
     requires_corpus_index = False
 
     def __init__(self, repo, base_url, model, embedding_model,
-                 max_query_debate_rounds=3, max_answer_debate_rounds=3):
+                 max_query_debate_rounds=3, max_answer_debate_rounds=3,
+                 tokenizer_model=None):
         import yaml
         from flashrag.prompt import PromptTemplate
 
@@ -100,7 +101,7 @@ class OfficialDRAG(RAGMethod):
         config = yaml.safe_load((repo / "config/base_config.yaml").read_text())
         config.update(dataset_name="HotpotQA", device="cpu", metrics=[],
                       save_metric_score=False, save_intermediate_data=False,
-                      generator_model_path=model, generator_model=model)
+                      generator_model_path=tokenizer_model or model, generator_model=model)
         self.generator = EndpointGenerator(base_url, model)
         self.retriever = LocalE5Retriever(embedding_model)
         self.pipeline = load_official(repo)(
@@ -113,7 +114,8 @@ class OfficialDRAG(RAGMethod):
             "repo": str(repo), "source_sha256": {
                 name: hashlib.sha256((repo / name).read_bytes()).hexdigest()
                 for name in ["model/drag.py", "model/utils.py", "config/base_config.yaml"]},
-            "base_url": base_url, "model": model, "embedding_model": str(embedding_model),
+            "base_url": base_url, "model": model, "tokenizer_model": tokenizer_model or model,
+            "embedding_model": str(embedding_model),
             "retrieval_scope": "HotpotQA distractor question-local context",
             "retrieval_topk": 3, "query_rounds_max": max_query_debate_rounds,
             "answer_rounds": max_answer_debate_rounds,
