@@ -88,8 +88,7 @@ indexing writes to `artifacts.graphrag_workspace_root`. RAPTOR loads its embeddi
 model locally, uses an LLM endpoint, and either loads a compatible tree from the configured
 manifest/cache or builds a tree under `artifacts.raptor_cache_dir`. RAT uses the
 LLM endpoint and local embedding device; its retrieval loop runs inside the
-benchmark runner. Setup and protocol details remain in the corresponding
-`docs/method_notes/*.md` files and `envs/README.md`.
+benchmark runner. Environment and service setup details are documented in `envs/README.md`.
 
 GraphRAG, Zep and Letta can share the local OpenAI-compatible embedding service.
 Start it separately with a local SentenceTransformer model, for example:

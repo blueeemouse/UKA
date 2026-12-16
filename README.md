@@ -26,7 +26,7 @@ This repository contains a unified experiment entry point for the benchmark and 
 │   ├── data/                    # benchmark loaders
 │   └── pipelines/               # shared benchmark execution
 ├── third_party/                 # pinned or vendored upstream code
-├── docs/                        # runner, portability, setup, and method notes
+├── docs/                        # runner, configuration, services, and evaluation guides
 └── envs/                        # method-specific environment notes and files
 ```
 
@@ -58,16 +58,21 @@ Use the benchmark and method names printed by `--list`. The CLI also accepts `--
 
 ## Models, environments, and external services
 
-`run.py` does not start model servers or databases. Configure the LLM endpoint in `configs/user.yaml`, start it separately, and then run the experiment. Scripts in [`scripts/services/`](scripts/services/) are examples for launching local model servers; their paths, devices, and ports may need adjustment. Method-specific requirements, including Docker and database services, are documented in [`envs/README.md`](envs/README.md), [`docs/portability_and_services.md`](docs/portability_and_services.md), and [`docs/method_notes/`](docs/method_notes/).
+`run.py` does not start model servers or databases. Configure the LLM endpoint in `configs/user.yaml`, start it separately, and then run the experiment. Scripts in [`scripts/services/`](scripts/services/) are examples for launching local model servers; their paths, devices, and ports may need adjustment. Method-specific requirements, including Docker and database services, are documented in [`envs/README.md`](envs/README.md) and [`docs/portability_and_services.md`](docs/portability_and_services.md).
 
 The Python package supports Python 3.11. For a basic environment, see `envs/README.md` and `pyproject.toml`; methods with conflicting or specialized dependencies have separate environment instructions. Reranking methods require the configured CrossEncoder model to be available. Keep dataset, model, cache, and checkpoint paths in YAML rather than editing runner source files.
 
 ## Outputs
 
-Runs write predictions, metrics, logs, and method-specific artifacts to the configured output location. The example currently defaults to `./results`, which is a local runtime directory ignored by git; set `paths.output_dir` in `configs/user.yaml` to store outputs elsewhere. No `results/` files are tracked in this repository. To compare results, use the run ID printed by the CLI and the corresponding metrics file; method notes describe any extra scoring or postprocessing required for a benchmark.
+Runs write predictions, metrics, logs, and method-specific artifacts to the configured output location. The example currently defaults to `./results`, which is a local runtime directory ignored by git; set `paths.output_dir` in `configs/user.yaml` to store outputs elsewhere. No `results/` files are tracked in this repository. For LLM-judge evaluation protocols, lexical re-scoring scripts, and the common trace/metrics schema, see [`docs/evaluation.md`](docs/evaluation.md).
 
 ## Runner organization
 
-Method implementations and dedicated runners are grouped under `src/ragbench/methods/<method>/`. Document-QA entries call shared execution components in `scripts/run_rag.py` or `scripts/run_document_qa_memory.py`; older script entry points remain available. Some standalone utilities and research scripts are not registered by `run.py`; check the method notes and experiment configs before treating one as obsolete. MAGMA and Memory-R2 are registered for LoCoMo, MAB-LME and the six document-QA benchmarks; see their method notes for model and service requirements.
+Method implementations and dedicated runners are grouped under `src/ragbench/methods/<method>/`. Document-QA entries call shared execution components in `scripts/run_rag.py` or `scripts/run_document_qa_memory.py`; older script entry points remain available. MAGMA and Memory-R2 are registered for LoCoMo, MAB-LME and the six document-QA benchmarks.
 
-For supported routes and configuration resolution, see [`docs/unified_runner.md`](docs/unified_runner.md). For a concrete method's implementation and service requirements, see its note in [`docs/method_notes/`](docs/method_notes/).
+## Documentation
+
+- [`docs/unified_runner.md`](docs/unified_runner.md): supported `run.py` routes and configuration resolution.
+- [`docs/portability_and_services.md`](docs/portability_and_services.md): `configs/user.yaml` fields and external model/database services.
+- [`docs/evaluation.md`](docs/evaluation.md): LLM-judge protocols, lexical re-scoring, and trace/metrics schema.
+- [`envs/README.md`](envs/README.md): Python virtual environments and method-specific dependencies.

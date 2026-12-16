@@ -53,9 +53,7 @@ The classic RAG runner writes its resolved configuration and command to
 
 ## MemGPT
 
-The historical serial queue source is preserved in
-[`experiment_launcher_archive.md`](experiment_launcher_archive.md); new runs
-should use `run.py` and its registered MemGPT experiment YAMLs. All eight
+New runs should use `run.py` and its registered MemGPT experiment YAMLs. All eight
 experiments use the `agent_loop` answer mode and Qwen3.5-27B. LOCOMO and
 MAB-LME use their dedicated conversation runners; the other six use
 `run_document_qa_memory.py`. The registry uses the matching
@@ -81,7 +79,7 @@ queue.
 
 ## Other registrations and known gaps
 
-MAGMA and Memory-R2 are registered for LOCOMO, MAB-LME and the six document-QA benchmarks. The conversation routes use their dedicated runners, and document QA uses the shared memory runner with method-specific configs. Memory-R2 requires its trained manager and answer-agent checkpoints and corresponding services; see `method_notes/memory_r2.md`.
+MAGMA and Memory-R2 are registered for LOCOMO, MAB-LME and the six document-QA benchmarks. The conversation routes use their dedicated runners, and document QA uses the shared memory runner with method-specific configs. Memory-R2 requires its trained manager and answer-agent checkpoints and corresponding services (see [`scripts/services/start_memory_r2_vllm.sh`](../scripts/services/start_memory_r2_vllm.sh)).
 
 The instance scope here is limited to TCR, SSR, RSR, and EFS with its two
 related variants:
@@ -118,7 +116,7 @@ all eight benchmarks:
 
 | Method | Registered benchmarks | Protocol detail retained |
 |---|---|---|
-| Naive RAG, Rerank RAG, SubQuery RAG, Adaptive-RAG | all eight | Main-branch no-guess prompts; CrossEncoder for Rerank; HotpotQA supports frozen-context reuse or fresh retrieval |
+| Naive RAG, Rerank RAG, SubQuery RAG, Adaptive-RAG | all eight | Main-branch no-guess prompts; CrossEncoder for Rerank; HotpotQA executes the method’s own retrieval strategy |
 | ReasonRAG | all eight | DPO checkpoint, top-3 retrieval; MSRS long-form; conversation category scope |
 | Search-R1 | all eight | v0.3 checkpoint; GraphRAG-Bench obs500; MSRS gen2048 with the standard obs500 budget |
 | StepSearch | all eight | StepSearch-7B checkpoint; benchmark-specific service ports; MSRS long-form |
@@ -144,7 +142,7 @@ Local query keeps entities without community assignments and allows 1024 answer
 tokens. RAT builds one dense index for shared corpora and an index per
 question/conversation for local corpora. RAPTOR uses optional
 `qa_tree_manifests` when the mapped tree matches both the corpus and recorded
-hash. RAT retrieves once per draft part (up to four steps), so top-k is per
+hash. On MSRS-Story, RAT runs its original stages and then a 1024-token summary reader over the retrieved evidence; GraphRAG uses the historical detailed-summary prompt and 1024-token budget. RAT retrieves once per draft part (up to four steps), so top-k is per
 step; the unified document-QA route uses top-3 consistently. The original
 HotpotQA runner used top-3 while the general benchmark runner defaulted to
 top-5; this unified setting intentionally removes that runner-dependent split.
@@ -155,9 +153,7 @@ tree is absent, RAPTOR checks its configured tree cache and builds the tree
 when that cache also misses. Missing-manifest builds key shared corpora by corpus
 content and question-local/conversation-local trees by sample. The four classic methods reuse one dense index for
 shared-corpus datasets, build per-question indexes for HotpotQA
-and 2Wiki, and Rerank loads a CrossEncoder. HotpotQA defaults to the recorded
-frozen-context reuse; `--retrieval-mode retrieve` explicitly requests a fresh
-retrieval pass.
+and 2Wiki, and Rerank loads a CrossEncoder. Each method executes its own strategy without historical prompt or context replay; Adaptive-RAG may intentionally choose its no-retrieval strategy for simple questions.
 
 Document-QA settings are split by method: `naive_rag_docqa.yaml`,
 `rerank_rag_docqa.yaml`, `subquery_rag_docqa.yaml`, and
@@ -179,10 +175,7 @@ through the configured loader or the shared conversation-loader helper.
 
 InstructRAG baseline and IR-PR/IR-FR/EFS currently run independently through
 `run_instructrag.py`; this does not reproduce the historical paired
-IR-FR/EFS same-request cache. Whether paired execution and request caching
-should be exposed as an optional mode remains open. See
-`docs/instructrag_suite.md` and `docs/repository_cleanup_questions.md` for the
-historical distinction and validation limits.
+IR-FR/EFS same-request cache.
 
 ## User paths and services
 

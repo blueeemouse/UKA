@@ -1,5 +1,21 @@
 # 环境搭建说明
 
+## InstructRAG（本机）
+
+本机环境位于 `/raid5/lhz/venvs/LLM-KnowledgeArena/.venv-instructrag`，使用 Python 3.11，
+供 InstructRAG、IR-PR、IR-FR、EFS 使用。该环境从现有 `.venv-amem` 的包复制后调整，
+不是从完整锁文件重建的；项目导入路径已指向当前整合仓库。关键版本：
+`bm25s==0.2.0`、`transformers==4.48.0`、`tokenizers==0.21.4`、
+`huggingface-hub==0.36.2`、`torch==2.4.1+cpu`、`numpy==2.4.6`、
+`scipy==1.17.1`、`pandas==3.0.3`、`pyarrow==22.0.0`、`openai==2.45.0`。
+`uv pip check` 通过；这不是原 main 环境的完整版本复现。
+
+方法需要 InstructRAG 上游源码和作者 demos；本机测试使用
+`/raid5/zhiyangli/CompareMethod/InstructRAG`（提交 `8147bbc6a4794b15145183cb8b26761b74efed76`）
+以及旧实验目录 `runs/instructrag_smoke_20260918/author_data/demos.json`。
+当 API 的模型名称不是本地路径时，用 `--tokenizer-model` 指向匹配的本地 tokenizer；
+`--model` 仍是服务端模型名称。正式复现前应将源码、demos 和依赖来源整理为可移植配置。
+
 本项目使用 `uv` 创建和管理 Python 虚拟环境。实际的虚拟环境目录放在项目根目录下，例如 `.venv`、`.venv-agent`；`envs/` 目录只用于记录可复现的环境搭建命令，以及后续可能生成的 lock 文件。
 
 ## Python 版本
@@ -99,6 +115,32 @@ Search-R1 的运行分为两部分：vLLM 服务使用 `.venv-local-llm`，bench
 runner 可以使用项目 `.venv`，但必须安装 `transformers` 和读取 parquet 所需的
 `pyarrow`。runner 直接加载本地 Search-R1 Qwen2.5-7B-Instruct v0.3 checkpoint；
 不需要单独的 Search-R1 训练环境，也不需要在项目中添加官方仓库 submodule。
+
+### Qwen3.5 专用 vLLM 环境（`.venv-qwen35-vllm`）
+
+旧版 `.venv-local-llm`（`vllm==0.13.0` / `transformers==4.57.6`）无法识别 `qwen3_5` 模型架构，也不支持 `--language-model-only` 参数。运行 Qwen3.5（如 `Qwen3.5-27B`）必须单独创建专用 vLLM nightly 环境，参考版本清单见 [`envs/qwen35-vllm-nightly.txt`](qwen35-vllm-nightly.txt)（`vllm==0.30.1rc1.dev144+g5ff3bbfb0`、`transformers==5.17.0`、`torch==2.13.0+cu130`、`flashinfer-python==0.7.0`）：
+
+```bash
+uv venv .venv-qwen35-vllm --python 3.11
+UV_HTTP_TIMEOUT=600 uv pip install \
+  --python .venv-qwen35-vllm/bin/python \
+  -U vllm \
+  --torch-backend=auto \
+  --extra-index-url https://wheels.vllm.ai/nightly
+```
+
+**CUDA 13 / FlashInfer JIT 兼容配置**：若新机器上 FlashInfer 报 CUDA linker / JIT 或 `Engine core initialization failed` 错误，需将 `CUDA_HOME` 指向 venv 内的 `nvidia/cu13`，并补齐 `lib64` 与 `libcudart.so` 软链接：
+
+```bash
+CUDA_ROOT=.venv-qwen35-vllm/lib/python3.11/site-packages/nvidia/cu13
+ln -sfn lib "$CUDA_ROOT/lib64"
+ln -sfn libcudart.so.13 "$CUDA_ROOT/lib/libcudart.so"
+```
+
+**启动脚本与关键参数**：
+- 标准服务：[`scripts/services/start_llm_qwen35_27b_4gpu.sh`](../scripts/services/start_llm_qwen35_27b_4gpu.sh)（TP=4、`--max-model-len 32768`、`--reasoning-parser qwen3`、`--language-model-only`）。
+- Tool-call / Letta / Mem0-G 服务：[`scripts/services/start_llm_qwen35_27b_tool_4gpu.sh`](../scripts/services/start_llm_qwen35_27b_tool_4gpu.sh)（额外启用 `--enable-auto-tool-choice`、`--tool-call-parser qwen3_coder` 及 `--default-chat-template-kwargs '{"enable_thinking": false}'`）。
+- 注意：`--language-model-only` 仅用于只加载多模态 checkpoint 的纯文本路径，关闭思考模式需通过 `chat_template_kwargs.enable_thinking=false`（在服务端默认模板参数或请求侧 `extra_body` 中配置）。
 
 ## Memory benchmark 与 Mem0 环境
 
@@ -306,7 +348,7 @@ NLTK_DATA=/raid5/zhiyangli/LLM-KnowledgeArena-Results/resources/nltk_data \
   punkt punkt_tab wordnet
 ```
 
-Memory benchmark 的运行和评估命令记录在 `docs/benchmark_notes/memory_benchmarks_plan.md`。`envs/README.md` 只记录环境、资源和模型准备方式。
+运行入口与评估协议分别见 [`docs/unified_runner.md`](../docs/unified_runner.md) 和 [`docs/evaluation.md`](../docs/evaluation.md)。`envs/README.md` 只记录环境、资源和模型准备方式。
 
 需要时激活环境：
 
@@ -355,7 +397,7 @@ lancedb 0.24.3
 pyarrow 22.0.0
 ```
 
-GraphRAG 的运行 profile 参照 main 的实际实验：`index-method=fast`、`skip-community-reports=true`、`query-method=hybrid`。workspace 和 sample-local index 的目录规范由 GraphRAG 方法接入文档维护。
+当前整合版配置使用 `index_method: standard`、`skip_community_reports: false`、`query_method: local`；历史 main 的旧 profile 曾使用 fast/hybrid，不能混同。workspace 和 sample-local index 的目录规范参见 GraphRAG 方法文档。
 
 ## 可选 Lock 文件
 
