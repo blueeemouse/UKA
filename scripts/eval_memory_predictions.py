@@ -351,7 +351,7 @@ def main() -> int:
         simple_semantic: dict[str, float] | None = None
         pred_simple = ""
         if simplifier is not None:
-            pred_simple = simplifier.simplify(
+            pred_simple, simplify_status = simplifier.simplify_with_status(
                 str(prediction.get("question") or ""),
                 pred_text,
             )
@@ -378,6 +378,7 @@ def main() -> int:
             },
         }
         if simple_lexical is not None:
+            record["simplification_status"] = simplify_status
             record["metrics_simplified"] = {
                 "lexical": simple_lexical,
                 "semantic": simple_semantic,
@@ -395,6 +396,10 @@ def main() -> int:
             "base_url": args.simplify_base_url if simplifier is not None else None,
             "model": args.simplify_model if simplifier is not None else None,
             "reused_raw": has_existing,
+            "status_counts": {
+                status: sum(record.get("simplification_status") == status for record in records)
+                for status in ("simplified", "fallback_error", "fallback_empty", "original_empty")
+            } if simplifier is not None else {},
         },
         "include_categories": sorted(include_categories) if include_categories is not None else None,
         "eval": {

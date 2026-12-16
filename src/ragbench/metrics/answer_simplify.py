@@ -45,9 +45,13 @@ class AnswerSimplifier:
 
     def simplify(self, question: str, answer: str) -> str:
         """Return the simplified answer, or the original if simplification fails."""
+        return self.simplify_with_status(question, answer)[0]
+
+    def simplify_with_status(self, question: str, answer: str) -> tuple[str, str]:
+        """Return the answer and whether the original was used as a fallback."""
         text = str(answer or "")
         if not text.strip():
-            return text
+            return text, "original_empty"
 
         try:
             prompt = SIMPLIFY_PROMPT.format(question=str(question), answer=text)
@@ -58,9 +62,9 @@ class AnswerSimplifier:
                 max_tokens=self._max_tokens,
             )
             simplified = (resp.choices[0].message.content or "").strip()
-            return simplified or text
+            return (simplified, "simplified") if simplified else (text, "fallback_empty")
         except Exception:
-            return text
+            return text, "fallback_error"
 
     def simplify_batch(
         self,

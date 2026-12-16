@@ -5,7 +5,8 @@ paths:
   data_root: ./data/benchmark
   model_root: ./models
   output_dir: ./results
-  instructrag_demos: 2WikiMultihopQA/demos.json
+  # Optional override, relative to data_root unless an absolute path is used.
+  # instructrag_demos: 2WikiMultihopQA/demos.json
   graphrag_prompt_dir: ./prompts/graphrag
   method_repos:
     drag: ./third_party/Debate-Augmented-RAG

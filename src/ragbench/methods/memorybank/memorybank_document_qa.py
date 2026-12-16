@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
+from tqdm.auto import tqdm
 
 from ...core.types import Answer, Document, Query, Sample, Trace
 from ragbench.methods.common.document_qa import (
@@ -143,7 +144,13 @@ class MemoryBankDocumentQAMethod(MemoryBankMemoryMethod):
         summary_successes = 0
         summary_failures: list[dict[str, str]] = []
 
-        for source_rank, document in enumerate(sample.context_docs):
+        documents = tqdm(
+            sample.context_docs,
+            desc="MemoryBank document summaries",
+            unit="doc",
+            disable=len(sample.context_docs) < 100,
+        )
+        for source_rank, document in enumerate(documents):
             if not document.text.strip():
                 continue
             prepared, truncation = truncate_rendered_document(
@@ -168,6 +175,7 @@ class MemoryBankDocumentQAMethod(MemoryBankMemoryMethod):
                 summary_failures.append(
                     {"source_id": document.doc_id, "error": repr(exc)}
                 )
+                documents.set_postfix(failed=len(summary_failures))
             if summary:
                 memory_docs.append(f"Document {document.doc_id} Summary:\n{summary}")
                 source_ids.append(doc_source_ids)
