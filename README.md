@@ -32,11 +32,11 @@ A unified benchmarking framework for evaluating RAG, agentic RAG, and LLM memory
 - **Document QA (6):** `hotpotqa`, `nq_rear`, `twowikimultihopqa`, `graphrag_bench_medical`, `graphrag_bench_novel`, `msrs_story`
 - **Conversational Memory (2):** `locomo`, `mab_lme`
 - **Methods (32):**
-  - *Classic & Iterative RAG:* `naive_rag`, `rerank_rag`, `subquery_rag`, `adaptive_rag`, `rat`
-  - *Structured / Tree / Graph RAG:* `raptor`, `graphrag`
-  - *Agentic & Training-Based RAG:* `drag`, `instructrag`, `reasonrag`, `stepsearch`, `search_r1`
-  - *Memory Systems:* `mem0`, `mem0_g`, `amem`, `magma`, `memory_r2`, `memorybank`, `memochat`, `memoryos`, `memgpt`, `zep`
-  - *Controlled Variants / Instances:* `tcr`, `tcr_amem_prompt`, `tcr_no_link`, `tcr_no_link_per_query`, `ssr`, `rsr`, `rsr_truncate`, `ir_pr`, `ir_fr`, `efs`
+  - *Non-Agentic RAG (7):* `naive_rag`, `subquery_rag`, `rerank_rag`, `graphrag`, `raptor`, `instructrag`, `rat`
+  - *Agentic RAG (5):* `adaptive_rag`, `reasonrag`, `drag`, `search_r1`, `stepsearch`
+  - *Non-Agentic LMEM (4):* `memochat`, `zep`, `memorybank`, `memoryos`
+  - *Agentic LMEM (6):* `mem0`, `mem0_g`, `memgpt`, `amem`, `magma`, `memory_r2`
+  - *Controlled Variants / Instances (10):* `tcr`, `tcr_amem_prompt`, `tcr_no_link`, `tcr_no_link_per_query`, `ssr`, `rsr`, `rsr_truncate`, `ir_pr`, `ir_fr`, `efs`
 
 ## Installation
 
