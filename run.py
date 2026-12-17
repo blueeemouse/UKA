@@ -196,8 +196,8 @@ for method in INSTRUCTRAG_VARIANTS:
         RUNS[(method, benchmark)] = ("run_instructrag.py", "instructrag_suite.example.yaml")
 
 # These three RAG methods have per-benchmark main-table experiment records in
-# docs/main_table_methods_provenance.json, including resolved configs. Their
-# shared config-driven runners preserve the method-specific model and protocol.
+# docs/main_table_methods_provenance.json, including resolved configs. Each
+# method dispatches directly to its dedicated conversation or DocQA entry point.
 for benchmark, config in {
     "locomo": "reasonrag_locomo.yaml",
     "mab_lme": "reasonrag_mab_lme.yaml",
@@ -208,7 +208,7 @@ for benchmark, config in {
     "graphrag_bench_novel": "reasonrag_docqa_graphrag_bench_novel.yaml",
     "msrs_story": "reasonrag_docqa_msrs_story.yaml",
 }.items():
-    runner = "run_reasonrag_memory.py" if benchmark in {"locomo", "mab_lme"} else "run_document_qa_memory.py"
+    runner = "run_reasonrag_memory.py" if benchmark in {"locomo", "mab_lme"} else "run_reasonrag_doc_qa.py"
     RUNS[("reasonrag", benchmark)] = (runner, config)
 
 for benchmark, config in {
@@ -223,7 +223,7 @@ for benchmark, config in {
     # budget. The obs2048 YAML is a diagnostic variant, not the table run.
     "msrs_story": "search_r1_docqa_msrs_story.yaml",
 }.items():
-    runner = "run_search_r1_memory.py" if benchmark in {"locomo", "mab_lme"} else "run_document_qa_memory.py"
+    runner = "run_search_r1_memory.py" if benchmark in {"locomo", "mab_lme"} else "run_search_r1_doc_qa.py"
     RUNS[("search_r1", benchmark)] = (runner, config)
 
 for benchmark, config in {
@@ -236,7 +236,7 @@ for benchmark, config in {
     "graphrag_bench_novel": "stepsearch_docqa_graphrag_bench_novel.yaml",
     "msrs_story": "stepsearch_docqa_msrs_story.yaml",
 }.items():
-    runner = "run_stepsearch_memory.py" if benchmark in {"locomo", "mab_lme"} else "run_document_qa_memory.py"
+    runner = "run_stepsearch_memory.py" if benchmark in {"locomo", "mab_lme"} else "run_stepsearch_doc_qa.py"
     RUNS[("stepsearch", benchmark)] = (runner, config)
 
 _METHOD_RUNNER_FAMILIES = {
@@ -245,9 +245,9 @@ _METHOD_RUNNER_FAMILIES = {
     "rerank_rag": ("run_rerank_rag_locomo.py", "run_rerank_rag_mab_lme.py"),
     "subquery_rag": ("run_subquery_rag_locomo.py", "run_subquery_rag_mab_lme.py"),
     "adaptive_rag": ("run_adaptive_rag_locomo.py", "run_adaptive_rag_mab_lme.py"),
-    "reasonrag": ("run_reasonrag_memory.py",),
-    "search_r1": ("run_search_r1_memory.py",),
-    "stepsearch": ("run_stepsearch_memory.py",),
+    "reasonrag": ("run_reasonrag_memory.py", "run_reasonrag_doc_qa.py"),
+    "search_r1": ("run_search_r1_memory.py", "run_search_r1_doc_qa.py"),
+    "stepsearch": ("run_stepsearch_memory.py", "run_stepsearch_doc_qa.py"),
     "amem": ("run_amem_locomo.py", "run_amem_mab_lme.py"),
     "magma": ("run_magma_locomo.py", "run_magma_mab_lme.py"),
     "memory_r2": ("run_memory_r2_locomo.py", "run_memory_r2_mab_lme.py"),
@@ -278,7 +278,6 @@ _DOCQA_FAMILIES = {
     "amem": "amem", "mem0": "mem0", "mem0_g": "mem0_g",
     "rsr": "rsr", "rsr_truncate": "rsr_truncate", "memorybank": "memorybank",
     "ssr": "ssr", "memgpt": "memgpt", "memochat": "memochat",
-    "stepsearch": "stepsearch", "reasonrag": "reasonrag", "search_r1": "search_r1",
     "memoryos": "memoryos", "magma": "magma", "memory_r2": "memory_r2",
 }
 for _pair, (_runner, _config) in list(RUNS.items()):

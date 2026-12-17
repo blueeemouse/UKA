@@ -40,6 +40,7 @@ def load_benchmark_samples(benchmark: str, payload: dict[str, Any], n_samples: i
             return flatten_mab_lme_questions(samples, n_samples=n_samples)
         return samples
     loader_name = settings.pop("loader", None) or payload.get("loader")
+    settings.pop("corpus_scope", None)
     loaders = {
         "hotpotqa": ("ragbench.data.loaders.hotpotqa", "load_hotpotqa"),
         "nq_rear": ("ragbench.data.loaders.nq_rear", "load_nq_rear"),
@@ -60,13 +61,13 @@ def load_benchmark_samples(benchmark: str, payload: dict[str, Any], n_samples: i
         path = settings.pop("path")
         return list(loader(path, **settings))
     if loader_name == "graphrag_bench":
-        settings.pop("corpus_scope", None)
         settings["max_chars"] = settings.pop("chunk_chars", 1800)
         settings["overlap_chars"] = settings.pop("chunk_overlap_chars", 200)
     if loader_name == "msrs_story":
-        settings.pop("corpus_scope", None)
         settings.pop("answer_prompt_profile", None)
         settings.pop("answer_max_tokens", None)
+        chunk_chars = int(settings.pop("chunk_chars", chunk_chars))
+        chunk_overlap_chars = int(settings.pop("chunk_overlap_chars", chunk_overlap_chars))
         samples = list(loader(**settings))
         if chunk_msrs and samples:
             from ragbench.data.loaders.graphrag_bench import _chunk_text

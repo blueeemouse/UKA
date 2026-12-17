@@ -79,7 +79,7 @@ Runs write predictions, metrics, logs, and method-specific artifacts to the conf
 
 ## Runner organization
 
-Method implementations and dedicated runners are grouped under `src/ragbench/methods/<method>/`. Document-QA entries call shared components in `ragbench.pipelines` or `scripts/runners/run_document_qa_memory.py`. MAGMA and Memory-R2 are registered for LoCoMo, MAB-LME and the six document-QA benchmarks.
+Method implementations and dedicated entry points live under `src/ragbench/methods/<method>/`; legacy top-level `scripts/run_*.py` files have been removed and are no longer maintained as compatibility entry points. RAG document-QA entries (classic RAG, DRAG, GraphRAG, RAPTOR, RAT, ReasonRAG, Search-R1, and StepSearch) load benchmark samples via `ragbench.data.benchmark` and execute directly through shared pipelines in `ragbench.pipelines`. Memory methods and instance variants on document-QA benchmarks (e.g., `amem`, `mem0`, `memorybank`, `ssr`, `rsr`) continue to use `scripts/runners/run_document_qa_memory.py`, while Zep retains its dedicated asynchronous runner.
 
 ## Documentation
 

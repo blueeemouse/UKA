@@ -16,13 +16,18 @@ itself. Runner options such as `--n-samples` and `--output-dir` pass through.
 Use the environment containing that method's dependencies.
 
 Method implementations and dedicated runners are grouped under
-`src/ragbench/methods/<method>/`. DRAG, GraphRAG, RAPTOR, RAT and the
-classic RAG methods load benchmark data and call shared pipelines from their
-method entries. Memory document-QA routes select their method-specific entry
-and use `scripts/runners/run_document_qa_memory.py` where applicable. StepSearch, Search-R1 and ReasonRAG use their own `run_<method>_doc_qa.py` for document QA and `run_<method>_memory.py` for conversation benchmarks. Zep retains its
-dedicated asynchronous document-QA runner.
-Older script paths remain as compatibility entry points. Python imports use
-the method directories under `ragbench.methods`.
+`src/ragbench/methods/<method>/`. DRAG, GraphRAG, RAPTOR, RAT, the four
+classic RAG methods, and ReasonRAG, Search-R1 and StepSearch (`run_<method>_doc_qa.py`
+for document QA and `run_<method>_memory.py` for conversation benchmarks) load
+benchmark data via `ragbench.data.benchmark` and call shared pipelines in
+`ragbench.pipelines` directly from their method entries. Memory document-QA
+methods and instances (`amem`, `mem0`, `mem0_g`, `rsr`, `rsr_truncate`,
+`memorybank`, `ssr`, `memgpt`, `memochat`, `memoryos`, `magma` and `memory_r2`)
+route through their method-specific `run_<method>_doc_qa.py` entries and continue
+to use `scripts/runners/run_document_qa_memory.py`. Zep retains its dedicated
+asynchronous document-QA runner. Legacy top-level `scripts/run_*.py` paths have
+been removed; use `run.py` or the method entry points under `src/ragbench/methods/`,
+and import Python modules from `ragbench.methods`.
 
 Mem0-G, RSR, SSR and TCR have their own method directories and reuse their
 parent methods where appropriate. IR-PR, IR-FR and EFS each select their own

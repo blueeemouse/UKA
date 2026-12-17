@@ -19,6 +19,7 @@ from ragbench.core.types import Document, Sample
     ('memoryos', 'memoryos'), ('magma', 'magma'), ('memory_r2', 'memory_r2'),
     ('naive_rag', 'naive_rag'), ('rerank_rag', 'rerank_rag'),
     ('subquery_rag', 'subquery_rag'), ('adaptive_rag', 'adaptive_rag'),
+    ('reasonrag', 'reasonrag'), ('search_r1', 'search_r1'), ('stepsearch', 'stepsearch'),
 ])
 def test_registry_selects_method_entry(name, family):
     runner, config = run.RUNS[name, 'hotpotqa']
