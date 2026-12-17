@@ -52,8 +52,8 @@ A unified benchmarking framework for evaluating RAG, agentic RAG, and LLM memory
 Clone the repository with submodules (required for third-party memory methods):
 
 ```bash
-git clone --recursive <repo-url>
-cd LLM-KnowledgeArena
+git clone --recursive https://github.com/blueeemouse/UKA.git
+cd UKA
 ```
 
 Follow [`envs/README.md`](envs/README.md) to create the virtual environment for the method(s) you want to run, download required models/resources, and start any external services.
