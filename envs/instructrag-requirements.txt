@@ -1,0 +1,31 @@
+# Standalone Python 3.12 requirements for InstructRAG series (methods: instructrag, ir_pr, ir_fr, efs).
+# Versions are pinned from main branch's runs/instructrag_smoke_20260918/environment.txt
+# (which reused .venv-arm) and the inherited anaconda base env, excluding ARM-only solver/SQL packages.
+# After installing this file, install the project with `--no-deps -e .`.
+
+# InstructRAG direct dependencies (from main .venv-arm)
+bm25s==0.2.0
+transformers==4.48.0
+tokenizers==0.21.4
+huggingface-hub==0.36.2
+pyarrow==21.0.0
+accelerate==1.15.0
+
+# Runtime dependencies inherited from main anaconda base (Python 3.12.3)
+torch==2.12.0
+numpy==1.26.4
+openai==2.38.0
+pandas==2.2.2
+datasets==4.8.5
+PyYAML==6.0.1
+tqdm==4.66.5
+safetensors==0.7.0
+scipy==1.13.1
+scikit-learn==1.5.1
+pydantic==2.13.4
+httpx==0.28.1
+requests==2.34.2
+tenacity==8.2.3
+nltk==3.9.1
+Jinja2==3.1.4
+beautifulsoup4==4.12.3

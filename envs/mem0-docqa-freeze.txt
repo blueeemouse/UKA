@@ -1,11 +1,13 @@
--e file:///home/lhz/code/LLM-KnowledgeArena
--e file:///home/lhz/code/LLM-KnowledgeArena/third_party/mem0
+# Portable freeze of memory-benchmarks-schema .venv-mem0 (Python 3.11.15).
+# Used for: mem0, memorybank, ssr, rsr, rsr_truncate, memoryos.
+# Install with: uv pip install --python .venv-mem0/bin/python -r envs/mem0-docqa-freeze.txt && uv pip install --python .venv-mem0/bin/python --no-deps -e third_party/mem0 -e .
 absl-py==2.4.0
 annotated-doc==0.0.4
 annotated-types==0.7.0
 anthropic==0.105.2
 anyio==4.13.0
 backoff==2.2.1
+beautifulsoup4==4.15.0
 blis==1.3.3
 catalogue==2.0.10
 certifi==2026.5.20
@@ -72,8 +74,8 @@ posthog==7.16.2
 preshed==3.0.13
 protobuf==6.33.6
 pyarrow==22.0.0
-pydantic-core==2.46.4
 pydantic==2.13.4
+pydantic-core==2.46.4
 pygments==2.20.0
 python-dateutil==2.9.0.post0
 pytz==2026.2
@@ -94,9 +96,10 @@ shellingham==1.5.4
 six==1.17.0
 smart-open==7.6.1
 sniffio==1.3.1
+soupsieve==2.9.2
+spacy==3.8.14
 spacy-legacy==3.0.12
 spacy-loggers==1.0.5
-spacy==3.8.14
 sqlalchemy==2.0.50
 srsly==2.5.3
 sympy==1.14.0

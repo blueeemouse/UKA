@@ -83,7 +83,7 @@ queue.
 
 ## Other registrations and known gaps
 
-MAGMA and Memory-R2 are registered for LOCOMO, MAB-LME and the six document-QA benchmarks. The conversation routes use their dedicated runners, and document QA uses the shared memory runner with method-specific configs. Memory-R2 requires its trained manager and answer-agent checkpoints and corresponding services (see [`scripts/services/start_training_model.sh`](../scripts/services/start_training_model.sh)).
+`Memory-R2` requires its trained manager and answer-agent checkpoints and corresponding services (see [`scripts/services/start_training_model.sh`](../scripts/services/start_training_model.sh)).
 
 The instance scope here is limited to TCR, SSR, RSR, and EFS with its two
 related variants:

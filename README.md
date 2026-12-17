@@ -1,63 +1,76 @@
 # LLM-KnowledgeArena
 
-This repository contains a unified experiment entry point for the benchmark and method combinations listed by `run.py`. Use `python run.py --list` as the source of truth for currently registered combinations. A script or configuration file that exists in the repository is not necessarily a supported `run.py` route.
+A unified benchmarking framework for evaluating RAG, agentic RAG, and LLM memory methods across document-QA and long-term conversational benchmarks through a single entry point (`run.py`).
 
-## Repository layout
+## Repository Structure
 
 ```text
 .
-├── run.py                       # unified CLI: list, inspect, dry-run, execute
+├── run.py                  # Unified CLI entry point
+├── pyproject.toml          # Package metadata and tool configuration
 ├── configs/
-│   ├── datasets/                # benchmark locations and sample/split settings
-│   ├── experiments/             # method × benchmark experiment settings
-│   ├── methods/                 # method defaults
-│   ├── models/                  # LLM and embedding model defaults
-│   ├── retrievers/              # retrieval settings
-│   ├── user.example.yaml        # editable machine-specific settings template
-│   └── user.yaml                # local settings; ignored by git
+│   ├── datasets/           # Benchmark definitions and sample splits
+│   ├── experiments/        # Method × benchmark experiment configs
+│   ├── methods/            # Method default configs
+│   ├── models/             # LLM and embedding model configs
+│   ├── retrievers/         # Retriever configs
+│   └── user.example.yaml   # Template for local paths, devices, and endpoints
+├── envs/                   # Per-method environment setup guide and lock files
+├── prompts/                # Shared prompt templates (e.g., GraphRAG)
 ├── scripts/
-│   ├── runners/                 # shared execution and configuration helpers
-│   ├── eval/                    # prediction scoring and evaluation utilities
-│   ├── data/                    # data preparation helpers
-│   └── services/                # example model/service startup scripts
-├── src/ragbench/
-│   ├── methods/<method>/        # method implementations and dedicated runners
-│   ├── data/                    # benchmark loaders
-│   └── pipelines/               # shared benchmark execution
-├── third_party/                 # pinned or vendored upstream code
-├── docs/                        # runner, configuration, services, and evaluation guides
-└── envs/                        # method-specific environment notes and files
+│   ├── data/               # Dataset conversion helpers
+│   ├── eval/               # Lexical, semantic, and LLM-judge evaluation scripts
+│   ├── runners/            # Shared execution helpers
+│   └── services/           # Example local LLM and embedding server scripts
+├── src/ragbench/           # Core framework, methods, data loaders, and pipelines
+├── third_party/            # Pinned or vendored upstream repositories
+└── docs/                   # Detailed usage, services, and evaluation guides
 ```
 
-## Configure and run an experiment
+## Supported Benchmarks & Methods
 
-The usual run needs two YAML inputs: the selected experiment YAML, which sets method and benchmark parameters, and `configs/user.yaml`, which supplies machine-specific paths, devices, model endpoints, caches, and checkpoints. Dataset, model, and method defaults referenced by the experiment are also loaded by the framework. See [`docs/portability_and_services.md`](docs/portability_and_services.md) for the override rules.
+- **Document QA (6):** `hotpotqa`, `nq_rear`, `twowikimultihopqa`, `graphrag_bench_medical`, `graphrag_bench_novel`, `msrs_story`
+- **Conversational Memory (2):** `locomo`, `mab_lme`
+- **Methods (32):**
+  - *Classic & Iterative RAG:* `naive_rag`, `rerank_rag`, `subquery_rag`, `adaptive_rag`, `rat`
+  - *Structured / Tree / Graph RAG:* `raptor`, `graphrag`
+  - *Agentic & Training-Based RAG:* `drag`, `instructrag`, `reasonrag`, `stepsearch`, `search_r1`
+  - *Memory Systems:* `mem0`, `mem0_g`, `amem`, `magma`, `memory_r2`, `memorybank`, `memochat`, `memoryos`, `memgpt`, `zep`
+  - *Controlled Variants / Instances:* `tcr`, `tcr_amem_prompt`, `tcr_no_link`, `tcr_no_link_per_query`, `ssr`, `rsr`, `rsr_truncate`, `ir_pr`, `ir_fr`, `efs`
 
-Create the local settings file once, then fill in paths and devices for your machine:
+## Installation
+
+### Requirements
+
+- Python 3.10–3.12 (each method group uses an isolated `uv` virtual environment)
+- An OpenAI-compatible LLM endpoint (e.g., vLLM; see `scripts/services/`)
+- Neo4j (for `mem0_g` and `zep`)
+- PostgreSQL with `pgvector` and Letta server (for `memgpt`)
+
+### Setup
+
+Clone the repository with submodules (required for third-party memory methods):
+
+```bash
+git clone --recursive <repo-url>
+cd LLM-KnowledgeArena
+```
+
+Follow [`envs/README.md`](envs/README.md) to create the virtual environment for the method(s) you want to run, download required models/resources, and start any external services.
+
+## Configuration
+
+Copy the local machine template and fill in your dataset paths, model paths, devices, and service endpoints:
 
 ```bash
 cp configs/user.example.yaml configs/user.yaml
 ```
 
-List supported combinations, inspect the merged configuration, then preview the command:
+See [`docs/portability_and_services.md`](docs/portability_and_services.md) for all available fields and override rules.
 
-```bash
-python run.py --list
-python run.py --method naive_rag --benchmark twowikimultihopqa --show-config
-python run.py --method naive_rag --benchmark twowikimultihopqa --dry-run
-```
+### Preparing `mab_lme`
 
-After confirming the endpoint and required services are available, execute the run:
-
-```bash
-python run.py --method naive_rag --benchmark twowikimultihopqa
-```
-
-Use the benchmark and method names printed by `--list`. The CLI also accepts `--user-config PATH` if the local settings file lives elsewhere. `--show-config` prints the resolved settings and command without running inference; `--dry-run` previews execution without launching the runner.
-
-## Prepare MAB-LME
-
-MAB-LME uses the MemoryAgentBench LongMemEval-S subset in JSONL format. If you already have the converted JSONL, configure its path in `configs/user.yaml`. Otherwise, use a Python environment with Hugging Face `datasets` installed to convert a locally saved MemoryAgentBench dataset (a `datasets.Dataset` saved with `save_to_disk`):
+If you do not already have the `mab_lme` (MemoryAgentBench LongMemEval-S) JSONL file, convert a locally saved MemoryAgentBench `datasets.Dataset` with:
 
 ```bash
 python scripts/data/convert_memoryagentbench_longmemeval_s.py \
@@ -65,25 +78,34 @@ python scripts/data/convert_memoryagentbench_longmemeval_s.py \
   --output /path/to/MemoryAgentBench/data/longmemeval_s.jsonl
 ```
 
-The converter selects records whose source is `longmemeval_s*`. Set `datasets.mab_lme.path` in `configs/user.yaml` to the output path; see `configs/user.example.yaml` for the complete settings.
+Then set `datasets.mab_lme.path` in `configs/user.yaml`.
 
-## Models, environments, and external services
+## Quick Start
 
-`run.py` does not start model servers or databases. Configure the LLM endpoint in `configs/user.yaml`, start it separately, and then run the experiment. Scripts in [`scripts/services/`](scripts/services/) are examples for launching local model servers; their paths, devices, and ports may need adjustment. Method-specific requirements, including Docker and database services, are documented in [`envs/README.md`](envs/README.md) and [`docs/portability_and_services.md`](docs/portability_and_services.md).
+Start your LLM endpoint (and any method-specific service such as Neo4j or the embedding server), then run using the corresponding method's virtual environment:
 
-The Python package supports Python 3.11. For a basic environment, see `envs/README.md` and `pyproject.toml`; methods with conflicting or specialized dependencies have separate environment instructions. Reranking methods require the configured CrossEncoder model to be available. Keep dataset, model, cache, and checkpoint paths in YAML rather than editing runner source files.
+```bash
+python run.py --method <method> --benchmark <benchmark>
+```
 
-## Outputs
+Example:
 
-Runs write predictions, metrics, logs, and method-specific artifacts to the configured output location. The example currently defaults to `./results`, which is a local runtime directory ignored by git; set `paths.output_dir` in `configs/user.yaml` to store outputs elsewhere. No `results/` files are tracked in this repository. For LLM-judge evaluation protocols, lexical re-scoring scripts, and the common trace/metrics schema, see [`docs/evaluation.md`](docs/evaluation.md).
+```bash
+.venv-raptor/bin/python run.py --method naive_rag --benchmark twowikimultihopqa
+```
 
-## Runner organization
+- List all supported combinations: `python run.py --list`
+- Use a custom local config path: pass `--user-config /path/to/user.yaml`
 
-Method implementations and dedicated entry points live under `src/ragbench/methods/<method>/`; legacy top-level `scripts/run_*.py` files have been removed and are no longer maintained as compatibility entry points. RAG document-QA entries (classic RAG, DRAG, GraphRAG, RAPTOR, RAT, ReasonRAG, Search-R1, and StepSearch) load benchmark samples via `ragbench.data.benchmark` and execute directly through shared pipelines in `ragbench.pipelines`. Memory methods and instance variants on document-QA benchmarks (e.g., `amem`, `mem0`, `memorybank`, `ssr`, `rsr`) continue to use `scripts/runners/run_document_qa_memory.py`, while Zep retains its dedicated asynchronous runner.
+For optional flags (such as `--config`, `--n-samples`, `--show-config`, `--dry-run`, `--fresh-memory`), see [`docs/unified_runner.md`](docs/unified_runner.md).
+
+## Outputs & Evaluation
+
+Predictions, metrics, traces, and method artifacts are written to `paths.output_dir` (defaults to `./results`). For lexical, semantic, and LLM-judge evaluation scripts and output schemas, see [`docs/evaluation.md`](docs/evaluation.md).
 
 ## Documentation
 
-- [`docs/unified_runner.md`](docs/unified_runner.md): supported `run.py` routes and configuration resolution.
-- [`docs/portability_and_services.md`](docs/portability_and_services.md): `configs/user.yaml` fields and external model/database services.
-- [`docs/evaluation.md`](docs/evaluation.md): LLM-judge protocols, lexical re-scoring, and trace/metrics schema.
-- [`envs/README.md`](envs/README.md): Python virtual environments and method-specific dependencies.
+- [`envs/README.md`](envs/README.md): Virtual environment setup, version lock files, and model/resource preparation.
+- [`docs/unified_runner.md`](docs/unified_runner.md): Supported `run.py` options and benchmark/method notes.
+- [`docs/portability_and_services.md`](docs/portability_and_services.md): `configs/user.yaml` fields and external service setup.
+- [`docs/evaluation.md`](docs/evaluation.md): Lexical, semantic, and LLM-judge evaluation protocols and trace/metrics schema.
