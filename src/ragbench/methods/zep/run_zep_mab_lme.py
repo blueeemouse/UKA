@@ -1,7 +1,7 @@
 """Run Zep (Graphiti) on LongMemEval.
 
 Usage:
-    .venv-zep/bin/python scripts/run_zep_longmemeval.py \
+    .venv-zep/bin/python src/ragbench/methods/zep/run_zep_mab_lme.py \
         --config configs/experiments/zep_longmemeval_sample100.yaml
 """
 
@@ -29,12 +29,12 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
 try:
     from _machine_config import apply_machine_overrides
 except ModuleNotFoundError:
-    from scripts._machine_config import apply_machine_overrides
+    from scripts.runners._machine_config import apply_machine_overrides
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from _conversation_dataset import load_conversation_samples
+from ragbench.data.conversation_dataset import load_conversation_samples
 
 
 def _load_yaml(path: str | Path) -> dict[str, Any]:

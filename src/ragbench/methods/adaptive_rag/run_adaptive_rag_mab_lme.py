@@ -1,7 +1,7 @@
 """Run Adaptive RAG on LongMemEval from a lightweight experiment YAML.
 
 Example:
-    python3 scripts/run_adaptive_rag_longmemeval.py \
+    python3 src/ragbench/methods/adaptive_rag/run_adaptive_rag_mab_lme.py \
         --config configs/experiments/adaptive_rag_longmemeval.yaml
 """
 
@@ -28,12 +28,12 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
 try:
     from _machine_config import apply_machine_overrides
 except ModuleNotFoundError:
-    from scripts._machine_config import apply_machine_overrides
+    from scripts.runners._machine_config import apply_machine_overrides
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from _conversation_dataset import load_conversation_samples
+from ragbench.data.conversation_dataset import load_conversation_samples
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.methods.adaptive_rag.adaptive_rag import AdaptiveRAG, AdaptiveRAGConfig
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark

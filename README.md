@@ -16,10 +16,9 @@ This repository contains a unified experiment entry point for the benchmark and 
 │   ├── user.example.yaml        # editable machine-specific settings template
 │   └── user.yaml                # local settings; ignored by git
 ├── scripts/
-│   ├── run_*.py                 # shared runners and compatibility entry points
-│   ├── _*.py                    # shared runner/config helpers
-│   ├── eval_*.py                # prediction scoring and evaluation utilities
-│   ├── prepare_data/            # data preparation helpers
+│   ├── runners/                 # shared execution and configuration helpers
+│   ├── eval/                    # prediction scoring and evaluation utilities
+│   ├── data/                    # data preparation helpers
 │   └── services/                # example model/service startup scripts
 ├── src/ragbench/
 │   ├── methods/<method>/        # method implementations and dedicated runners
@@ -56,6 +55,18 @@ python run.py --method naive_rag --benchmark twowikimultihopqa
 
 Use the benchmark and method names printed by `--list`. The CLI also accepts `--user-config PATH` if the local settings file lives elsewhere. `--show-config` prints the resolved settings and command without running inference; `--dry-run` previews execution without launching the runner.
 
+## Prepare MAB-LME
+
+MAB-LME uses the MemoryAgentBench LongMemEval-S subset in JSONL format. If you already have the converted JSONL, configure its path in `configs/user.yaml`. Otherwise, use a Python environment with Hugging Face `datasets` installed to convert a locally saved MemoryAgentBench dataset (a `datasets.Dataset` saved with `save_to_disk`):
+
+```bash
+python scripts/data/convert_memoryagentbench_longmemeval_s.py \
+  --input /path/to/saved_memoryagentbench_dataset \
+  --output /path/to/MemoryAgentBench/data/longmemeval_s.jsonl
+```
+
+The converter selects records whose source is `longmemeval_s*`. Set `datasets.mab_lme.path` in `configs/user.yaml` to the output path; see `configs/user.example.yaml` for the complete settings.
+
 ## Models, environments, and external services
 
 `run.py` does not start model servers or databases. Configure the LLM endpoint in `configs/user.yaml`, start it separately, and then run the experiment. Scripts in [`scripts/services/`](scripts/services/) are examples for launching local model servers; their paths, devices, and ports may need adjustment. Method-specific requirements, including Docker and database services, are documented in [`envs/README.md`](envs/README.md) and [`docs/portability_and_services.md`](docs/portability_and_services.md).
@@ -68,7 +79,7 @@ Runs write predictions, metrics, logs, and method-specific artifacts to the conf
 
 ## Runner organization
 
-Method implementations and dedicated runners are grouped under `src/ragbench/methods/<method>/`. Document-QA entries call shared execution components in `scripts/run_rag.py` or `scripts/run_document_qa_memory.py`; older script entry points remain available. MAGMA and Memory-R2 are registered for LoCoMo, MAB-LME and the six document-QA benchmarks.
+Method implementations and dedicated runners are grouped under `src/ragbench/methods/<method>/`. Document-QA entries call shared components in `ragbench.pipelines` or `scripts/runners/run_document_qa_memory.py`. MAGMA and Memory-R2 are registered for LoCoMo, MAB-LME and the six document-QA benchmarks.
 
 ## Documentation
 

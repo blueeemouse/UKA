@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import yaml
-from scripts._machine_config import apply_machine_overrides
+from scripts.runners._machine_config import apply_machine_overrides
 
 ROOT = Path(__file__).resolve().parent
 
@@ -35,7 +35,7 @@ for method in ("naive_rag", "rerank_rag", "subquery_rag", "adaptive_rag"):
     RUNS[(method, "mab_lme")] = (f"run_{method}_mab_lme.py", f"{method}_mab_lme.yaml")
     for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
                       "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
-        RUNS[(method, benchmark)] = ("run_rag.py", f"{method}_docqa.yaml")
+        RUNS[(method, benchmark)] = ("classic_rag_docqa", f"{method}_docqa.yaml")
 
 # These methods have main-table records for all eight benchmarks. Their
 # lifecycle is distinct from dense retrieval: DRAG and RAT are iterative,
@@ -284,7 +284,7 @@ _DOCQA_FAMILIES = {
 for _pair, (_runner, _config) in list(RUNS.items()):
     if _runner == "run_document_qa_memory.py":
         RUNS[_pair] = (f"src/ragbench/methods/{_DOCQA_FAMILIES[_pair[0]]}/run_{_DOCQA_FAMILIES[_pair[0]]}_doc_qa.py", _config)
-    elif _runner == "run_rag.py":
+    elif _runner == "classic_rag_docqa":
         RUNS[_pair] = (f"src/ragbench/methods/{_pair[0]}/run_{_pair[0]}_doc_qa.py", _config)
 
 

@@ -398,6 +398,7 @@ async def async_run_document_qa_global(
     *,
     corpus_scope: str = "subset",
     prepare_only: bool = False,
+    long_form_reference_policy: str = "first",
 ):
     """Run Zep with one Graphiti corpus for all questions in a subset.
 
@@ -410,7 +411,7 @@ async def async_run_document_qa_global(
     from graphiti_core.nodes import EpisodeType
     from openai import AsyncOpenAI
     from ragbench.metrics.em_f1 import aggregate, best_score
-    from ragbench.pipelines.run_document_qa_global import _long_form_metrics
+    from ragbench.metrics.long_form import long_form_metrics
 
     prepare_only = prepare_only or bool(method_config.get("prepare_only", False))
 
@@ -734,7 +735,7 @@ async def async_run_document_qa_global(
         "graph_reused": loaded_state is not None,
         "qa": aggregate(em_scores, f1_scores),
     }
-    metrics.update(_long_form_metrics(rows))
+    metrics.update(long_form_metrics(rows, reference_policy=long_form_reference_policy))
     (output_dir / "metrics" / f"{run_id}.json").write_text(
         json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8"
     )

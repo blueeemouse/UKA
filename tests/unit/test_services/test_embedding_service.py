@@ -3,7 +3,7 @@ import pytest
 
 pytest.importorskip('fastapi')
 pytest.importorskip('sentence_transformers')
-from scripts.serve_openai_embeddings import EmbeddingRequest, build_app
+from scripts.services.serve_openai_embeddings import EmbeddingRequest, build_app
 
 
 def test_service_exposes_models_health_and_embeddings():

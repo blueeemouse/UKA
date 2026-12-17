@@ -1,7 +1,7 @@
 """Run MemoryBank on LongMemEval from a lightweight experiment YAML.
 
 Example:
-    .venv-mem0/bin/python scripts/run_memorybank_longmemeval.py \
+    .venv-mem0/bin/python src/ragbench/methods/memorybank/run_memorybank_mab_lme.py \
         --config configs/experiments/memorybank_longmemeval_demo.yaml
 """
 
@@ -29,7 +29,7 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
 try:
     from _machine_config import apply_machine_overrides
 except ModuleNotFoundError:
-    from scripts._machine_config import apply_machine_overrides
+    from scripts.runners._machine_config import apply_machine_overrides
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
@@ -37,7 +37,7 @@ if str(SRC) not in sys.path:
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.methods.memorybank.memorybank import MemoryBankConfig, MemoryBankMemoryMethod
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
-from _conversation_dataset import load_conversation_samples
+from ragbench.data.conversation_dataset import load_conversation_samples
 from ragbench.pipelines.prepare_tracking import prepare_with_metadata
 
 

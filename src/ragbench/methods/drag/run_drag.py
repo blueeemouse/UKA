@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import argparse
 import sys
 import urllib.request
 from pathlib import Path
@@ -117,8 +118,59 @@ def prepare(method, benchmark, model):
 
 
 def main(argv=None):
-    from scripts._benchmark_runner import main as run_benchmark
-    return run_benchmark("drag", build, select_model=select_model, prepare=prepare, argv=argv)
+    from ragbench.data.benchmark import BENCHMARK_CONFIGS, SHARED_CORPORA, load_benchmark_samples
+    from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
+    from ragbench.pipelines.run_method import run_method
+    from scripts.runners._machine_config import load_config_yaml
+
+    parser = argparse.ArgumentParser(description="Run DRAG on a benchmark.")
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--dataset-config", type=Path)
+    parser.add_argument("--method", choices=("drag",), default="drag")
+    parser.add_argument("--benchmark", choices=sorted(BENCHMARK_CONFIGS), required=True)
+    parser.add_argument("--n-samples", type=int)
+    parser.add_argument("--llm-model")
+    parser.add_argument("--llm-base-url")
+    parser.add_argument("--embed-model")
+    parser.add_argument("--device")
+    parser.add_argument("--drag-embedding-url")
+    parser.add_argument("--output-dir")
+    parser.add_argument("--run-id")
+    args = parser.parse_args(argv)
+
+    config = load_config_yaml(args.config.resolve(), ROOT)
+    model = args.llm_model or select_model(args.benchmark, config)
+    base_url = args.llm_base_url or config["llm"]["base_url"]
+    if args.embed_model:
+        config["embedding"]["model_name_or_path"] = args.embed_model
+    if args.device:
+        config["embedding"]["device"] = args.device
+    if args.drag_embedding_url:
+        config["drag"]["embedding_url"] = args.drag_embedding_url
+    dataset_path = args.dataset_config or ROOT / "configs" / "datasets" / BENCHMARK_CONFIGS[args.benchmark]
+    dataset = load_config_yaml(dataset_path, ROOT)
+    msrs = config.get("msrs_story") or {}
+    samples = load_benchmark_samples(
+        args.benchmark, dataset, args.n_samples, chunk_msrs=True,
+        chunk_chars=int(msrs.get("chunk_chars", 1800)),
+        chunk_overlap_chars=int(msrs.get("chunk_overlap_chars", 200)),
+    )
+    if not samples:
+        raise ValueError(f"No samples loaded for {args.benchmark}")
+    shared = args.benchmark in SHARED_CORPORA
+    method = build(args.benchmark, config, model, base_url, shared)
+    prepare(method, args.benchmark, model)
+    run_id = args.run_id or f"drag__{args.benchmark}__{Path(model).name}__n{len(samples)}__unified"
+    output = Path(args.output_dir or config.get("output_dir") or ROOT / "results")
+    print(f"Method=drag; benchmark={args.benchmark}; samples={len(samples)}; "
+          f"scope={'shared' if shared else 'sample-local'}; model={model}; run_id={run_id}")
+    if args.benchmark in {"locomo", "mab_lme"}:
+        run_memory_benchmark(method, samples, output_dir=output, run_id=run_id,
+                             save_traces=True, progress=True)
+    else:
+        run_method(method, samples, output, run_id, save_traces=True, judge_llm=None,
+                   long_form_reference_policy="best_rouge_l" if args.benchmark == "msrs_story" else None)
+    return 0
 
 
 if __name__ == "__main__":

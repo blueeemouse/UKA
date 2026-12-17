@@ -11,9 +11,9 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 sys.path[:0] = [str(ROOT / 'src'), str(ROOT)]
-from scripts._benchmark_runner import _load_samples
+from ragbench.data.benchmark import BENCHMARK_CONFIGS, load_benchmark_samples
 from ragbench.pipelines.run_method import run_method
-from scripts._machine_config import apply_machine_overrides
+from scripts.runners._machine_config import apply_machine_overrides, load_config_yaml
 
 VARIANTS = ('baseline', 'i05', 'i06', 'i07')
 DATASETS = {
@@ -39,8 +39,9 @@ def load(dataset, paths, n_samples=None):
                  if paths.get(key)}
     if dataset == '2wikimultihopqa' and paths.get('twowiki_root'):
         overrides['path'] = str(Path(paths['twowiki_root']) / 'dev.parquet')
-    return _load_samples(benchmark, n_samples, dataset_overrides=overrides,
-                         question_level=True, chunk_msrs=True)
+    payload = load_config_yaml(ROOT / "configs" / "datasets" / BENCHMARK_CONFIGS[benchmark], ROOT)
+    return load_benchmark_samples(benchmark, payload, n_samples, dataset_overrides=overrides,
+                                  question_level=True, chunk_msrs=True)
 
 
 def main(argv=None, *, selected_instance=None, method_factory=None):
@@ -92,7 +93,9 @@ def main(argv=None, *, selected_instance=None, method_factory=None):
                 **tokenizer_options,
             )
             run_id = f'instructrag_{variant}__{ds}'
-            metrics = run_method(method, rows, a.output_dir, run_id)
+            policy = ('best_rouge_l' if ds == 'msrs-story' else
+                      'first' if ds.startswith('graphrag-bench-') else None)
+            metrics = run_method(method, rows, a.output_dir, run_id, long_form_reference_policy=policy)
             predictions = [json.loads(line) for line in
                            (a.output_dir / 'predictions' / f'{run_id}.jsonl').read_text().splitlines() if line.strip()]
             errors = sum(bool(row.get('error')) for row in predictions)

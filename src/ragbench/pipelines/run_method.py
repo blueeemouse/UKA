@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from tqdm import tqdm
 
@@ -14,6 +14,7 @@ from ..core.types import Document, Sample
 from ..llm.base import LLMClient
 from ..metrics.em_f1 import aggregate, best_score
 from ..metrics.llm_as_judge import llm_as_a_judge
+from ..metrics.long_form import long_form_metrics
 from ._serialization import json_default as _json_default
 
 
@@ -35,6 +36,8 @@ def run_method(
     save_traces: bool = True,
     progress: bool = True,
     judge_llm: LLMClient | None = None,
+    prepare_shared: Callable[[RAGMethod, Sample], None] | None = None,
+    long_form_reference_policy: str | None = None,
 ) -> dict[str, Any]:
     """Prepare each sample, answer its question, score and persist outputs.
 
@@ -60,14 +63,18 @@ def run_method(
     prompt_toks_total = 0
     completion_toks_total = 0
     n_seen = 0
+    prediction_rows: list[dict[str, Any]] = []
 
     samples_list = list(samples)  # materialize once for the progress bar
+    if prepare_shared is not None and samples_list:
+        prepare_shared(method, samples_list[0])
     iterator = tqdm(samples_list, desc=run_id, disable=not progress)
 
     t0 = time.perf_counter()
     with pred_path.open("w") as fpred, trace_path.open("w") as ftrace:
         for sample in iterator:
-            method.prepare_sample(sample)
+            if prepare_shared is None:
+                method.prepare_sample(sample)
             query = sample.to_query()
             try:
                 answer, trace = method.answer(query)
@@ -117,6 +124,8 @@ def run_method(
                 "error": error,
                 "judge_error": judge_error,
             }
+            if long_form_reference_policy is not None:
+                prediction_rows.append(pred_record)
             fpred.write(json.dumps(pred_record, ensure_ascii=False) + "\n")
             fpred.flush()
 
@@ -157,5 +166,7 @@ def run_method(
                 "llm_as_a_judge_completion_tokens_total": judge_completion_toks_total,
             }
         )
+    if long_form_reference_policy is not None:
+        metrics.update(long_form_metrics(prediction_rows, reference_policy=long_form_reference_policy))
     metric_path.write_text(json.dumps(metrics, indent=2))
     return metrics

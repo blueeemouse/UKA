@@ -1,7 +1,7 @@
 """Run MemGPT/Letta on LOCOMO from a lightweight experiment YAML.
 
 Example:
-    .venv-letta/bin/python scripts/run_memgpt_letta_locomo.py \
+    .venv-letta/bin/python src/ragbench/methods/memgpt/run_memgpt_locomo.py \
         --config configs/experiments/memgpt_letta_locomo_demo.yaml
 """
 
@@ -28,7 +28,7 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
 try:
     from _machine_config import apply_machine_overrides
 except ModuleNotFoundError:
-    from scripts._machine_config import apply_machine_overrides
+    from scripts.runners._machine_config import apply_machine_overrides
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))

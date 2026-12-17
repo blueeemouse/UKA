@@ -279,7 +279,7 @@ embedding_base_url: 本地 OpenAI-compatible embedding API，例如 http://local
 
 ```bash
 EMBEDDING_MODEL="${EMBEDDING_MODEL:-./models/all-MiniLM-L6-v2}"
-.venv-letta/bin/python scripts/serve_openai_embeddings.py \
+.venv-letta/bin/python scripts/services/serve_openai_embeddings.py \
   --model "$EMBEDDING_MODEL" \
   --host 127.0.0.1 \
   --port 7999

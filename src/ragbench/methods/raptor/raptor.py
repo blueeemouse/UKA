@@ -32,11 +32,8 @@ DEFAULT_TIKTOKEN_CACHE = f"{DEFAULT_RAPTOR_CACHE_ROOT}/tiktoken"
 DEFAULT_TREE_CACHE = f"{DEFAULT_RAPTOR_CACHE_ROOT}/trees"
 LOGGER = logging.getLogger(__name__)
 
-SUMMARY_SYSTEM = "You summarize evidence for question answering."
-SUMMARY_TEMPLATE = (
-    "Write a concise factual summary preserving names, dates, entities, and relationships.\n\n"
-    "Context:\n{context}"
-)
+SUMMARY_SYSTEM = "You are a helpful assistant."
+SUMMARY_TEMPLATE = "Write a summary of the following, including as many key details as possible: {context}:"
 QA_SYSTEM = "Answer the question using only the provided context. Return the answer directly and keep it concise."
 QA_TEMPLATE = "Context:\n{context}\n\nQuestion: {question}\nAnswer:"
 
@@ -449,6 +446,8 @@ class RAPTOR(RAGMethod):
             "tree_top_k": self.config.tree_top_k,
             "random_seed": 42,
             "summary_max_tokens": self.config.summary_max_tokens,
+            "summary_system_prompt": SUMMARY_SYSTEM,
+            "summary_prompt_template": SUMMARY_TEMPLATE,
             "leaf_only": self.config.leaf_only,
         }
 

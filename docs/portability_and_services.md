@@ -94,7 +94,7 @@ GraphRAG, Zep and Letta can share the local OpenAI-compatible embedding service.
 Start it separately with a local SentenceTransformer model, for example:
 
 ```bash
-python scripts/serve_openai_embeddings.py --model /path/to/all-MiniLM-L6-v2 --host 127.0.0.1 --port 7999 --device cuda:0
+python scripts/services/serve_openai_embeddings.py --model /path/to/all-MiniLM-L6-v2 --host 127.0.0.1 --port 7999 --device cuda:0
 ```
 
 Set `services.graphrag_embedding_base_url` and

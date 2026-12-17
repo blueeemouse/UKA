@@ -1,7 +1,7 @@
 """Run Mem0 on LongMemEval from a lightweight experiment YAML.
 
 Example:
-    .venv-mem0/bin/python scripts/run_mem0_longmemeval.py \
+    .venv-mem0/bin/python src/ragbench/methods/mem0/run_mem0_mab_lme.py \
         --config configs/experiments/mem0_longmemeval_demo.yaml
 """
 
@@ -32,14 +32,14 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
 try:
     from _machine_config import apply_machine_overrides
 except ModuleNotFoundError:
-    from scripts._machine_config import apply_machine_overrides
+    from scripts.runners._machine_config import apply_machine_overrides
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from ragbench.llm.local_vllm import LocalVLLMClient
 from ragbench.pipelines.run_memory_benchmark import run_memory_benchmark
-from _conversation_dataset import load_conversation_samples
+from ragbench.data.conversation_dataset import load_conversation_samples
 
 
 def _load_yaml(path: str | Path) -> dict[str, Any]:

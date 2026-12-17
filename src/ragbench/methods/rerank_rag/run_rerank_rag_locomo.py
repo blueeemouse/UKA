@@ -1,7 +1,7 @@
 """Run Rerank RAG on LOCOMO from a lightweight experiment YAML.
 
 Example:
-    python3 scripts/run_rerank_rag_locomo.py \
+    python3 src/ragbench/methods/rerank_rag/run_rerank_rag_locomo.py \
         --config configs/experiments/rerank_rag_locomo.yaml
 """
 
@@ -28,7 +28,7 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
 try:
     from _machine_config import apply_machine_overrides
 except ModuleNotFoundError:
-    from scripts._machine_config import apply_machine_overrides
+    from scripts.runners._machine_config import apply_machine_overrides
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))

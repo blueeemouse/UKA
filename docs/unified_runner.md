@@ -16,11 +16,10 @@ itself. Runner options such as `--n-samples` and `--output-dir` pass through.
 Use the environment containing that method's dependencies.
 
 Method implementations and dedicated runners are grouped under
-`src/ragbench/methods/<method>/`. DRAG, GraphRAG, RAPTOR and RAT use
-`scripts/_benchmark_runner.py` for dataset loading and the existing benchmark
-pipelines. Classic RAG and memory document-QA routes select the method's
-`run_<method>_doc_qa.py` entry, which calls the shared `scripts/run_rag.py` or
-`scripts/run_document_qa_memory.py` execution component. StepSearch, Search-R1 and ReasonRAG use their own `run_<method>_doc_qa.py` for document QA and `run_<method>_memory.py` for conversation benchmarks. Zep retains its
+`src/ragbench/methods/<method>/`. DRAG, GraphRAG, RAPTOR, RAT and the
+classic RAG methods load benchmark data and call shared pipelines from their
+method entries. Memory document-QA routes select their method-specific entry
+and use `scripts/runners/run_document_qa_memory.py` where applicable. StepSearch, Search-R1 and ReasonRAG use their own `run_<method>_doc_qa.py` for document QA and `run_<method>_memory.py` for conversation benchmarks. Zep retains its
 dedicated asynchronous document-QA runner.
 Older script paths remain as compatibility entry points. Python imports use
 the method directories under `ragbench.methods`.
@@ -79,7 +78,7 @@ queue.
 
 ## Other registrations and known gaps
 
-MAGMA and Memory-R2 are registered for LOCOMO, MAB-LME and the six document-QA benchmarks. The conversation routes use their dedicated runners, and document QA uses the shared memory runner with method-specific configs. Memory-R2 requires its trained manager and answer-agent checkpoints and corresponding services (see [`scripts/services/start_memory_r2_vllm.sh`](../scripts/services/start_memory_r2_vllm.sh)).
+MAGMA and Memory-R2 are registered for LOCOMO, MAB-LME and the six document-QA benchmarks. The conversation routes use their dedicated runners, and document QA uses the shared memory runner with method-specific configs. Memory-R2 requires its trained manager and answer-agent checkpoints and corresponding services (see [`scripts/services/start_training_model.sh`](../scripts/services/start_training_model.sh)).
 
 The instance scope here is limited to TCR, SSR, RSR, and EFS with its two
 related variants:

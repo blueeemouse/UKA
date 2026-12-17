@@ -3,21 +3,25 @@ from pathlib import Path
 
 import yaml
 
-from scripts import _benchmark_runner, _machine_config
+from scripts.runners import _machine_config
+from ragbench.data import benchmark as benchmark_data
+from ragbench.methods.graphrag import run_graphrag
+from importlib import import_module
 from ragbench.core.types import Sample
 
 
 def test_graphrag_cli_passes_embedding_url_to_builder(monkeypatch, tmp_path):
     config = {'llm': {'model': 'fake', 'base_url': 'http://llm/v1'},
               'embedding': {'model_name_or_path': 'model'}, 'graphrag': {}}
-    monkeypatch.setattr(_benchmark_runner, '_yaml', lambda path: config)
-    monkeypatch.setattr(_benchmark_runner, '_load_samples', lambda *args, **kwargs: [Sample('q', 'q', ['a'])])
-    monkeypatch.setattr(_benchmark_runner, 'run_memory_benchmark', lambda *args, **kwargs: {})
+    monkeypatch.setattr(_machine_config, 'load_config_yaml', lambda *args: config)
+    monkeypatch.setattr(benchmark_data, 'load_benchmark_samples', lambda *args, **kwargs: [Sample('q', 'q', ['a'])])
+    monkeypatch.setattr(import_module('ragbench.pipelines.run_memory_benchmark'), 'run_memory_benchmark', lambda *args, **kwargs: {})
     captured = {}
     def build(benchmark, cfg, model, base_url, shared):
         captured.update(cfg['graphrag'])
         return object()
-    assert _benchmark_runner.main('graphrag', build, argv=[
+    monkeypatch.setattr(run_graphrag, 'build', build)
+    assert run_graphrag.main(argv=[
         '--config', 'fake.yaml', '--benchmark', 'locomo', '--output-dir', str(tmp_path),
         '--embedding-base-url', 'http://127.0.0.1:8123/v1',
     ]) == 0

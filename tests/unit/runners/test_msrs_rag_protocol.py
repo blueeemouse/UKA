@@ -46,16 +46,13 @@ def test_graphrag_selects_long_prompt_only_for_msrs(monkeypatch):
 
 
 def test_advanced_runner_chunks_msrs_shared_corpus(monkeypatch, tmp_path):
-    from scripts import _benchmark_runner
+    from ragbench.data.benchmark import load_benchmark_samples
     from ragbench.core.types import Sample
     from ragbench.data.loaders import msrs
 
     doc = Document('chapter', 'a' * 2000, title='chapter')
     samples = [Sample('q', 'question', ['answer'], context_docs=[doc])]
-    monkeypatch.setattr(_benchmark_runner, '_yaml', lambda path: {
-        'config': {'loader': 'msrs_story', 'root': str(tmp_path)}
-    })
     monkeypatch.setattr(msrs, 'load_msrs_story', lambda **kwargs: samples)
-    loaded = _benchmark_runner._load_samples('msrs_story', 1, chunk_msrs=True)
+    loaded = load_benchmark_samples('msrs_story', {'config': {'loader': 'msrs_story', 'root': str(tmp_path)}}, 1, chunk_msrs=True)
     assert len(loaded[0].context_docs) == 2
     assert all(len(chunk.text) <= 1800 for chunk in loaded[0].context_docs)

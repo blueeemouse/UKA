@@ -5,7 +5,7 @@ import yaml
 
 from ragbench.core.types import Answer, Sample, Trace
 from ragbench.methods.instructrag import instructrag_controlled
-from scripts import run_instructrag_instances
+from ragbench.methods.instructrag import run_instructrag as run_instructrag_instances
 
 
 def test_factory_maps_variants_and_does_not_require_other_variants(monkeypatch):
@@ -59,3 +59,32 @@ def test_one_instance_uses_shared_runner_and_writes_qa_outputs(tmp_path, monkeyp
     assert row['qid'] == 'q1' and row['prediction'] == 'Paris' and row['f1'] == 1.0
     summary = json.loads((output / 'suite_summary.json').read_text())
     assert len(summary) == 1 and summary[0]['n_errors'] == 0
+
+
+def test_long_form_metrics_cover_all_instances_and_benchmarks(tmp_path, monkeypatch):
+    class FakeMethod:
+        def prepare_sample(self, sample):
+            pass
+
+        def answer(self, query):
+            return Answer('correct summary'), Trace(raw_completion='correct summary')
+
+    sample = Sample('q1', 'Summarize', ['incorrect reference', 'correct summary'])
+    monkeypatch.setattr(run_instructrag_instances, 'load', lambda *args, **kwargs: [sample])
+    config = tmp_path / 'config.yaml'
+    config.write_text(yaml.safe_dump({'model': 'fake', 'instructrag_repo': 'fake',
+                                      'demos': 'fake', 'datasets': {}}))
+    output = tmp_path / 'output'
+    datasets = ['msrs-story', 'graphrag-bench-medical', 'graphrag-bench-novel']
+    run_instructrag_instances.main(['--config', str(config), '--datasets', *datasets,
+                                    '--output-dir', str(output)],
+                                   method_factory=lambda **kwargs: FakeMethod())
+    for dataset in datasets:
+        for variant in run_instructrag_instances.VARIANTS:
+            run_id = f'instructrag_{variant}__{dataset}'
+            metrics = json.loads((output / 'metrics' / f'{run_id}.json').read_text())
+            assert metrics['long_form_reference_policy'] == ('best_rouge_l' if dataset == 'msrs-story' else 'first')
+            assert metrics['long_form']['rouge_l'] == (1.0 if dataset == 'msrs-story' else 0.0)
+    summary = json.loads((output / 'suite_summary.json').read_text())
+    assert len(summary) == 12
+    assert all('long_form' in item['metrics'] for item in summary)

@@ -1,5 +1,5 @@
 # Copy this file, replace prediction paths, and pass it to
-# scripts/run_llm_judge_suite.py --manifest.
+# scripts/eval/run_llm_judge_suite.py --manifest.
 benchmarks:
   - benchmark: hotpotqa
     methods:
@@ -9,7 +9,6 @@ benchmarks:
         predictions: /path/to/memorybank_hotpotqa.jsonl
 
   - benchmark: mab_lme
-    mab_source: /path/to/longmemeval_s.jsonl
     methods:
       - name: letta
         predictions: /path/to/letta_mab_lme.jsonl
@@ -23,7 +22,6 @@ benchmarks:
 
   - benchmark: graphrag_bench_medical
     # Optional; omit to keep the official factuality_f1 protocol.
-    # judge_protocol: arag_llm_acc
     methods:
       - name: zep
         predictions: /path/to/zep_graphrag_medical.jsonl

@@ -1,7 +1,7 @@
 """Run MemoryBank on LOCOMO from a lightweight experiment YAML.
 
 Example:
-    .venv-mem0/bin/python scripts/run_memorybank_locomo.py \
+    .venv-mem0/bin/python src/ragbench/methods/memorybank/run_memorybank_locomo.py \
         --config configs/experiments/memorybank_locomo_demo.yaml
 """
 
@@ -29,7 +29,7 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
 try:
     from _machine_config import apply_machine_overrides
 except ModuleNotFoundError:
-    from scripts._machine_config import apply_machine_overrides
+    from scripts.runners._machine_config import apply_machine_overrides
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))

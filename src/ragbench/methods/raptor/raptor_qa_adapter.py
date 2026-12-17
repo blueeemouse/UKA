@@ -157,8 +157,6 @@ class RAPTORCachedQA(RAPTOR):
             source_qid = item.get("source_qid")
             if source_qid is not None:
                 self._qa_source_trees[str(source_qid)] = item
-        self._qa_tree_manifest_path = manifest_path
-
     def prepare_sample(self, sample: Any) -> None:
         import hashlib
         import json

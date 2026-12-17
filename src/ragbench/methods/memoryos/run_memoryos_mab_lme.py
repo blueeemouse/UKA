@@ -30,7 +30,7 @@ from run_amem_longmemeval import (
     _short_model_name,
     _write_resolved_config,
 )
-from _conversation_dataset import load_conversation_samples
+from ragbench.data.conversation_dataset import load_conversation_samples
 
 
 def _parse_args() -> argparse.Namespace:

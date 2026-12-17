@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 import run
-import scripts.run_document_qa_memory as shared
+import scripts.runners.run_document_qa_memory as shared
 from ragbench.core.method import RAGMethod
 from ragbench.core.types import Answer, Document, Sample, Trace
 import importlib

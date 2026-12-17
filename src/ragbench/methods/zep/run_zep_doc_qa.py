@@ -12,7 +12,7 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
 try:
     from _machine_config import apply_machine_overrides
 except ModuleNotFoundError:
-    from scripts._machine_config import apply_machine_overrides
+    from scripts.runners._machine_config import apply_machine_overrides
 sys.path.insert(0, str(ROOT / "src"))
 from ragbench.data.loaders.hotpotqa import load_hotpotqa
 from ragbench.data.loaders.graphrag_bench import load_graphrag_bench
@@ -246,6 +246,7 @@ def main():
                 run_id,
                 corpus_scope=scope,
                 prepare_only=args.prepare_only,
+                long_form_reference_policy=('best_rouge_l' if exp['dataset_name'] == 'msrs_story' else 'first'),
             )
         )
     else:

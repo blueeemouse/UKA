@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import run
-import scripts.run_document_qa_memory as memory_runner
+import scripts.runners.run_document_qa_memory as memory_runner
 from ragbench.core.types import Document, Sample
 
 

@@ -1,7 +1,7 @@
 """Run A-MEM on LOCOMO from a lightweight experiment YAML.
 
 Example:
-    .venv-amem/bin/python scripts/run_amem_locomo.py \
+    .venv-amem/bin/python src/ragbench/methods/amem/run_amem_locomo.py \
         --config configs/experiments/amem_locomo.yaml
 """
 
@@ -28,7 +28,7 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
 try:
     from _machine_config import apply_machine_overrides
 except ModuleNotFoundError:
-    from scripts._machine_config import apply_machine_overrides
+    from scripts.runners._machine_config import apply_machine_overrides
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))

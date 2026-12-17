@@ -16,7 +16,7 @@ def build_method(method_class, **kwargs):
 
 
 def main():
-    from scripts.run_document_qa_memory import main as run_benchmark
+    from scripts.runners.run_document_qa_memory import main as run_benchmark
     return run_benchmark(method_factory=build_method)
 
 

@@ -1,7 +1,7 @@
 """Run a conversation-memory method on LongMemEval or MAB-LME samples.
 
 Example:
-    .venv-amem/bin/python scripts/run_amem_longmemeval.py \
+    .venv-amem/bin/python src/ragbench/methods/amem/run_amem_mab_lme.py \
         --config configs/experiments/amem_longmemeval.yaml
 """
 
@@ -30,12 +30,12 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
 try:
     from _machine_config import apply_machine_overrides
 except ModuleNotFoundError:
-    from scripts._machine_config import apply_machine_overrides
+    from scripts.runners._machine_config import apply_machine_overrides
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from _conversation_dataset import load_conversation_samples  # noqa: E402
+from ragbench.data.conversation_dataset import load_conversation_samples  # noqa: E402
 from ragbench.llm.local_vllm import LocalVLLMClient  # noqa: E402
 from ragbench.methods.amem.amem import AMemConfig, AMemMemoryMethod  # noqa: E402
 from ragbench.pipelines.prepare_tracking import prepare_with_metadata  # noqa: E402

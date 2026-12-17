@@ -1,7 +1,7 @@
 """Run Zep (Graphiti) on LOCOMO.
 
 Usage:
-    .venv-zep/bin/python scripts/run_zep_locomo.py \
+    .venv-zep/bin/python src/ragbench/methods/zep/run_zep_locomo.py \
         --config configs/experiments/zep_locomo.yaml
 """
 
@@ -29,7 +29,7 @@ for _path in (ROOT, ROOT / "scripts", ROOT / "src"):
 try:
     from _machine_config import apply_machine_overrides
 except ModuleNotFoundError:
-    from scripts._machine_config import apply_machine_overrides
+    from scripts.runners._machine_config import apply_machine_overrides
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
