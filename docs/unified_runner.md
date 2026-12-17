@@ -150,11 +150,10 @@ hash. On MSRS-Story, RAT runs its original stages and then a 1024-token summary 
 step; the unified document-QA route uses top-3 consistently. The original
 HotpotQA runner used top-3 while the general benchmark runner defaulted to
 top-5; this unified setting intentionally removes that runner-dependent split.
-RAPTOR keeps the main-table `You are a helpful assistant.` system prompt and
-the short-answer question template; it does not inherit the four classic RAG
-no-guess prompt. If the manifest, entry or compatible
-tree is absent, RAPTOR checks its configured tree cache and builds the tree
-when that cache also misses. Missing-manifest builds key shared corpora by corpus
+RAPTOR uses the no-guess short-answer system prompt and the short-answer
+question template. MSRS-Story keeps its separate long-form prompt. If the
+manifest, entry or compatible tree is absent, RAPTOR checks its configured tree
+cache and builds the tree when that cache also misses. Missing-manifest builds key shared corpora by corpus
 content and question-local/conversation-local trees by sample. The four classic methods reuse one dense index for
 shared-corpus datasets, build per-question indexes for HotpotQA
 and 2Wiki, and Rerank loads a CrossEncoder. Each method executes its own strategy without historical prompt or context replay; Adaptive-RAG may intentionally choose its no-retrieval strategy for simple questions.

@@ -31,7 +31,12 @@ raptor:
   collapse_tree: true
   leaf_only: false
   preselect_top_docs: null
-  qa_system_prompt: You are a helpful assistant.
+  qa_system_prompt: >-
+    You are a precise question-answering assistant. Use ONLY the provided
+    context to answer. If the answer is a named entity, date, number, or short
+    phrase, reply with that span only (no extra words, no full sentences). Do not
+    guess. If the context is insufficient to support an answer, reply only with
+    "unknown".
   qa_prompt_template: 'using the folloing information {context}. Answer the following
     question in less than 5-7 words, if possible: {question}'
   msrs_story_qa_system_prompt: Write a coherent, evidence-grounded summary answering

@@ -34,7 +34,12 @@ LOGGER = logging.getLogger(__name__)
 
 SUMMARY_SYSTEM = "You are a helpful assistant."
 SUMMARY_TEMPLATE = "Write a summary of the following, including as many key details as possible: {context}:"
-QA_SYSTEM = "Answer the question using only the provided context. Return the answer directly and keep it concise."
+QA_SYSTEM = (
+    "You are a precise question-answering assistant. Use ONLY the provided "
+    "context to answer. If the answer is a named entity, date, number, or short "
+    "phrase, reply with that span only (no extra words, no full sentences). "
+    'Do not guess. If the context is insufficient to support an answer, reply only with "unknown".'
+)
 QA_TEMPLATE = "Context:\n{context}\n\nQuestion: {question}\nAnswer:"
 
 
