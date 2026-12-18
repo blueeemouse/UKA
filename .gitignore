@@ -162,3 +162,12 @@ workspaces/
 /RAG_Survey_and_Evaluation_Design.md
 skills/
 docs/repository_cleanup_questions.md
+code/results/
+code/workspaces/
+code/configs/user.yaml
+code/docs/repository_cleanup_questions.md
+code/docs/RAG_Survey_and_Evaluation_Design.md
+code/models/7b/*
+!code/models/7b/.gitkeep
+code/models/27b/*
+!code/models/27b/.gitkeep

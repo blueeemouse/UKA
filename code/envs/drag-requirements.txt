@@ -1,0 +1,36 @@
+# Standalone Python 3.12 requirements for DRAG (method: drag, plus utils/services/serve_drag_e5.py).
+# Versions are pinned from main branch's runs/drag_smoke_20260917/environment.txt,
+# configs/experiments/drag-smoke-requirements.txt, and the inherited anaconda base env
+# (datasets is pinned to 3.2.0 to remain compatible with pyarrow==19.0.1).
+# Install flashrag-dev==0.1.4.dev20250111 separately with `--no-deps`, then `--no-deps -e .`.
+
+# DRAG direct dependencies (from main .venv-drag).
+# Note: flashrag-dev==0.1.4.dev20250111 is installed separately with `--no-deps`
+# because its upstream metadata pins `spacy==3.6.1` (no Python 3.12 wheel) and
+# unused UI/serving extras (streamlit, fschat, chonkie).
+Levenshtein==0.26.1
+rapidfuzz==3.9.7
+transformers==4.48.0
+tokenizers==0.21.4
+huggingface-hub==0.36.2
+pyarrow==19.0.1
+
+# Runtime dependencies inherited from main anaconda base (Python 3.12.3)
+torch==2.12.0
+numpy==1.26.4
+openai==2.38.0
+pandas==2.2.2
+datasets==3.2.0
+PyYAML==6.0.1
+tqdm==4.66.5
+safetensors==0.7.0
+tiktoken==0.13.0
+pydantic==2.13.4
+httpx==0.28.1
+requests==2.34.2
+scipy==1.13.1
+scikit-learn==1.5.1
+tenacity==8.2.3
+nltk==3.9.1
+Jinja2==3.1.4
+beautifulsoup4==4.12.3

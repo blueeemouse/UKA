@@ -1,6 +1,0 @@
-name: longmemeval_s
-description: LongMemEval memory benchmark loaded from raw JSON.
-loader: ragbench.data.loaders.longmemeval:load_longmemeval
-config:
-  path: ./data/benchmark/LongMemEval/data/longmemeval_s_cleaned.json
-  n_samples: null
