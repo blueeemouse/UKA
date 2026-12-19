@@ -57,7 +57,7 @@ Follow [`code/envs/README.md`](code/envs/README.md) to create the virtual enviro
 
 ## Configuration
 
-Copy the local machine template and fill in your dataset paths, model paths, devices, and service endpoints:
+The eight benchmark datasets, including the converted MemoryAgentBench LongMemEval-S JSONL, are included under `code/benchmark`. From `code/`, copy the local machine template and configure your model paths, devices, and service endpoints:
 
 ```bash
 cp configs/user.example.yaml configs/user.yaml
@@ -72,7 +72,7 @@ Key fields in `configs/user.yaml` (ignored by Git):
 
 ### Preparing `mab_lme`
 
-If you do not already have the `mab_lme` (MemoryAgentBench LongMemEval-S) JSONL file, convert a locally saved MemoryAgentBench `datasets.Dataset` with:
+The converted `mab_lme` JSONL is included. To convert another locally saved MemoryAgentBench `datasets.Dataset`, use:
 
 ```bash
 python benchmark/convert_memoryagentbench_longmemeval_s.py \

@@ -82,6 +82,7 @@ def load_hotpotqa(
                 supporting_doc_ids=supporting,
                 context_docs=context_docs,
                 metadata={
+                    "dataset": "hotpotqa",
                     "type": str(row.get("type", "")),
                     "level": str(row.get("level", "")),
                 },
@@ -108,6 +109,7 @@ def iter_hotpotqa(
                     supporting_doc_ids=_supporting_titles(row["supporting_facts"]),
                     context_docs=_flatten_context(row["context"]),
                     metadata={
+                        "dataset": "hotpotqa",
                         "type": str(row.get("type", "")),
                         "level": str(row.get("level", "")),
                     },

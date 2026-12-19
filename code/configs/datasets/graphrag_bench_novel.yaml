@@ -2,7 +2,7 @@ name: graphrag_bench_novel
 description: GraphRAG-Bench novel subset with one shared corpus for all questions.
 config:
   loader: graphrag_bench
-  root: ./data/benchmark/GraphRAG-Bench
+  root: ./benchmark/GraphRAG-Bench
   subset: novel
   corpus_scope: shared
   n_samples: 1000

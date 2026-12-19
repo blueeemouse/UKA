@@ -2,7 +2,7 @@
 # run.py applies these values in memory; shared experiment YAMLs keep the
 # benchmark protocol.
 paths:
-  data_root: ./data/benchmark
+  data_root: ./benchmark
   model_root: ./models
   output_dir: ./results
   # Optional override, relative to data_root unless an absolute path is used.
