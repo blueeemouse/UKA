@@ -23,7 +23,7 @@ from utils.core.method import RAGMethod
 from utils.core.types import Answer, Document, Query, Sample, Trace
 from utils.llm.base import LLMClient, LLMResponse
 from utils.retrievers.dense import DenseRetriever
-from ..prepare_metadata import no_llm_prepare_metadata
+from ..common.prepare_metadata import no_llm_prepare_metadata
 
 
 BEGIN_REASONING_PROMPT = """You are an assistant for question answering with access to a retrieval tool. Upon receiving a question, your task is to:

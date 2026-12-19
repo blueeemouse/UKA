@@ -131,6 +131,7 @@ def main(argv=None):
     parser.add_argument("--n-samples", type=int)
     parser.add_argument("--llm-model")
     parser.add_argument("--llm-base-url")
+    parser.add_argument("--tokenizer-model")
     parser.add_argument("--embed-model")
     parser.add_argument("--device")
     parser.add_argument("--drag-embedding-url")
@@ -147,6 +148,8 @@ def main(argv=None):
         config["embedding"]["device"] = args.device
     if args.drag_embedding_url:
         config["drag"]["embedding_url"] = args.drag_embedding_url
+    if args.tokenizer_model:
+        config["drag"]["tokenizer_model"] = args.tokenizer_model
     dataset_path = args.dataset_config or ROOT / "configs" / "datasets" / BENCHMARK_CONFIGS[args.benchmark]
     dataset = load_config_yaml(dataset_path, ROOT)
     msrs = config.get("msrs_story") or {}
@@ -168,7 +171,9 @@ def main(argv=None):
         run_memory_benchmark(method, samples, output_dir=output, run_id=run_id,
                              save_traces=True, progress=True)
     else:
+        prepare_shared = (lambda m, s: m.prepare_sample(s)) if shared else None
         run_method(method, samples, output, run_id, save_traces=True, judge_llm=None,
+                   prepare_shared=prepare_shared,
                    long_form_reference_policy="best_rouge_l" if args.benchmark == "msrs_story" else None)
     return 0
 

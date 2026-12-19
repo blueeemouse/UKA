@@ -80,7 +80,9 @@ def main(argv=None):
         run_memory_benchmark(method, samples, output_dir=output, run_id=run_id,
                              save_traces=True, progress=True)
     else:
+        prepare_shared = (lambda m, s: m.prepare_sample(s)) if shared else None
         run_method(method, samples, output, run_id, save_traces=True, judge_llm=None,
+                   prepare_shared=prepare_shared,
                    long_form_reference_policy="best_rouge_l" if args.benchmark == "msrs_story" else None)
     return 0
 

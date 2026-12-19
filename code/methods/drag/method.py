@@ -133,6 +133,9 @@ class OfficialDRAG(RAGMethod):
     def answer(self, query):
         from flashrag.dataset.dataset import Item
 
+        started = time.perf_counter()
+        self.generator.calls = []
+        self.retriever.calls = []
         # Ground truth is deliberately not passed into the method.
         item = Item({"id": query.qid, "question": query.question})
         self.pipeline.run([item], do_eval=False)
@@ -144,7 +147,7 @@ class OfficialDRAG(RAGMethod):
         return Answer(item.pred), Trace(
             retrieved_docs=[d for d in self.sample.context_docs if d.doc_id in ids],
             raw_completion=item.pred, token_usage=usage,
-            latency_ms=(time.perf_counter() - self.started) * 1000,
+            latency_ms=(time.perf_counter() - started) * 1000,
             extra={"provenance": self.provenance, "official_output": item.output,
                    "generation_calls": self.generator.calls,
                    "retrieval_calls": self.retriever.calls},

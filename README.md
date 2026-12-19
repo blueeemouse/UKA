@@ -6,24 +6,22 @@ A unified benchmarking framework for evaluating RAG, agentic RAG, and LLM memory
 
 ```text
 .
-├── README.md                     # Top-level overview
+├── README.md                     # Top-level overview and usage guide
 ├── technical_report.pdf          # [Reserved] Technical report (placed at root)
 └── code/
     ├── run.py                    # Unified CLI entry point
-    ├── pyproject.toml            # Package metadata and tool configuration
+    ├── pyproject.toml            # Package metadata and editable install config
     ├── envs/                     # Per-method environment setup guide and lock files
     ├── benchmark/                # Dataset loaders and preparation helpers
     ├── methods/                  # Per-method implementations, runners, and vendored upstream `src/`
     │   ├── <method>/             # Method adapter and `run_*.py` entry points
-    │   │   └── src/              # Upstream source code (for methods with external source deps)
+    │   │   └── src/              # Vendored upstream source code (when required)
     │   └── common/               # Shared helpers across method families
     ├── configs/                  # Dataset, experiment, method, model, and user configs
     ├── utils/                    # Shared core types, LLM clients, retrievers, pipelines, metrics, runners, eval, services
-    ├── models/                   # Placeholder directory for local model weights (not committed)
-    │   ├── 7b/
-    │   └── 27b/
-    ├── docs/                     # Detailed usage, services, and evaluation guides
-    └── tests/                    # Unit and integration tests
+    └── models/                   # Placeholder directory for local model weights (not committed)
+        ├── 7b/
+        └── 27b/
 ```
 
 ## Supported Benchmarks & Methods
@@ -42,7 +40,7 @@ A unified benchmarking framework for evaluating RAG, agentic RAG, and LLM memory
 ### Requirements
 
 - Python 3.10–3.12 (each method group uses an isolated `uv` virtual environment)
-- An OpenAI-compatible LLM endpoint (e.g., vLLM; see `code/utils/services/`)
+- An OpenAI-compatible LLM endpoint (e.g., vLLM; launch helpers in `code/utils/services/`)
 - Neo4j (for `mem0_g` and `zep`)
 - PostgreSQL with `pgvector` and Letta server (for `memgpt`)
 
@@ -55,7 +53,7 @@ git clone https://github.com/blueeemouse/UKA.git
 cd UKA/code
 ```
 
-Upstream sources required by individual methods are placed directly inside `code/methods/<method>/src/`. Follow [`code/envs/README.md`](code/envs/README.md) to create the virtual environment for the method(s) you want to run, download required models/resources (e.g. under `code/models/7b` and `code/models/27b`), and start any external services.
+Follow [`code/envs/README.md`](code/envs/README.md) to create the virtual environment for the method(s) you want to run, download required models/resources (e.g., under `code/models/7b` and `code/models/27b`), and start any external services.
 
 ## Configuration
 
@@ -65,7 +63,12 @@ Copy the local machine template and fill in your dataset paths, model paths, dev
 cp configs/user.example.yaml configs/user.yaml
 ```
 
-See [`code/docs/portability_and_services.md`](code/docs/portability_and_services.md) for all available fields and override rules.
+Key fields in `configs/user.yaml` (ignored by Git):
+- `paths.data_root`, `paths.model_root`, `paths.output_dir`: base directories for benchmarks, models, and outputs.
+- `datasets.<name>`: per-benchmark path overrides (e.g., `twowikimultihopqa`, `nq_rear`, `locomo`, `mab_lme`).
+- `models.llm`, `models.memory_llm`, `models.embedding`, `models.reranker`: local model names or paths.
+- `services.llm_base_url`, `services.memory_llm_base_url`, `services.graphrag_embedding_base_url`, `services.config_overrides`: OpenAI-compatible LLM/embedding endpoints and Neo4j/Letta service URLs.
+- `devices.embedding`: device for local embedding models (e.g., `cuda` or `cpu`).
 
 ### Preparing `mab_lme`
 
@@ -81,7 +84,7 @@ Then set `datasets.mab_lme.path` in `configs/user.yaml`.
 
 ## Quick Start
 
-Start your LLM endpoint (and any method-specific service such as Neo4j or the embedding server), then run using the corresponding method's virtual environment:
+Start your LLM endpoint (and any method-specific service such as Neo4j, Letta, or the local embedding server under `code/utils/services/`), then run from `code/` using the corresponding method's virtual environment:
 
 ```bash
 python run.py --method <method> --benchmark <benchmark>
@@ -93,18 +96,28 @@ Example:
 .venv-raptor/bin/python run.py --method naive_rag --benchmark twowikimultihopqa
 ```
 
-- List all supported combinations: `python run.py --list`
-- Use a custom local config path: pass `--user-config /path/to/user.yaml`
-
-For optional flags (such as `--config`, `--n-samples`, `--show-config`, `--dry-run`, `--fresh-memory`), see [`code/docs/unified_runner.md`](code/docs/unified_runner.md).
+Common `run.py` options:
+- `--list`: list all supported `(method, benchmark)` routes.
+- `--dry-run`: print the resolved underlying command without executing it.
+- `--show-config`: print the merged experiment and `user.yaml` configuration.
+- `--user-config /path/to/user.yaml`: override the default `configs/user.yaml` path.
+- `--config /path/to/experiment.yaml`: override the default experiment config for the route.
+- Any extra flags (such as `--n-samples 50`, `--output-dir ...`, `--run-id ...`, `--device cuda`, `--fresh-memory`) are forwarded directly to the underlying method entry script.
 
 ## Outputs & Evaluation
 
-Predictions, metrics, traces, and method artifacts are written to `paths.output_dir` (defaults to `./results`). For lexical, semantic, and LLM-judge evaluation scripts and output schemas, see [`code/docs/evaluation.md`](code/docs/evaluation.md).
+Predictions (`predictions/*.jsonl`), traces (`traces/*.jsonl`), metrics (`metrics/*.json`), and run configs (`logs/*.config.json`) are written under `paths.output_dir` (defaults to `./results`).
 
-## Documentation
-
-- [`code/envs/README.md`](code/envs/README.md): Virtual environment setup, version lock files, and model/resource preparation.
-- [`code/docs/unified_runner.md`](code/docs/unified_runner.md): Supported `run.py` options and benchmark/method notes.
-- [`code/docs/portability_and_services.md`](code/docs/portability_and_services.md): `configs/user.yaml` fields and external service setup.
-- [`code/docs/evaluation.md`](code/docs/evaluation.md): Lexical, semantic, and LLM-judge evaluation protocols and trace/metrics schema.
+- **Document QA metrics**: standard SQuAD/HotpotQA EM & token F1 (`code/utils/metrics/em_f1.py`) and long-form ROUGE-L (`code/utils/metrics/long_form.py`, used for `msrs_story` and `graphrag_bench_*`) are computed automatically during each run.
+- **Memory benchmark EM / F1** (with optional LLM answer simplification):
+  ```bash
+  python utils/eval/eval_memory_predictions.py \
+    --benchmark locomo \
+    --predictions /path/to/predictions.jsonl \
+    --output-dir ./results \
+    --simplify --simplify-base-url http://127.0.0.1:8001/v1 --simplify-model /path/to/Qwen2.5-7B-Instruct
+  ```
+- **LLM-as-a-Judge**:
+  ```bash
+  python utils/eval/eval_llm_judge.py --help
+  ```

@@ -19,7 +19,7 @@ from utils.core.method import RAGMethod
 from utils.core.types import Answer, Document, Query, Sample, Trace
 from utils.llm.base import LLMClient
 from utils.retrievers.dense import DenseRetriever
-from ..prepare_metadata import no_llm_prepare_metadata
+from ..common.prepare_metadata import no_llm_prepare_metadata
 
 STEPSEARCH_QA_PROMPT = """## Background
 You are a deep AI research assistant with search tool
