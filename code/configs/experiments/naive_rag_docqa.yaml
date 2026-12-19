@@ -2,7 +2,7 @@ name: naive_rag_docqa
 description: Main-table Naive RAG settings for document-QA benchmarks.
 llm:
   base_url: http://127.0.0.1:8010/v1
-  default_model: ./models/Qwen2.5-7B
+  default_model: ./models/Qwen2.5-7B-Instruct
   hotpotqa_model: ./models/Qwen2.5-7B-Instruct
 embedder:
   model_name_or_path: ./models/all-MiniLM-L6-v2
