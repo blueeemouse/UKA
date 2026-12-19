@@ -17,11 +17,11 @@
 | 虚拟环境 | Python | 锁定文件 | 对应方法 | 来源分支 | 第三方源码 / 关键外部服务 |
 |---|---|---|---|---|---|
 | `.venv` | 3.11 | [`base-freeze.txt`](base-freeze.txt) | `reasonrag`, `stepsearch`, `search_r1`, `memory_r2`（及 `run.py` 调度、LLM-as-a-Judge） | `memory-benchmarks-schema` | 各自微调 checkpoint 需通过 `.venv-local-llm` 的 vLLM 服务暴露 |
-| `.venv-mem0` | 3.11 | [`mem0-docqa-freeze.txt`](mem0-docqa-freeze.txt) | `mem0`, `memorybank`, `ssr`, `rsr`, `rsr_truncate`, `memoryos` | `memory-benchmarks-schema` | `methods/mem0/src`（submodule）；`rsr` 需本地 `bge-reranker-v2-m3` |
-| `.venv-mem0_g` | 3.11 | [`mem0-g-docqa-freeze.txt`](mem0-g-docqa-freeze.txt) | `mem0_g` | `memory-benchmarks-schema` | `methods/mem0_g/src`（submodule）、Neo4j、支持 tool calling 的 LLM 服务 |
-| `.venv-amem` | 3.11 | [`amem-docqa-freeze.txt`](amem-docqa-freeze.txt) | `amem`, `magma`, `memochat`, `tcr`, `tcr_amem_prompt`, `tcr_no_link`, `tcr_no_link_per_query` | `memory-benchmarks-schema` | `methods/amem/src`、`methods/magma/src`（submodule）；PyTorch 为 CPU 版 |
-| `.venv-letta` | 3.11 | [`letta-freeze.txt`](letta-freeze.txt) | `memgpt` | `memory-benchmarks-schema` | `methods/memgpt/src`（submodule）、PostgreSQL+pgvector、Letta REST server、OpenAI-compatible embedding 服务、支持 tool calling 的 LLM 服务 |
-| `.venv-zep` | 3.12 | [`zep-freeze.txt`](zep-freeze.txt) | `zep` | `memory-benchmarks-schema` | `methods/zep/src`（submodule）、Neo4j、OpenAI-compatible embedding 服务 |
+| `.venv-mem0` | 3.11 | [`mem0-docqa-freeze.txt`](mem0-docqa-freeze.txt) | `mem0`, `memorybank`, `ssr`, `rsr`, `rsr_truncate`, `memoryos` | `memory-benchmarks-schema` | `methods/mem0/src`；`rsr` 需本地 `bge-reranker-v2-m3` |
+| `.venv-mem0_g` | 3.11 | [`mem0-g-docqa-freeze.txt`](mem0-g-docqa-freeze.txt) | `mem0_g` | `memory-benchmarks-schema` | `methods/mem0_g/src`、Neo4j、支持 tool calling 的 LLM 服务 |
+| `.venv-amem` | 3.11 | [`amem-docqa-freeze.txt`](amem-docqa-freeze.txt) | `amem`, `magma`, `memochat`, `tcr`, `tcr_amem_prompt`, `tcr_no_link`, `tcr_no_link_per_query` | `memory-benchmarks-schema` | `methods/amem/src`、`methods/magma/src`；PyTorch 为 CPU 版 |
+| `.venv-letta` | 3.11 | [`letta-freeze.txt`](letta-freeze.txt) | `memgpt` | `memory-benchmarks-schema` | `methods/memgpt/src`、PostgreSQL+pgvector、Letta REST server、OpenAI-compatible embedding 服务、支持 tool calling 的 LLM 服务 |
+| `.venv-zep` | 3.12 | [`zep-freeze.txt`](zep-freeze.txt) | `zep` | `memory-benchmarks-schema` | `methods/zep/src`、Neo4j、OpenAI-compatible embedding 服务 |
 | `.venv-raptor` | 3.11 | [`raptor-main-freeze.txt`](raptor-main-freeze.txt) | `naive_rag`, `rerank_rag`, `subquery_rag`, `adaptive_rag`, `rat`, `raptor` | `main`（conda `raptor`） | `methods/raptor/src`（已随仓库提交）；`rerank_rag` 需本地 `bge-reranker-v2-m3` |
 | `.venv-graphrag` | 3.11 | [`graphrag-main-freeze.txt`](graphrag-main-freeze.txt) | `graphrag` | `main`（conda `graphrag`） | OpenAI-compatible embedding 服务 |
 | `.venv-drag` | 3.12 | [`drag-requirements.txt`](drag-requirements.txt) | `drag` | `main`（`.venv-drag`） | `methods/drag/src`（已随仓库提交）、DRAG E5 服务（`intfloat/e5-base-v2`） |
@@ -40,13 +40,9 @@
 
 ## 2. 准备工作
 
-在创建具体方法环境前，如需运行依赖 Git submodule 的 memory 方法（`mem0`、`mem0_g`、`amem`、`magma`、`memgpt`、`zep`），先初始化对应子模块：
+所有方法依赖的上游/改写源码均已直接内置在对应的 `code/methods/<method>/src/` 目录中，无需初始化 Git submodule。
 
-```bash
-git submodule update --init --recursive
-```
-
-如遇网络下载超时，可临时设置 `UV_HTTP_TIMEOUT=600`。建议将 `UV_CACHE_DIR`、`HF_HOME` 等缓存目录指向大容量数据盘。
+以下命令默认在 `code/` 目录下执行。如遇网络下载超时，可临时设置 `UV_HTTP_TIMEOUT=600`。建议将 `UV_CACHE_DIR`、`HF_HOME` 等缓存目录指向大容量数据盘。
 
 ---
 
@@ -125,10 +121,9 @@ uv pip install --python .venv-eval/bin/python --no-deps -e .
 
 ### 4.1 `.venv-mem0`（`mem0`, `memorybank`, `ssr`, `rsr`, `rsr_truncate`, `memoryos`）
 
-使用 `methods/mem0/src` 子模块，包含 GPU 版 PyTorch（`torch==2.12.0`）、FAISS、SentenceTransformers 和 `pyarrow==22.0.0`（支持 DocQA parquet 数据）。最终版 `memoryos`（`memoryin-aligned` 重跑）、`memorybank`、`ssr` 及带 CrossEncoder 重排的 `rsr`/`rsr_truncate` 均复用此环境。
+使用内置的 `methods/mem0/src` 源码，包含 GPU 版 PyTorch（`torch==2.12.0`）、FAISS、SentenceTransformers 和 `pyarrow==22.0.0`（支持 DocQA parquet 数据）。最终版 `memoryos`（`memoryin-aligned` 重跑）、`memorybank`、`ssr` 及带 CrossEncoder 重排的 `rsr`/`rsr_truncate` 均复用此环境。
 
 ```bash
-git submodule update --init --recursive methods/mem0/src
 uv venv .venv-mem0 --python 3.11
 uv pip install --python .venv-mem0/bin/python -r envs/mem0-docqa-freeze.txt
 uv pip install --python .venv-mem0/bin/python --no-deps -e methods/mem0/src -e .
@@ -138,10 +133,9 @@ uv pip install --python .venv-mem0/bin/python --no-deps -e methods/mem0/src -e .
 
 ### 4.2 `.venv-mem0_g`（`mem0_g`）
 
-使用独立的 `methods/mem0_g/src` 子模块（与 `methods/mem0/src` 同名导入 `mem0`，因此必须与 `.venv-mem0` 隔离），并包含 `neo4j==5.28.1`。
+使用独立的 `methods/mem0_g/src` 源码（与 `methods/mem0/src` 同名导入 `mem0`，因此必须与 `.venv-mem0` 隔离），并包含 `neo4j==5.28.1`。
 
 ```bash
-git submodule update --init --recursive methods/mem0_g/src
 uv venv .venv-mem0_g --python 3.11
 uv pip install --python .venv-mem0_g/bin/python -r envs/mem0-g-docqa-freeze.txt
 uv pip install --python .venv-mem0_g/bin/python --no-deps -e methods/mem0_g/src -e .
@@ -156,7 +150,6 @@ uv pip install --python .venv-mem0_g/bin/python --no-deps -e methods/mem0_g/src 
 包含 NetworkX、FAISS、SentenceTransformers、SciPy/scikit-learn、`pyarrow==22.0.0` 及 `torch==2.4.1+cpu`。`magma` 与四个 `tcr*` 变体固定复用此环境，无需另建 `.venv-magma`。
 
 ```bash
-git submodule update --init --recursive methods/amem/src methods/magma/src
 uv venv .venv-amem --python 3.11
 uv pip install --python .venv-amem/bin/python --index-strategy unsafe-best-match -r envs/amem-docqa-freeze.txt
 uv pip install --python .venv-amem/bin/python --no-deps -e .
@@ -166,10 +159,9 @@ uv pip install --python .venv-amem/bin/python --no-deps -e .
 
 ### 4.4 `.venv-letta`（`memgpt`）
 
-使用 `methods/memgpt/src` 子模块。依赖较重且需运行独立 REST server，必须隔离。
+使用 `methods/memgpt/src` 源码。依赖较重且需运行独立 REST server，必须隔离。
 
 ```bash
-git submodule update --init --recursive methods/memgpt/src
 uv venv .venv-letta --python 3.11
 uv pip install --python .venv-letta/bin/python -r envs/letta-freeze.txt
 uv pip install --python .venv-letta/bin/python --no-deps -e methods/memgpt/src -e .
@@ -220,10 +212,9 @@ uv pip install --python .venv-letta/bin/python --no-deps -e methods/memgpt/src -
 
 ### 4.5 `.venv-zep`（`zep`）
 
-使用 `methods/zep/src` 子模块，要求 **Python 3.12**（`falkordblite` 等依赖约束）。
+使用 `methods/zep/src` 源码，要求 **Python 3.12**（`falkordblite` 等依赖约束）。
 
 ```bash
-git submodule update --init --recursive methods/zep/src
 uv python install 3.12
 uv venv .venv-zep --python 3.12
 uv pip install --python .venv-zep/bin/python -r envs/zep-freeze.txt
@@ -279,7 +270,7 @@ uv pip install --python .venv-drag/bin/python --no-deps -e .
 ```
 
 - 上游源码已快照至 `methods/drag/src`（commit `c035ee1b7e6bc9fa67d5a104df1c2175a8300666`）。
-- 需启动专用 **DRAG E5 embedding 服务**（需自行下载 `intfloat/e5-base-v2`，详情见 [`third_party/README.md`](../third_party/README.md)）：
+- 需启动专用 **DRAG E5 embedding 服务**（需自行下载 `intfloat/e5-base-v2`）：
   ```bash
   .venv-drag/bin/python utils/services/serve_drag_e5.py \
     --model /path/to/e5-base-v2 \

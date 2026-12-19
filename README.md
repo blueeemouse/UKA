@@ -48,7 +48,7 @@ A unified benchmarking framework for evaluating RAG, agentic RAG, and LLM memory
 
 ### Setup
 
-Clone the repository with submodules (required for third-party memory methods):
+Clone the repository (all third-party method sources are vendored directly under `code/methods/<method>/src/`, so no git submodules are needed):
 
 ```bash
 git clone https://github.com/blueeemouse/UKA.git
