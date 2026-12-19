@@ -2,7 +2,6 @@
 name = "ragbench"
 version = "0.1.0"
 description = "Unified evaluation framework for 23+ RAG methods across 9 benchmarks."
-readme = "../README.md"
 requires-python = ">=3.10,<3.13"
 license = { text = "MIT" }
 authors = [{ name = "RAG Survey Team" }]
