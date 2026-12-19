@@ -18,8 +18,8 @@ datasets:
   hotpotqa:
     path: HotpotQA/distractor/validation-00000-of-00001.parquet
   nq_rear:
-    path: HippoRAG2/nq_rear.json
-    corpus_path: HippoRAG2/nq_rear_corpus.json
+    path: NQ-rear/nq_rear.json
+    corpus_path: NQ-rear/nq_rear_corpus.json
   twowikimultihopqa:
     path: 2WikiMultihopQA/dev.parquet
   graphrag_bench_medical:
@@ -36,8 +36,8 @@ datasets:
   instructrag:
     hotpotqa: HotpotQA/distractor/validation-00000-of-00001.parquet
     twowiki_root: 2WikiMultihopQA
-    nq_questions: HippoRAG2/nq_rear.json
-    nq_corpus: HippoRAG2/nq_rear_corpus.json
+    nq_questions: NQ-rear/nq_rear.json
+    nq_corpus: NQ-rear/nq_rear_corpus.json
     graphrag_root: GraphRAG-Bench
     msrs_root: MSRS/data
     locomo: locomo/data/locomo10.json
