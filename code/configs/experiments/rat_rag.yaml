@@ -9,8 +9,9 @@ embedding:
   model_name_or_path: ./models/all-MiniLM-L6-v2
   device: cpu
 rat:
-  top_k: 3
+  top_k: 5
   top_k_by_benchmark:
+    hotpotqa: 3
     locomo: 10
     mab_lme: 10
   max_steps: 4

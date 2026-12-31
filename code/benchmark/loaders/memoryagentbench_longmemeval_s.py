@@ -93,7 +93,8 @@ def load_memoryagentbench_longmemeval_s(
                 records.append(json.loads(line))
     if n_samples is not None:
         records = records[:n_samples]
-    return [_sample_from_record(record, index) for index, record in enumerate(records)]
+    from benchmark.latency_subset import apply_subset_filter
+    return apply_subset_filter("mab_lme", [_sample_from_record(record, index) for index, record in enumerate(records)])
 
 
 def load_mab_lme_questions(path: str | Path, n_samples: int | None = None) -> list[Sample]:

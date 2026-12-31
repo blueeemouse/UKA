@@ -29,7 +29,13 @@ class LocalVLLMClient(LLMClient):
         if endpoint not in {"chat", "completions"}:
             raise ValueError("endpoint must be 'chat' or 'completions'")
         self.endpoint = endpoint
-        self.extra_body = extra_body or {}
+        self.extra_body = dict(extra_body or {})
+        if (
+            self.endpoint == "chat"
+            and "qwen3" in str(model).lower()
+            and "chat_template_kwargs" not in self.extra_body
+        ):
+            self.extra_body["chat_template_kwargs"] = {"enable_thinking": False}
         self._client = OpenAI(
             api_key=api_key or os.environ.get("OPENAI_API_KEY", "EMPTY"),
             base_url=base_url,

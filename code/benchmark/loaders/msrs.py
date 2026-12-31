@@ -133,4 +133,5 @@ def load_msrs_story(
 
     if not samples:
         raise ValueError(f"MSRS-Story split contains no samples: {query_path}")
-    return samples
+    from benchmark.latency_subset import apply_subset_filter
+    return apply_subset_filter("msrs_story", samples)

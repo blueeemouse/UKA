@@ -2,7 +2,7 @@
 
 Usage:
     .venv-zep/bin/python methods/zep/run_zep_locomo.py \
-        --config configs/experiments/zep_locomo.yaml
+        --config configs/experiments/zep_locomo_7b_edgefix.yaml
 """
 
 from __future__ import annotations

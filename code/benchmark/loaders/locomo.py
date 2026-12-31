@@ -165,7 +165,8 @@ def load_locomo(path: str | Path, n_samples: int | None = None) -> list[Sample]:
     if n_samples is not None:
         records = records[:n_samples]
 
-    return [_sample_from_record(record, index) for index, record in enumerate(records)]
+    from benchmark.latency_subset import apply_subset_filter
+    return apply_subset_filter("locomo", [_sample_from_record(record, index) for index, record in enumerate(records)])
 
 
 def load_locomo_questions(path: str | Path, n_samples: int | None = None) -> list[Sample]:

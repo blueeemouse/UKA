@@ -33,7 +33,7 @@ class MemoryBankScorePruningDocumentQAConfig(MemoryBankDocumentQAConfig):
     memory_snapshot_dir: str | None = None
 
 
-class MemoryBankScorePruningDocumentQAMethod(MemoryBankSnapshotMixin, MemoryBankDocumentQAMethod):
+class MemoryBankScorePruningDocumentQAMethod(MemoryBankDocumentQAMethod):
     """Use the same source-document ingestion, then prune answer evidence."""
 
     name = "memorybank_score_pruning_docqa"

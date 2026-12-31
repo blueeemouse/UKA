@@ -98,6 +98,8 @@ class MemoChatConfig:
     answer_max_tokens: int = 128
     temperature: float = 0.0
     prompt_template: str = DEFAULT_ANSWER_PROMPT
+    memory_snapshot_mode: str = "off"
+    memory_snapshot_dir: str | None = None
     show_ingest_progress: bool = True
 
 
@@ -369,7 +371,101 @@ class MemoChatMemoryMethod(RAGMethod):
 
         self._recent_dialogs = self._recent_dialogs[-self.config.keep_recent_chunks :]
 
+    def _resolved_snapshot_mode_and_dir(self) -> tuple[str, str | None]:
+        import os
+
+        mode = getattr(self.config, "memory_snapshot_mode", "off")
+        root = getattr(self.config, "memory_snapshot_dir", None)
+        if mode == "off":
+            env_mode = os.environ.get("UKA_SNAPSHOT_MODE", "").strip()
+            env_dir = os.environ.get("UKA_SNAPSHOT_DIR", "").strip() or None
+            if env_mode:
+                mode, root = env_mode, env_dir
+        return mode, root
+
+    def _snapshot_path(self, sample: Sample) -> tuple[Any, str]:
+        import hashlib, json
+        from pathlib import Path
+
+        _, root_value = self._resolved_snapshot_mode_and_dir()
+        if not root_value:
+            raise ValueError("memory_snapshot_dir is required for MemoChat snapshot save/load")
+        sample_id = str(sample.sample_id or sample.qid)
+        payload = {
+            "sample_id": sample_id,
+            "context_docs": [
+                {"doc_id": d.doc_id, "title": d.title, "text": d.text, "metadata": d.metadata}
+                for d in sample.context_docs
+            ],
+            "conversation_turns": sample.conversation_turns,
+        }
+        fp = hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
+        safe_id = "".join(c if c.isalnum() or c in "-_" else "-" for c in sample_id)[:100]
+        method_ns = str(getattr(self.config, "method_name", "memochat") or "memochat")
+        return Path(root_value) / method_ns / f"{safe_id}__{fp[:16]}.pkl", fp
+
+    def _save_memochat_snapshot(self, sample: Sample) -> None:
+        import os, pickle
+
+        path, fp = self._snapshot_path(sample)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".tmp-{os.getpid()}.pkl")
+        state = {
+            "sample_id": self._current_sample_id,
+            "fingerprint": fp,
+            "recent_dialogs": self._recent_dialogs,
+            "topic_memories": self._topic_memories,
+            "next_topic_index": self._next_topic_index,
+            "next_dialog_order": self._next_dialog_order,
+        }
+        with tmp.open("wb") as fout:
+            pickle.dump(state, fout, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, path)
+        self._last_prepare_stats.update({"memory_snapshot_mode": "save", "memory_snapshot_path": str(path)})
+
+    def _load_memochat_snapshot(self, sample: Sample) -> None:
+        import pickle
+
+        path, fp = self._snapshot_path(sample)
+        if not path.is_file():
+            raise FileNotFoundError(f"MemoChat snapshot not found: {path}")
+        with path.open("rb") as fin:
+            state = pickle.load(fin)
+        if state.get("fingerprint") != fp:
+            raise RuntimeError(f"MemoChat snapshot fingerprint mismatch: {path}")
+        self._current_sample_id = state["sample_id"]
+        self._recent_dialogs = state["recent_dialogs"]
+        self._topic_memories = state["topic_memories"]
+        self._next_topic_index = state["next_topic_index"]
+        self._next_dialog_order = state["next_dialog_order"]
+        self._memory_prompt_tokens = 0
+        self._memory_completion_tokens = 0
+        self._last_prepare_stats = {
+            "prepare_latency_ms": 0.0,
+            "n_topics": len(self._topic_memories),
+            "memory_snapshot_mode": "load",
+            "memory_snapshot_path": str(path),
+        }
+
     def prepare_sample(self, sample: Sample) -> None:
+        mode, _ = self._resolved_snapshot_mode_and_dir()
+        if mode not in {"off", "save", "load", "save_or_load"}:
+            raise ValueError(f"Unsupported memory_snapshot_mode: {mode!r}")
+        if mode == "load":
+            self._load_memochat_snapshot(sample)
+            return
+        if mode == "save_or_load":
+            path, _ = self._snapshot_path(sample)
+            if path.is_file():
+                self._load_memochat_snapshot(sample)
+                return
+        self._prepare_sample_impl(sample)
+        if mode in {"save", "save_or_load"}:
+            self._save_memochat_snapshot(sample)
+
+    def _prepare_sample_impl(self, sample: Sample) -> None:
         t0 = time.perf_counter()
         self._current_sample_id = sample.sample_id or sample.qid
         self._recent_dialogs = []

@@ -104,6 +104,8 @@ class VllmLLM(LLMBase):
         if tools:
             params["tools"] = tools
             params["tool_choice"] = tool_choice
+        if "qwen3" in str(self.config.model or "").lower() and "extra_body" not in params:
+            params["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
 
         response = self.client.chat.completions.create(**params)
         return self._parse_response(response, tools)

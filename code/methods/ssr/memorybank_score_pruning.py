@@ -117,7 +117,7 @@ def select_evidence_prefix(
     }
 
 
-class MemoryBankScorePruningMemoryMethod(MemoryBankSnapshotMixin, MemoryBankMemoryMethod):
+class MemoryBankScorePruningMemoryMethod(MemoryBankMemoryMethod):
     """Conversation MemoryBank with training-free adaptive evidence budgets."""
 
     name = "memorybank_score_pruning"

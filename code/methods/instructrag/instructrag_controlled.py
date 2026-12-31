@@ -79,9 +79,11 @@ class ControlledInstructRAG(InstructRAGICL):
     def control(self, question, previous, evidence):
         payload = dict(question=question, previous_queries=previous, evidence=evidence,
                        evidence_available=evidence is not None)
+        is_qwen3 = "qwen3" in f"{self.model} {getattr(self.tokenizer, 'name_or_path', '')}".lower()
+        tpl_kwargs = {"enable_thinking": False} if is_qwen3 else {}
         prompt = self.tokenizer.apply_chat_template([
             dict(role='system', content=CONTROL),
-            dict(role='user', content=json.dumps(payload, ensure_ascii=False))], tokenize=False, add_generation_prompt=True)
+            dict(role='user', content=json.dumps(payload, ensure_ascii=False))], tokenize=False, add_generation_prompt=True, **tpl_kwargs)
         n = len(self.tokenizer.encode(prompt, add_special_tokens=False))
         if n+256 > 8192:
             raise ValueError('Controller budget exceeded; evidence must not be silently truncated')

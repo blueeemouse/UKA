@@ -129,4 +129,5 @@ def load_nq_rear(
         f"Loaded {len(samples)} NQ-REAR samples with "
         f"{len(corpus_documents)} shared passages"
     )
-    return samples
+    from benchmark.latency_subset import apply_subset_filter
+    return apply_subset_filter("nq_rear", samples)

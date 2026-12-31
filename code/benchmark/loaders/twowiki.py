@@ -104,7 +104,8 @@ def load_twowiki(parquet_path: str | Path, n_samples: int | None = None, *, spli
                 },
             )
         )
-    return samples
+    from benchmark.latency_subset import apply_subset_filter
+    return apply_subset_filter("twowikimultihopqa", samples)
 
 
 DEFAULT_ROOT = Path("./data/benchmark/2WikiMultihopQA")

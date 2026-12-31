@@ -118,6 +118,14 @@ def apply_machine_overrides(payload: dict[str, Any], path: Path,
     if Path(relative).name == "instructrag_suite.example.yaml":
         if models.get("llm"):
             payload["model"] = models["llm"]
+            if not local_models.get("tokenizer"):
+                llm_path = Path(str(models["llm"])).expanduser()
+                if llm_path.is_dir():
+                    payload["tokenizer_model"] = str(llm_path)
+                elif "qwen3" in str(models["llm"]).lower() and paths.get("model_root"):
+                    cand = Path(str(paths["model_root"])).expanduser() / "Qwen3.5-27B"
+                    if cand.is_dir():
+                        payload["tokenizer_model"] = str(cand)
         repo = (paths.get("method_repos", {}) or {}).get("instructrag")
         if repo:
             payload["instructrag_repo"] = repo
@@ -145,12 +153,13 @@ def apply_machine_overrides(payload: dict[str, Any], path: Path,
                 for key in ("model", "default_model", "hotpotqa_model", "rat_model"):
                     if key in section:
                         section[key] = models["llm"]
-    if models.get("memory_llm"):
-        set_recursive(payload, "memory_llm_model", models["memory_llm"])
+    effective_memory_llm = models.get("memory_llm") or models.get("llm")
+    if effective_memory_llm:
+        set_recursive(payload, "memory_llm_model", effective_memory_llm)
         for section_name in ("memory_llm",):
             section = payload.get(section_name)
             if isinstance(section, dict) and "model" in section:
-                section["model"] = models["memory_llm"]
+                section["model"] = effective_memory_llm
     if local_models.get("embedding"):
         set_recursive(payload, "memory_embedding_model", local_models["embedding"])
         if devices.get("embedding") is not None:
@@ -210,16 +219,17 @@ def apply_machine_overrides(payload: dict[str, Any], path: Path,
                    if name in stem), None)
     url_for_stem = (services.get("methods", {}) or {}).get(policy) if policy else None
     default_url = url_for_stem or (None if stem == "memory_r2_vllm" else services.get("llm_base_url"))
+    effective_memory_url = services.get("memory_llm_base_url") or services.get("llm_base_url")
     if default_url:
         for section_name in ("llm", "answer_llm", "memory_llm"):
             section = payload.get(section_name)
             if isinstance(section, dict):
                 if "base_url" in section:
-                    section["base_url"] = (services.get("memory_llm_base_url", default_url)
+                    section["base_url"] = (effective_memory_url or default_url
                                            if section_name == "memory_llm" else default_url)
                 inline = section.get("overrides")
                 if isinstance(inline, dict) and "base_url" in inline:
-                    inline["base_url"] = (services.get("memory_llm_base_url", default_url)
+                    inline["base_url"] = (effective_memory_url or default_url
                                           if section_name == "memory_llm" else default_url)
         set_recursive(payload, "llm_base_url", default_url)
         if relative.startswith("models/"):
@@ -227,7 +237,7 @@ def apply_machine_overrides(payload: dict[str, Any], path: Path,
             if isinstance(config, dict) and "base_url" in config:
                 config["base_url"] = default_url
     service_keys = {
-        "memory_llm_base_url": services.get("memory_llm_base_url"),
+        "memory_llm_base_url": effective_memory_url,
         "memory_embedding_base_url": services.get("memory_embedding_base_url"),
         "embedding_base_url": services.get("graphrag_embedding_base_url"),
         "letta_base_url": services.get("letta_base_url"),
@@ -286,17 +296,33 @@ def apply_machine_overrides(payload: dict[str, Any], path: Path,
             for key in ("repo", "repository", "source_path"):
                 if key in section:
                     section[key] = repo_path
+    if relative.startswith("methods/") and isinstance(payload.get("config"), dict):
+        method_cls = str(payload.get("class") or "")
+        no_think = {"chat_template_kwargs": {"enable_thinking": False}}
+        if "qwen3" in str(effective_memory_llm or "").lower() and any(
+            method_cls.startswith(prefix)
+            for prefix in (
+                "methods.amem.", "methods.mem0.", "methods.mem0_g.", "methods.magma.",
+                "methods.memorybank.", "methods.ssr.", "methods.memoryos.", "methods.tcr",
+            )
+        ):
+            payload["config"].setdefault("memory_llm_extra_body", copy.deepcopy(no_think))
+        if "qwen3" in str(models.get("llm") or "").lower() and (
+            method_cls.startswith("methods.zep.") or payload.get("name") in {"zep", "zep_docqa"}
+        ):
+            payload["config"].setdefault("answer_extra_body", copy.deepcopy(no_think))
     if devices.get("method") is not None:
         set_recursive(payload, "device", devices["method"])
     if devices.get("embedding") is not None:
         for key in ("device", "embedding_device"):
             set_recursive(payload, key, devices["embedding"])
-    if devices.get("reranker") is not None:
+    reranker_dev = devices.get("reranker") if devices.get("reranker") is not None else devices.get("embedding")
+    if reranker_dev is not None:
         for key in ("reranker_device",):
-            set_recursive(payload, key, devices["reranker"])
+            set_recursive(payload, key, reranker_dev)
         reranker = payload.get("reranker")
         if isinstance(reranker, dict) and "device" in reranker:
-            reranker["device"] = devices["reranker"]
+            reranker["device"] = reranker_dev
 
     for config_name, overrides in (services.get("config_overrides", {}) or {}).items():
         if relative == config_name and isinstance(overrides, dict):

@@ -250,7 +250,9 @@ class MemoryOSDocumentQAMethod(MemoryOSMemoryMethod):
             self._document_qa_ingest_tokenizer = AutoTokenizer.from_pretrained(model)
         return self._document_qa_ingest_tokenizer
 
-    def prepare_sample(self, sample: Sample) -> None:
+    _RUNTIME_CLS = _DocumentQAMemoryOSRuntime
+
+    def _prepare_sample_impl(self, sample: Sample) -> None:
         t0 = time.perf_counter()
         tokenizer = self._ingest_tokenizer()
         self._runtime = _DocumentQAMemoryOSRuntime(self.config)

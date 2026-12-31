@@ -95,7 +95,7 @@ for benchmark, suffix in (("locomo", "locomo"), ("mab_lme", "mab_lme")):
 # Conversation benchmark runners retain their method-specific lifecycle.
 for benchmark, runner in (("locomo", "run_magma_locomo.py"),
                           ("mab_lme", "run_magma_mab_lme.py")):
-    RUNS[("magma", benchmark)] = (runner, f"magma_{benchmark}.yaml")
+    RUNS[("magma", benchmark)] = (runner, f"magma_{benchmark}_async_causal.yaml")
 for benchmark in ("locomo", "mab_lme"):
     RUNS[("memory_r2", benchmark)] = (
         f"run_memory_r2_{benchmark}.py", f"memory_r2_{benchmark}.yaml"
@@ -103,8 +103,9 @@ for benchmark in ("locomo", "mab_lme"):
 for method in ("magma", "memory_r2"):
     for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
                       "graphrag_bench_medical", "graphrag_bench_novel", "msrs_story"):
+        suffix = "_async_causal" if method == "magma" else ""
         RUNS[(method, benchmark)] = (
-            "run_document_qa_memory.py", f"{method}_docqa_{benchmark}.yaml"
+            "run_document_qa_memory.py", f"{method}_docqa_{benchmark}{suffix}.yaml"
         )
 
 for method, runner_prefix in (
@@ -113,10 +114,15 @@ for method, runner_prefix in (
     ("zep", "zep"),
 ):
     RUNS[(method, "locomo")] = (
-        f"run_{runner_prefix}_locomo.py", f"{runner_prefix}_locomo.yaml"
+        f"run_{runner_prefix}_locomo.py",
+        {
+            "mem0_g": "mem0_g_neo4j_locomo.yaml",
+            "zep": "zep_locomo_7b_edgefix.yaml",
+        }.get(method, f"{runner_prefix}_locomo.yaml"),
     )
     RUNS[(method, "mab_lme")] = (
-        f"run_{runner_prefix}_mab_lme.py", f"{runner_prefix}_mab_lme.yaml"
+        f"run_{runner_prefix}_mab_lme.py",
+        "zep_mab_lme_7b_edgefix.yaml" if method == "zep" else f"{runner_prefix}_mab_lme.yaml",
     )
 
 # The document-QA runner dispatches by the method class and dataset loader in
@@ -142,7 +148,7 @@ for benchmark in ("hotpotqa", "nq_rear", "twowikimultihopqa",
     config = {
         "hotpotqa": "mem0_g_docqa_neo4j_hotpotqa.yaml",
         "twowikimultihopqa": "mem0_g_docqa_neo4j_twowikimultihopqa.yaml",
-        "msrs_story": "mem0_g_docqa_msrs_story_8007.yaml",
+        "msrs_story": "mem0_g_docqa_msrs_story_longform.yaml",
     }.get(benchmark, f"mem0_g_docqa_{benchmark}.yaml")
     RUNS[("mem0_g", benchmark)] = ("run_document_qa_memory.py", config)
 

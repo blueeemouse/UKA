@@ -10,7 +10,7 @@ retrieval:
   top_k: 5
   multi_step_max_steps: 2
   max_tokens: 192
-  device: cuda:5
+  device: cuda
 msrs_story:
   chunk_chars: 1800
   chunk_overlap_chars: 200

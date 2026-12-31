@@ -98,11 +98,12 @@ def prepare(method, benchmark, model):
         context = "\n\n".join(
             f"{doc.title or doc.doc_id}\n{doc.text}" for doc in trace.retrieved_docs
         )
+        extra = {"chat_template_kwargs": {"enable_thinking": False}} if "qwen3" in str(model).lower() else None
         response = method.generator.client.chat.completions.create(
             model=model, messages=[
                 {"role": "system", "content": summary_system},
                 {"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {query.question}"},
-            ], max_tokens=1024, temperature=0, seed=2024,
+            ], max_tokens=1024, temperature=0, seed=2024, extra_body=extra,
         )
         final_text = response.choices[0].message.content or ""
         trace.extra["method_raw_answer"] = answer.text

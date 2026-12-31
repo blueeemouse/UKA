@@ -10,8 +10,8 @@ retrieval:
   retrieve_top_k: 10
   rerank_top_k: 5
   max_tokens: 192
-  device: cuda:5
-  reranker_device: cuda:5
+  device: cuda
+  reranker_device: cuda
 reranker:
   model_name_or_path: ./models/bge-reranker-v2-m3
 msrs_story:

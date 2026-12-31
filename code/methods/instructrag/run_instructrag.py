@@ -78,7 +78,7 @@ def main(argv=None, *, selected_instance=None, method_factory=None):
         p.error('model, instructrag_repo and demos are required in config or CLI')
     from methods.instructrag.instructrag_controlled import create_instructrag_method
 
-    a.output_dir.mkdir(parents=True, exist_ok=False)
+    a.output_dir.mkdir(parents=True, exist_ok=True)
     samples = {ds: load(ds, config['datasets'], n_samples=a.n) for ds in a.datasets}
     summary = []
     failures = 0

@@ -19,5 +19,6 @@ CUDA_VISIBLE_DEVICES="${GPU_IDS}" python -m vllm.entrypoints.openai.api_server \
     --gpu-memory-utilization 0.90 \
     --reasoning-parser qwen3 \
     --language-model-only \
+    --default-chat-template-kwargs '{"enable_thinking": false}' \
     --port "${PORT}" \
     --host 0.0.0.0

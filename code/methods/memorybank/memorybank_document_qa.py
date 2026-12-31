@@ -132,7 +132,7 @@ class MemoryBankDocumentQAMethod(MemoryBankMemoryMethod):
         )
         return str(response or "").strip()
 
-    def prepare_sample(self, sample: Sample) -> None:
+    def _prepare_sample_impl(self, sample: Sample) -> None:
         t0 = time.perf_counter()
         self._reset_prepare_llm_usage()
         tokenizer = self._ingest_tokenizer()

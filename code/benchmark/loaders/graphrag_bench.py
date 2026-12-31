@@ -179,4 +179,5 @@ def load_graphrag_bench(
                 },
             )
         )
-    return samples
+    from benchmark.latency_subset import apply_subset_filter
+    return apply_subset_filter(f"graphrag_bench_{subset}", samples)

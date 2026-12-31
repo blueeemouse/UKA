@@ -84,9 +84,14 @@ class MemoryBankConfig:
     answer_prompt: str = ANSWER_PROMPT
     summary_prompt_template: str = SUMMARY_PROMPT_TEMPLATE
     personality_prompt_template: str = PERSONALITY_PROMPT_TEMPLATE
+    memory_snapshot_mode: str = "off"
+    memory_snapshot_dir: str | None = None
 
 
-class MemoryBankMemoryMethod(RAGMethod):
+from methods.memorybank.memorybank_snapshot import MemoryBankSnapshotMixin
+
+
+class MemoryBankMemoryMethod(MemoryBankSnapshotMixin, RAGMethod):
     name = "memorybank"
     requires_corpus_index = False
 
@@ -290,7 +295,7 @@ class MemoryBankMemoryMethod(RAGMethod):
             return "No relevant memory found."
         return "\n".join(docs)
 
-    def prepare_sample(self, sample: Sample) -> None:
+    def _prepare_sample_impl(self, sample: Sample) -> None:
         t0 = time.perf_counter()
         self._reset_prepare_llm_usage()
         sample_id = sample.sample_id or sample.qid

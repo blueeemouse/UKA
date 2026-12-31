@@ -88,7 +88,8 @@ def load_hotpotqa(
                 },
             )
         )
-    return samples
+    from benchmark.latency_subset import apply_subset_filter
+    return apply_subset_filter("hotpotqa", samples)
 
 
 def iter_hotpotqa(

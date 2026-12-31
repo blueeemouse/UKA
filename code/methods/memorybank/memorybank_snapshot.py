@@ -55,8 +55,18 @@ class MemoryBankSnapshotMixin:
     def _snapshot_kind(self) -> str:
         return "document_qa" if hasattr(self, "_memory_doc_types") else "conversation"
 
+    def _resolved_snapshot_mode_and_dir(self) -> tuple[str, str | None]:
+        mode = getattr(self.config, "memory_snapshot_mode", "off")
+        root = getattr(self.config, "memory_snapshot_dir", None)
+        if mode == "off":
+            env_mode = os.environ.get("UKA_SNAPSHOT_MODE", "").strip()
+            env_dir = os.environ.get("UKA_SNAPSHOT_DIR", "").strip() or None
+            if env_mode:
+                mode, root = env_mode, env_dir
+        return mode, root
+
     def _snapshot_paths(self, sample: Sample) -> tuple[Path, Path]:
-        root_value = getattr(self.config, "memory_snapshot_dir", None)
+        _, root_value = self._resolved_snapshot_mode_and_dir()
         if not root_value:
             raise ValueError("memory_snapshot_dir is required when memory_snapshot_mode is save or load")
         sample_id = str(sample.sample_id or sample.qid)
@@ -141,16 +151,26 @@ class MemoryBankSnapshotMixin:
         }
 
     def prepare_sample(self, sample: Sample) -> None:
-        mode = getattr(self.config, "memory_snapshot_mode", "off")
+        mode, _ = self._resolved_snapshot_mode_and_dir()
+        impl = getattr(self, "_prepare_sample_impl", None)
+        run_prepare = impl if callable(impl) else super().prepare_sample
         if mode == "off":
-            super().prepare_sample(sample)
+            run_prepare(sample)
             return
-        if mode not in {"save", "load"}:
+        if mode not in {"save", "load", "save_or_load"}:
             raise ValueError(f"Unsupported memory_snapshot_mode: {mode!r}")
         if mode == "load":
             self._load_memorybank_snapshot(sample)
             return
+        if mode == "save_or_load":
+            metadata_path, vectors_path = self._snapshot_paths(sample)
+            if metadata_path.is_file() and vectors_path.is_file():
+                self._load_memorybank_snapshot(sample)
+                return
+            run_prepare(sample)
+            self._save_memorybank_snapshot(sample)
+            return
         if mode == "save":
-            super().prepare_sample(sample)
+            run_prepare(sample)
             self._save_memorybank_snapshot(sample)
             return

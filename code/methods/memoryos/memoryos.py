@@ -75,6 +75,8 @@ class MemoryOSConfig:
     # message (utils/agent.py::_generate_answer_from_memories).
     append_current_time: bool = False
     show_ingest_progress: bool = True
+    memory_snapshot_mode: str = "off"
+    memory_snapshot_dir: str | None = None
 
 
 @dataclass
@@ -765,7 +767,125 @@ class MemoryOSMemoryMethod(RAGMethod):
             suffix.append(f"ID: {turn_id}")
         return f"{speaker}: {content}" + (f" [{', '.join(suffix)}]" if suffix else "")
 
+    _RUNTIME_CLS = _MemoryOSRuntime
+
+    def _resolved_snapshot_mode_and_dir(self) -> tuple[str, str | None]:
+        import os
+
+        mode = getattr(self.config, "memory_snapshot_mode", "off")
+        root = getattr(self.config, "memory_snapshot_dir", None)
+        if mode == "off":
+            env_mode = os.environ.get("UKA_SNAPSHOT_MODE", "").strip()
+            env_dir = os.environ.get("UKA_SNAPSHOT_DIR", "").strip() or None
+            if env_mode:
+                mode, root = env_mode, env_dir
+        return mode, root
+
+    def _snapshot_path(self, sample: Sample) -> tuple[Any, str]:
+        import hashlib, json
+        from pathlib import Path
+
+        _, root_value = self._resolved_snapshot_mode_and_dir()
+        if not root_value:
+            raise ValueError("memory_snapshot_dir is required for MemoryOS snapshot save/load")
+        sample_id = str(sample.sample_id or sample.qid)
+        payload = {
+            "sample_id": sample_id,
+            "context_docs": [
+                {"doc_id": d.doc_id, "title": d.title, "text": d.text, "metadata": d.metadata}
+                for d in sample.context_docs
+            ],
+            "conversation_turns": sample.conversation_turns,
+        }
+        fp = hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
+        safe_id = "".join(c if c.isalnum() or c in "-_" else "-" for c in sample_id)[:100]
+        method_ns = str(getattr(self.config, "method_name", "memoryos") or "memoryos")
+        return Path(root_value) / method_ns / f"{safe_id}__{fp[:16]}.pkl", fp
+
+    def _save_memoryos_snapshot(self, sample: Sample) -> None:
+        import os, pickle
+
+        path, fp = self._snapshot_path(sample)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rt = self._runtime
+        state = {
+            "sample_id": self._current_sample_id,
+            "fingerprint": fp,
+            "next_message_index": rt.next_message_index,
+            "next_page_index": rt.next_page_index,
+            "next_session_index": rt.next_session_index,
+            "next_write_sequence": rt.next_write_sequence,
+            "short_term_memory": rt.short_term_memory,
+            "sessions": rt.sessions,
+            "access_frequency": rt.access_frequency,
+            "user_profiles": rt.user_profiles,
+            "knowledge_base": rt.knowledge_base,
+            "assistant_knowledge": rt.assistant_knowledge,
+            "last_evicted_page_id": rt.last_evicted_page_id,
+            "eviction_events": rt.eviction_events,
+        }
+        tmp = path.with_suffix(f".tmp-{os.getpid()}.pkl")
+        with tmp.open("wb") as fout:
+            pickle.dump(state, fout, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, path)
+        self._last_prepare_stats.update({"memory_snapshot_mode": "save", "memory_snapshot_path": str(path)})
+
+    def _load_memoryos_snapshot(self, sample: Sample) -> None:
+        import pickle
+
+        path, fp = self._snapshot_path(sample)
+        if not path.is_file():
+            raise FileNotFoundError(f"MemoryOS snapshot not found: {path}")
+        with path.open("rb") as fin:
+            state = pickle.load(fin)
+        if state.get("fingerprint") != fp:
+            raise RuntimeError(f"MemoryOS snapshot fingerprint mismatch: {path}")
+        if self._runtime is None:
+            self._runtime = self._RUNTIME_CLS(self.config)
+        rt = self._runtime
+        rt.prompt_tokens = 0
+        rt.completion_tokens = 0
+        rt.llm_call_count = 0
+        rt.llm_latency_ms = 0.0
+        rt.next_message_index = state["next_message_index"]
+        rt.next_page_index = state["next_page_index"]
+        rt.next_session_index = state["next_session_index"]
+        rt.next_write_sequence = state["next_write_sequence"]
+        rt.short_term_memory = state["short_term_memory"]
+        rt.sessions = state["sessions"]
+        rt.access_frequency = state["access_frequency"]
+        rt.user_profiles = state["user_profiles"]
+        rt.knowledge_base = state["knowledge_base"]
+        rt.assistant_knowledge = state["assistant_knowledge"]
+        rt.last_evicted_page_id = state["last_evicted_page_id"]
+        rt.eviction_events = state["eviction_events"]
+        self._current_sample_id = state["sample_id"]
+        self._last_prepare_stats = {
+            "prepare_latency_ms": 0.0,
+            "n_memories": rt.memory_count(),
+            "memory_snapshot_mode": "load",
+            "memory_snapshot_path": str(path),
+        }
+
     def prepare_sample(self, sample: Sample) -> None:
+        mode, _ = self._resolved_snapshot_mode_and_dir()
+        if mode not in {"off", "save", "load", "save_or_load"}:
+            raise ValueError(f"Unsupported memory_snapshot_mode: {mode!r}")
+        if mode == "load":
+            self._load_memoryos_snapshot(sample)
+            return
+        if mode == "save_or_load":
+            path, _ = self._snapshot_path(sample)
+            if path.is_file():
+                self._load_memoryos_snapshot(sample)
+                return
+        self._prepare_sample_impl(sample)
+        if mode in {"save", "save_or_load"}:
+            self._save_memoryos_snapshot(sample)
+
+    def _prepare_sample_impl(self, sample: Sample) -> None:
         from tqdm import tqdm
 
         t0 = time.perf_counter()
